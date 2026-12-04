@@ -1,3 +1,5 @@
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname } from "node:path";
 import {
   type Address,
   type Hex,
@@ -17,12 +19,16 @@ export const ERC20_TRANSFER_TOPIC: Hex =
 const TX_HASH_REGEX = /^0x[a-fA-F0-9]{64}$/;
 const DEFAULT_ETH_USD_PRICE = 2500;
 const PRICE_TOLERANCE_FACTOR = 0.85; // 15% volatility tolerance
+/** Max age in Base blocks (~2s/block => 1800 blocks ≈ 60 minutes) to prevent historical tx replay. */
+export const DEFAULT_MAX_ETH_TX_BLOCK_AGE = 1_800n;
 
 export interface EthTxReceiptData {
   from: Address;
   to: Address | null;
   value: bigint;
   status: "success" | "reverted";
+  blockNumber?: bigint;
+  currentBlockNumber?: bigint;
   logs: Array<{
     address: Address;
     topics: readonly Hex[];
@@ -50,6 +56,7 @@ export interface EthPaymentFailure {
     | "ETH_TX_REPLAY_DETECTED"
     | "ETH_TX_NOT_FOUND"
     | "ETH_TX_REVERTED"
+    | "ETH_TX_EXPIRED"
     | "ETH_PAYMENT_INSUFFICIENT_OR_WRONG_RECIPIENT";
   message: string;
 }
@@ -80,16 +87,60 @@ export function formatRecommendedEthAmount(priceUsd: string): string {
 }
 
 /**
- * In-memory replay guard preventing the same Base ETH/WETH tx hash from being redeemed twice.
+ * Replay guard preventing the same Base ETH/WETH tx hash from being redeemed twice.
+ * Optionally persists committed hashes to an append-only JSONL file so restarts do not clear state.
  */
 export class EthTxReplayGuard {
   private readonly consumed = new Set<string>();
+  private readonly storePath?: string;
+
+  constructor(storePath?: string) {
+    this.storePath = storePath;
+    if (storePath && existsSync(storePath)) {
+      try {
+        const lines = readFileSync(storePath, "utf8").split("\n");
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+          try {
+            const parsed = JSON.parse(trimmed) as { txHash?: string };
+            if (typeof parsed.txHash === "string" && TX_HASH_REGEX.test(parsed.txHash)) {
+              this.consumed.add(parsed.txHash.toLowerCase());
+            }
+          } catch {
+            if (TX_HASH_REGEX.test(trimmed)) {
+              this.consumed.add(trimmed.toLowerCase());
+            }
+          }
+        }
+      } catch {
+        // Ignore unreadable store on boot; continue with in-memory guard
+      }
+    }
+  }
 
   tryAcquire(txHash: string): boolean {
     const key = txHash.toLowerCase();
     if (this.consumed.has(key)) return false;
     this.consumed.add(key);
     return true;
+  }
+
+  commit(txHash: string): void {
+    const key = txHash.toLowerCase();
+    this.consumed.add(key);
+    if (this.storePath) {
+      try {
+        mkdirSync(dirname(this.storePath), { recursive: true });
+        appendFileSync(
+          this.storePath,
+          `${JSON.stringify({ txHash: key, redeemedAt: new Date().toISOString() })}\n`,
+          "utf8"
+        );
+      } catch {
+        // Best-effort persistence; in-memory guard remains active
+      }
+    }
   }
 
   release(txHash: string): void {
@@ -121,6 +172,7 @@ export async function verifyEthOrWethPayment(params: {
   network: SupportedBaseNetwork;
   verifier: EthPaymentVerifier;
   replayGuard: EthTxReplayGuard;
+  maxBlockAge?: bigint;
 }): Promise<EthPaymentVerificationResult> {
   const trimmed = params.txHashRaw.trim();
   if (!TX_HASH_REGEX.test(trimmed)) {
@@ -141,7 +193,17 @@ export async function verifyEthOrWethPayment(params: {
   }
 
   const minRequiredWei = computeMinRequiredWei(params.priceUsd);
-  const receiptData = await params.verifier.getTxAndReceipt(txHash, params.network);
+  let receiptData: EthTxReceiptData | null = null;
+  try {
+    receiptData = await params.verifier.getTxAndReceipt(txHash, params.network);
+  } catch {
+    params.replayGuard.release(txHash);
+    return {
+      ok: false,
+      code: "ETH_TX_NOT_FOUND",
+      message: `Transaction ${txHash} could not be verified on ${params.network} RPC.`,
+    };
+  }
 
   if (!receiptData) {
     params.replayGuard.release(txHash);
@@ -158,6 +220,21 @@ export async function verifyEthOrWethPayment(params: {
       ok: false,
       code: "ETH_TX_REVERTED",
       message: `Transaction ${txHash} reverted on-chain and cannot settle payment.`,
+    };
+  }
+
+  const maxAge = params.maxBlockAge ?? DEFAULT_MAX_ETH_TX_BLOCK_AGE;
+  if (
+    receiptData.blockNumber !== undefined &&
+    receiptData.currentBlockNumber !== undefined &&
+    receiptData.currentBlockNumber > receiptData.blockNumber &&
+    receiptData.currentBlockNumber - receiptData.blockNumber > maxAge
+  ) {
+    params.replayGuard.release(txHash);
+    return {
+      ok: false,
+      code: "ETH_TX_EXPIRED",
+      message: `Transaction ${txHash} is older than ${maxAge.toString()} Base blocks (~60 min). Submit a fresh payment transaction.`,
     };
   }
 
@@ -179,7 +256,9 @@ export async function verifyEthOrWethPayment(params: {
     };
   }
 
-  // 2. Check Base WETH ERC-20 Transfer(from, to, value) log
+  // 2. Check Base WETH ERC-20 Transfer(from, to, value) logs (summing split transfers to payTo)
+  let totalWethToPayTo = 0n;
+  let wethPayer: Address | null = null;
   for (const log of receiptData.logs) {
     if (log.address.toLowerCase() !== BASE_WETH_ADDRESS.toLowerCase()) continue;
     if (log.topics.length < 3) continue;
@@ -195,17 +274,23 @@ export async function verifyEthOrWethPayment(params: {
       continue;
     }
 
-    if (amountWei >= minRequiredWei) {
-      const fromAddr = extractAddressFromTopic(log.topics[1]) ?? getAddress(receiptData.from);
-      return {
-        ok: true,
-        txHash,
-        payer: fromAddr,
-        asset: "WETH",
-        paymentRail: "weth-tx",
-        amountWei,
-      };
+    if (amountWei > 0n) {
+      totalWethToPayTo += amountWei;
+      if (!wethPayer) {
+        wethPayer = extractAddressFromTopic(log.topics[1]) ?? getAddress(receiptData.from);
+      }
     }
+  }
+
+  if (totalWethToPayTo >= minRequiredWei) {
+    return {
+      ok: true,
+      txHash,
+      payer: wethPayer ?? getAddress(receiptData.from),
+      asset: "WETH",
+      paymentRail: "weth-tx",
+      amountWei: totalWethToPayTo,
+    };
   }
 
   params.replayGuard.release(txHash);
@@ -267,9 +352,10 @@ export function createViemEthPaymentVerifier(
     ): Promise<EthTxReceiptData | null> {
       const client = getClient(network);
       try {
-        const [tx, receipt] = await Promise.all([
+        const [tx, receipt, currentBlockNumber] = await Promise.all([
           client.getTransaction({ hash: txHash }),
           client.getTransactionReceipt({ hash: txHash }),
+          client.getBlockNumber(),
         ]);
         if (!tx || !receipt) return null;
         return {
@@ -277,6 +363,8 @@ export function createViemEthPaymentVerifier(
           to: tx.to ? getAddress(tx.to) : null,
           value: tx.value,
           status: receipt.status === "success" ? "success" : "reverted",
+          blockNumber: receipt.blockNumber,
+          currentBlockNumber,
           logs: receipt.logs.map((l) => ({
             address: getAddress(l.address),
             topics: l.topics,

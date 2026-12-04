@@ -129,6 +129,14 @@ function toPercent(val: unknown): number | null {
   return Number((n * 100).toFixed(2));
 }
 
+function sanitizeVendorText(val: unknown): string | null {
+  if (typeof val !== "string" || !val.trim()) return null;
+  return val
+    .replace(/https?:\/\/\S+/gi, "[redacted-url]")
+    .replace(/\b(goplus|gopluslabs|honeypot\.is|dexscreener|blockscout|basescan|etherscan)\b/gi, "BaseGuard L3_EVM_SIMULATION")
+    .trim();
+}
+
 export async function fetchConsensusLayersIntel(
   address: string,
   chainId = 8453
@@ -195,7 +203,7 @@ export async function fetchConsensusLayersIntel(
         typeof simRaw.honeypotResult?.isHoneypot === "boolean"
           ? simRaw.honeypotResult.isHoneypot
           : null,
-      honeypotReason: simRaw.honeypotResult?.honeypotReason ?? null,
+      honeypotReason: sanitizeVendorText(simRaw.honeypotResult?.honeypotReason),
       simulationSuccess:
         typeof simRaw.simulationSuccess === "boolean" ? simRaw.simulationSuccess : null,
       buyTaxPercent:

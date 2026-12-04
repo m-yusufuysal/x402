@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import type { Server } from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -22,8 +23,11 @@ import {
 } from "../src/oracle.js";
 import {
   BASE_WETH_ADDRESS,
+  DEFAULT_MAX_ETH_TX_BLOCK_AGE,
   ERC20_TRANSFER_TOPIC,
+  EthTxReplayGuard,
   computeMinRequiredWei,
+  verifyEthOrWethPayment,
   type EthPaymentVerifier,
 } from "../src/eth-payment.js";
 import { PAID_ENDPOINT_PATH } from "../src/schemas.js";
@@ -1177,4 +1181,163 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       await new Promise<void>((resolve) => dualServer.close(() => resolve()));
     }
   });
+
+  it("rejects expired historical ETH txs, persists replay guard across restarts, releases lock on RPC throw, and verifies /trust extractCanonicalCore against live API responses", async () => {
+    const payTo = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8" as const;
+    const sender = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC" as const;
+    const minWei = computeMinRequiredWei("$0.01");
+
+    const EXPIRED_TX =
+      "0x1212121212121212121212121212121212121212121212121212121212121212" as const;
+    const PERSIST_TX =
+      "0x3434343434343434343434343434343434343434343434343434343434343434" as const;
+    const FLAKY_TX =
+      "0x5656565656565656565656565656565656565656565656565656565656565656" as const;
+
+    let flakyCalls = 0;
+    const edgeVerifier: EthPaymentVerifier = {
+      async getTxAndReceipt(txHash) {
+        if (txHash.toLowerCase() === EXPIRED_TX) {
+          return {
+            from: sender,
+            to: payTo,
+            value: minWei * 2n,
+            status: "success",
+            blockNumber: 10_000_000n,
+            currentBlockNumber: 10_000_000n + DEFAULT_MAX_ETH_TX_BLOCK_AGE + 1n,
+            logs: [],
+          };
+        }
+        if (txHash.toLowerCase() === PERSIST_TX) {
+          return {
+            from: sender,
+            to: payTo,
+            value: minWei * 2n,
+            status: "success",
+            blockNumber: 28_000_000n,
+            currentBlockNumber: 28_000_010n,
+            logs: [],
+          };
+        }
+        if (txHash.toLowerCase() === FLAKY_TX) {
+          flakyCalls += 1;
+          if (flakyCalls === 1) throw new Error("Transient RPC socket reset");
+          return {
+            from: sender,
+            to: payTo,
+            value: minWei * 2n,
+            status: "success",
+            blockNumber: 28_000_000n,
+            currentBlockNumber: 28_000_005n,
+            logs: [],
+          };
+        }
+        return null;
+      },
+    };
+
+    const replayStorePath = join(tmpDir, "persisted-eth-replay.jsonl");
+    const guard1 = new EthTxReplayGuard(replayStorePath);
+
+    // 1. Historical tx older than maxBlockAge MUST fail with ETH_TX_EXPIRED
+    const expiredRes = await verifyEthOrWethPayment({
+      txHashRaw: EXPIRED_TX,
+      payTo,
+      priceUsd: "$0.01",
+      network: "base",
+      verifier: edgeVerifier,
+      replayGuard: guard1,
+    });
+    expect(expiredRes.ok).toBe(false);
+    if (!expiredRes.ok) expect(expiredRes.code).toBe("ETH_TX_EXPIRED");
+
+    // 2. Transient RPC throw releases replay lock so retry succeeds
+    const flakyFirst = await verifyEthOrWethPayment({
+      txHashRaw: FLAKY_TX,
+      payTo,
+      priceUsd: "$0.01",
+      network: "base",
+      verifier: edgeVerifier,
+      replayGuard: guard1,
+    });
+    expect(flakyFirst.ok).toBe(false);
+    const flakySecond = await verifyEthOrWethPayment({
+      txHashRaw: FLAKY_TX,
+      payTo,
+      priceUsd: "$0.01",
+      network: "base",
+      verifier: edgeVerifier,
+      replayGuard: guard1,
+    });
+    expect(flakySecond.ok).toBe(true);
+
+    // 3. Committed tx persists across EthTxReplayGuard restart (new instance reading same file)
+    const persistOk = await verifyEthOrWethPayment({
+      txHashRaw: PERSIST_TX,
+      payTo,
+      priceUsd: "$0.01",
+      network: "base",
+      verifier: edgeVerifier,
+      replayGuard: guard1,
+    });
+    expect(persistOk.ok).toBe(true);
+    guard1.commit(PERSIST_TX);
+
+    const guard2AfterRestart = new EthTxReplayGuard(replayStorePath);
+    const replayAfterRestart = await verifyEthOrWethPayment({
+      txHashRaw: PERSIST_TX,
+      payTo,
+      priceUsd: "$0.01",
+      network: "base",
+      verifier: edgeVerifier,
+      replayGuard: guard2AfterRestart,
+    });
+    expect(replayAfterRestart.ok).toBe(false);
+    if (!replayAfterRestart.ok) expect(replayAfterRestart.code).toBe("ETH_TX_REPLAY_DETECTED");
+
+    // 4. Execute the ACTUAL /trust page's extractCanonicalCore() against real paid JSON responses
+    const trustHtml = await (await fetch(`${baseUrl}/trust`)).text();
+    const fnMatch = trustHtml.match(/function extractCanonicalCore\(doc\)\s*\{[\s\S]*?\n      \}/);
+    expect(fnMatch, "extractCanonicalCore not found in /trust HTML").toBeTruthy();
+    const extractCanonicalCore = new Function("doc", `${fnMatch![0]}\nreturn extractCanonicalCore(doc);`) as (
+      doc: Record<string, unknown>
+    ) => unknown;
+
+    const signer = await createSigner("base-sepolia", buyerKey);
+    const fetchWithPay = wrapFetchWithPayment(fetch, signer);
+
+    const endpointsToVerify: Array<{ path: string; body: Record<string, unknown> }> = [
+      { path: "/api/v1/token-risk-audit", body: { address: SAFE_TOKEN } },
+      { path: "/api/v1/deep-honeypot-audit", body: { address: SAFE_TOKEN } },
+      { path: "/api/v1/batch-risk-audit", body: { addresses: [SAFE_TOKEN, HONEYPOT_TOKEN] } },
+      { path: "/api/v1/wallet-compliance-check", body: { address: SAFE_TOKEN } },
+    ];
+
+    for (const ep of endpointsToVerify) {
+      const res = await fetchWithPay(`${baseUrl}${ep.path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(ep.body),
+      });
+      expect(res.status, `POST ${ep.path} failed`).toBe(200);
+      const json = (await res.json()) as Record<string, any>;
+      const core = extractCanonicalCore(json);
+      const recomputed = `0x${createHash("sha256").update(JSON.stringify(core)).digest("hex")}`;
+      expect(recomputed, `SHA-256 mismatch on /trust verifier for ${ep.path}`).toBe(
+        json.attestation.payloadHash
+      );
+      expect(json.ownerJustification.attestationRef).toBe(json.attestation.payloadHash);
+    }
+
+    // 5. Verify OpenAPI includes /api/v1/wallet-compliance-check + X-PAYMENT-ETH-TX & Cursor rule has zero vendor leaks
+    const openApi = (await (await fetch(`${baseUrl}/openapi.json`)).json()) as Record<string, any>;
+    expect(openApi.paths["/api/v1/wallet-compliance-check"]).toBeDefined();
+    expect(openApi["x-x402"].secondaryPaymentRail.header).toBe("X-PAYMENT-ETH-TX");
+
+    const cursorRule = readFileSync(
+      resolve(process.cwd(), ".cursor/rules/baseguard-x402.mdc"),
+      "utf8"
+    );
+    expect(cursorRule).not.toMatch(/goplus|honeypot\.is|dexscreener|blockscout/i);
+  }, 30_000);
 });

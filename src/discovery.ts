@@ -382,7 +382,7 @@ export function buildOpenApiSpec(config: AppConfig) {
       title: config.agentName,
       version: config.agentVersion,
       description:
-        "Autonomous AI-agent pay-per-call on-chain token & smart contract risk oracle on Base. Uses HTTP 402 (x402) USDC micro-payments with zero API keys and deterministic SHA-256 attested JSON verdicts.",
+        "Institutional Pre-Execution Risk & Gas-Shield Engine on Base powered by the BaseGuard 6-Layer Proprietary Consensus Engine (L1_BYTECODE_VM..L6_THREAT_CONSENSUS). Dual-rail settlement via x402 v1 (USDC EIP-3009) or Native ETH/WETH (X-PAYMENT-ETH-TX) with zero API keys, ownerJustification CFO receipts, and deterministic SHA-256 attestations.",
       contact: {
         url: `${config.publicBaseUrl}/llms.txt`,
       },
@@ -396,6 +396,12 @@ export function buildOpenApiSpec(config: AppConfig) {
       asset: config.networkMeta.usdcAddress,
       assetSymbol: "USDC",
       payTo: config.payTo,
+      secondaryPaymentRail: {
+        header: "X-PAYMENT-ETH-TX",
+        assets: ["ETH", "WETH"],
+        wethAsset: "0x4200000000000000000000000000000000000006",
+        replayProtected: true,
+      },
       bazaarManifest: `${config.publicBaseUrl}/api/v1/bazaar.json`,
       agentCard: `${config.publicBaseUrl}/.well-known/agent-card.json`,
     },
@@ -545,7 +551,43 @@ export function buildOpenApiSpec(config: AppConfig) {
               description: "Batch risk audit summary & individual results",
               content: { "application/json": { schema: BATCH_ENDPOINT_OUTPUT_SCHEMA } },
             },
-            "402": { description: "HTTP 402 Payment Required with x402 payment requirements" },
+            "402": { description: "HTTP 402 Payment Required with x402 USDC & X-PAYMENT-ETH-TX payment terms" },
+          },
+        },
+      },
+      [COMPLIANCE_ENDPOINT_PATH]: {
+        post: {
+          operationId: "walletComplianceCheck",
+          summary: `OFAC sanctions, AML/mixer & phishing counterparty compliance check (${config.compliancePriceUsd} USDC via x402 or ETH/WETH via X-PAYMENT-ETH-TX)`,
+          description: COMPLIANCE_ENDPOINT_DESCRIPTION,
+          "x-x402-pricing": {
+            priceUsd: config.compliancePriceUsd,
+            maxAmountRequired: String(config.compliancePriceAtomicUsdc),
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["address"],
+                  properties: {
+                    address: { type: "string", example: config.networkMeta.usdcAddress },
+                    chain: { type: "string", enum: ["base", "base-sepolia"] },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "Deterministic wallet compliance verdict with ownerJustification & SHA-256 attestation",
+            },
+            "402": { description: "HTTP 402 Payment Required with x402 USDC & X-PAYMENT-ETH-TX payment terms" },
+            "400": { description: "Invalid request body (payment not settled)" },
           },
         },
       },

@@ -1,3 +1,4 @@
+import { dirname, join } from "node:path";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import { paymentMiddleware } from "x402-express";
 import { OracleCache, RecentFeedStore } from "./cache.js";
@@ -103,7 +104,9 @@ export function createApp(options: CreateAppOptions): {
       { [config.network]: config.rpcUrl },
       config.fallbackRpcUrls.length > 0 ? { [config.network]: config.fallbackRpcUrls } : undefined
     );
-  const ethReplayGuard = options.ethReplayGuard ?? new EthTxReplayGuard();
+  const ethReplayGuard =
+    options.ethReplayGuard ??
+    new EthTxReplayGuard(join(dirname(config.metricsLogPath), "eth-replay-guard.jsonl"));
   const metrics = options.metrics ?? new MetricsTracker(config.metricsLogPath);
   const cache = options.cache ?? new OracleCache(config.cacheTtlMs);
   const recentFeed = new RecentFeedStore(50);
@@ -335,6 +338,7 @@ ${entries}
       recentAudits: recentFeed.list(20),
       paidEndpoints: {
         standard: { path: PAID_ENDPOINT_PATH, priceUsd: config.priceUsd },
+        walletCompliance: { path: COMPLIANCE_ENDPOINT_PATH, priceUsd: config.compliancePriceUsd },
         deepHoneypot: { path: DEEP_ENDPOINT_PATH, priceUsd: config.deepPriceUsd },
         batchUpTo10: { path: BATCH_ENDPOINT_PATH, priceUsd: config.batchPriceUsd },
       },
@@ -684,6 +688,12 @@ ${entries}
         priceUsd: config.priceUsd,
         asset: "USDC",
       },
+      walletComplianceEndpoint: {
+        method: "POST",
+        path: COMPLIANCE_ENDPOINT_PATH,
+        priceUsd: config.compliancePriceUsd,
+        asset: "USDC",
+      },
       deepPaidEndpoint: {
         method: "POST",
         path: DEEP_ENDPOINT_PATH,
@@ -696,6 +706,14 @@ ${entries}
         priceUsd: config.batchPriceUsd,
         maxAddresses: 10,
         asset: "USDC",
+      },
+      secondaryPaymentRail: {
+        header: "X-PAYMENT-ETH-TX",
+        assets: ["ETH", "WETH"],
+        wethAddress: BASE_WETH_ADDRESS,
+        payTo: config.payTo,
+        network: config.network,
+        replayProtected: true,
       },
       discovery: {
         agentCard: "/.well-known/agent-card.json",
@@ -754,6 +772,12 @@ ${entries}
         payTo: config.payTo,
         priceUsd: config.priceUsd,
         facilitatorMode: config.facilitatorMode,
+        secondaryRail: {
+          header: "X-PAYMENT-ETH-TX",
+          assets: ["ETH", "WETH"],
+          wethAsset: BASE_WETH_ADDRESS,
+          replayProtected: true,
+        },
       },
       reliability: {
         deterministicSchema: true,
@@ -965,9 +989,11 @@ ${entries}
         ).toString("base64")
       );
 
-      // Release replay lock if handler rejects with 400/500 (never penalize invalid body)
+      // Commit replay lock to disk on 2xx; release lock if handler rejects with 400/500
       res.on("finish", () => {
-        if (res.statusCode >= 400) {
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          ethReplayGuard.commit(verification.txHash);
+        } else if (res.statusCode >= 400) {
           ethReplayGuard.release(verification.txHash);
         }
       });
