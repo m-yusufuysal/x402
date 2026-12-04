@@ -1,0 +1,29 @@
+# Smithery.ai MCP Server Configuration
+# Submit this repo at https://smithery.ai/new to auto-list BaseGuard x402 Oracle
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    properties:
+      apiBaseUrl:
+        type: string
+        default: "https://baseguard-api-production.up.railway.app"
+        description: "Public HTTPS URL of the BaseGuard x402 Token Risk Oracle API"
+      x402Network:
+        type: string
+        enum: ["base", "base-sepolia"]
+        default: "base"
+        description: "Base network for x402 USDC settlement"
+      buyerPrivateKey:
+        type: string
+        description: "Optional 0x-prefixed EVM private key (funded with USDC on Base) for automatic x402 micro-payments"
+  commandFunction: |-
+    (config) => ({
+      command: "npx",
+      args: ["-y", "x402-token-risk-oracle"],
+      env: {
+        API_BASE_URL: config.apiBaseUrl || "https://baseguard-api-production.up.railway.app",
+        X402_NETWORK: config.x402Network || "base",
+        ...(config.buyerPrivateKey ? { BUYER_PRIVATE_KEY: config.buyerPrivateKey } : {}),
+      },
+    })

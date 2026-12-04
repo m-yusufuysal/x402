@@ -1,0 +1,593 @@
+import express, { type Express, type NextFunction, type Request, type Response } from "express";
+import { paymentMiddleware } from "x402-express";
+import { OracleCache, RecentFeedStore } from "./cache.js";
+import type { AppConfig } from "./config.js";
+import {
+  buildAgentCard,
+  buildAgentRegistration,
+  buildAiPluginManifest,
+  buildBazaarManifest,
+  buildLlmsFullTxt,
+  buildLlmsTxt,
+  buildOpenApiSpec,
+  buildRobotsTxt,
+  buildSitemapXml,
+  buildWellKnownX402,
+} from "./discovery.js";
+import {
+  MetricsTracker,
+  extractPayerFromXPaymentHeader,
+  extractSettlementFromResponseHeader,
+} from "./metrics.js";
+import {
+  auditBatchContractRisk,
+  auditContractRisk,
+  auditDeepHoneypotRisk,
+  createViemChainInspector,
+  type ChainInspector,
+} from "./oracle.js";
+import {
+  BATCH_ENDPOINT_DESCRIPTION,
+  BATCH_ENDPOINT_INPUT_SCHEMA,
+  BATCH_ENDPOINT_OUTPUT_SCHEMA,
+  BATCH_ENDPOINT_PATH,
+  BatchRiskAuditRequestSchema,
+  DEEP_ENDPOINT_DESCRIPTION,
+  DEEP_ENDPOINT_OUTPUT_SCHEMA,
+  DEEP_ENDPOINT_PATH,
+  EvmAddressSchema,
+  PAID_ENDPOINT_DESCRIPTION,
+  PAID_ENDPOINT_INPUT_SCHEMA,
+  PAID_ENDPOINT_OUTPUT_SCHEMA,
+  PAID_ENDPOINT_PATH,
+  TokenRiskAuditRequestSchema,
+} from "./schemas.js";
+
+export interface CreateAppOptions {
+  config: AppConfig;
+  inspector?: ChainInspector;
+  metrics?: MetricsTracker;
+  cache?: OracleCache;
+}
+
+export function createApp(options: CreateAppOptions): {
+  app: Express;
+  metrics: MetricsTracker;
+  cache: OracleCache;
+} {
+  const { config } = options;
+  const inspector =
+    options.inspector ??
+    createViemChainInspector(
+      { [config.network]: config.rpcUrl },
+      config.fallbackRpcUrls.length > 0 ? { [config.network]: config.fallbackRpcUrls } : undefined
+    );
+  const metrics = options.metrics ?? new MetricsTracker(config.metricsLogPath);
+  const cache = options.cache ?? new OracleCache(config.cacheTtlMs);
+  const recentFeed = new RecentFeedStore(50);
+  const bootTime = Date.now();
+
+  const app = express();
+  app.set("trust proxy", true);
+  app.use(express.json({ limit: "64kb" }));
+
+  // CORS + Agent-friendly discovery headers
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader(
+      "Access-Control-Allow-Headers",
+      "Content-Type, Authorization, X-PAYMENT, PAYMENT-SIGNATURE"
+    );
+    res.setHeader(
+      "Access-Control-Expose-Headers",
+      "X-PAYMENT-RESPONSE, PAYMENT-RESPONSE, X-Agent-Card, X-LLMs-Txt, X-x402-Bazaar, X-OpenAPI-Spec, X-Oracle-Latency-Ms, X-Oracle-Cache"
+    );
+    res.setHeader("X-Agent-Card", `${config.publicBaseUrl}/.well-known/agent-card.json`);
+    res.setHeader("X-LLMs-Txt", `${config.publicBaseUrl}/llms.txt`);
+    res.setHeader("X-x402-Bazaar", `${config.publicBaseUrl}/api/v1/bazaar.json`);
+    res.setHeader("X-OpenAPI-Spec", `${config.publicBaseUrl}/openapi.json`);
+    if (req.method === "OPTIONS") {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
+  // Telemetry & Revenue Tracking Middleware
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const start = Date.now();
+    const normalizedPath = req.path.replace(/\/+$/, "").toLowerCase() || "/";
+    const isStandardPaid =
+      normalizedPath === PAID_ENDPOINT_PATH && req.method.toUpperCase() === "POST";
+    const isDeepPaid =
+      normalizedPath === DEEP_ENDPOINT_PATH && req.method.toUpperCase() === "POST";
+    const isBatchPaid =
+      normalizedPath === BATCH_ENDPOINT_PATH && req.method.toUpperCase() === "POST";
+    const isPaidEndpoint = isStandardPaid || isDeepPaid || isBatchPaid;
+    const paidAmountMicroUsdc = isBatchPaid
+      ? config.batchPriceAtomicUsdc
+      : isDeepPaid
+        ? config.deepPriceAtomicUsdc
+        : config.priceAtomicUsdc;
+    const xPaymentHeader = req.header("X-PAYMENT");
+    const headerPayer = extractPayerFromXPaymentHeader(xPaymentHeader);
+
+    res.on("finish", () => {
+      const latencyMs = Date.now() - start;
+      const userAgent = req.header("User-Agent") || null;
+
+      if (isPaidEndpoint) {
+        const settlement = extractSettlementFromResponseHeader(res.getHeader("X-PAYMENT-RESPONSE"));
+        if (res.statusCode === 402) {
+          metrics.record({
+            timestamp: new Date().toISOString(),
+            type: xPaymentHeader ? "PAYMENT_FAILED" : "402_CHALLENGE",
+            method: req.method,
+            path: req.path,
+            statusCode: 402,
+            latencyMs,
+            payer: headerPayer,
+            amountMicroUsdc: 0,
+            network: config.network,
+            txHash: null,
+            userAgent,
+          });
+        } else if (res.statusCode >= 200 && res.statusCode < 300) {
+          metrics.record({
+            timestamp: new Date().toISOString(),
+            type: "PAYMENT_SETTLED",
+            method: req.method,
+            path: req.path,
+            statusCode: res.statusCode,
+            latencyMs,
+            payer: settlement?.payer ?? headerPayer,
+            amountMicroUsdc: paidAmountMicroUsdc,
+            network: config.network,
+            txHash: settlement?.transaction ?? null,
+            userAgent,
+          });
+        }
+      } else if (req.path !== "/api/v1/metrics") {
+        metrics.record({
+          timestamp: new Date().toISOString(),
+          type: "FREE_REQUEST",
+          method: req.method,
+          path: req.path,
+          statusCode: res.statusCode,
+          latencyMs,
+          payer: null,
+          amountMicroUsdc: 0,
+          network: config.network,
+          txHash: null,
+          userAgent,
+        });
+      }
+    });
+
+    next();
+  });
+
+  // ---------------------------------------------------------------------------
+  // Discovery Layer (ERC-8004, A2A, llms.txt, x402 Bazaar)
+  // ---------------------------------------------------------------------------
+  app.get("/.well-known/agent-card.json", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.json(buildAgentCard(config));
+  });
+
+  app.get("/.well-known/agent-registration.json", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.json(buildAgentRegistration(config));
+  });
+
+  app.get("/llms.txt", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(buildLlmsTxt(config));
+  });
+
+  app.get("/llms-full.txt", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(buildLlmsFullTxt(config));
+  });
+
+  app.get("/openapi.json", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.json(buildOpenApiSpec(config));
+  });
+
+  app.get("/.well-known/ai-plugin.json", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.json(buildAiPluginManifest(config));
+  });
+
+  app.get("/.well-known/x402.json", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.json(buildWellKnownX402(config));
+  });
+
+  app.get("/robots.txt", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.send(buildRobotsTxt(config));
+  });
+
+  app.get("/sitemap.xml", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "application/xml; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.send(buildSitemapXml(config));
+  });
+
+  app.get("/feed/recent", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "public, max-age=30");
+    res.json({
+      service: config.agentName,
+      network: config.network,
+      description:
+        "Live summary feed of recently audited Base tokens. Call the x402 paid endpoints for full bytecode, proxy implementation, DEX liquidity, and SHA-256 attested audits.",
+      recentAudits: recentFeed.list(20),
+      paidEndpoints: {
+        standard: { path: PAID_ENDPOINT_PATH, priceUsd: config.priceUsd },
+        deepHoneypot: { path: DEEP_ENDPOINT_PATH, priceUsd: config.deepPriceUsd },
+        batchUpTo10: { path: BATCH_ENDPOINT_PATH, priceUsd: config.batchPriceUsd },
+      },
+      agentDocs: `${config.publicBaseUrl}/llms.txt`,
+    });
+  });
+
+  app.get("/api/v1/bazaar.json", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.json(buildBazaarManifest(config));
+  });
+
+  // ---------------------------------------------------------------------------
+  // Free Endpoints: Root, Health, Preview, Metrics
+  // ---------------------------------------------------------------------------
+  app.get("/", (_req: Request, res: Response) => {
+    res.json({
+      service: config.agentName,
+      version: config.agentVersion,
+      protocol: "x402",
+      network: config.network,
+      paidEndpoint: {
+        method: "POST",
+        path: PAID_ENDPOINT_PATH,
+        priceUsd: config.priceUsd,
+        asset: "USDC",
+      },
+      deepPaidEndpoint: {
+        method: "POST",
+        path: DEEP_ENDPOINT_PATH,
+        priceUsd: config.deepPriceUsd,
+        asset: "USDC",
+      },
+      batchPaidEndpoint: {
+        method: "POST",
+        path: BATCH_ENDPOINT_PATH,
+        priceUsd: config.batchPriceUsd,
+        maxAddresses: 10,
+        asset: "USDC",
+      },
+      discovery: {
+        agentCard: "/.well-known/agent-card.json",
+        x402Manifest: "/.well-known/x402.json",
+        aiPlugin: "/.well-known/ai-plugin.json",
+        openapi: "/openapi.json",
+        llmsTxt: "/llms.txt",
+        llmsFullTxt: "/llms-full.txt",
+        bazaarManifest: "/api/v1/bazaar.json",
+        recentFeed: "/feed/recent",
+        robotsTxt: "/robots.txt",
+        sitemapXml: "/sitemap.xml",
+        health: "/api/v1/health",
+        preview: `/api/v1/preview?address=${config.networkMeta.usdcAddress}`,
+      },
+    });
+  });
+
+  app.get("/api/v1/health", (_req: Request, res: Response) => {
+    const summary = metrics.getSummary();
+    res.json({
+      status: "ok",
+      service: config.agentName,
+      version: config.agentVersion,
+      uptimeSeconds: Math.floor((Date.now() - bootTime) / 1000),
+      x402: {
+        network: config.network,
+        chainId: config.networkMeta.chainId,
+        usdcAsset: config.networkMeta.usdcAddress,
+        payTo: config.payTo,
+        priceUsd: config.priceUsd,
+        facilitatorMode: config.facilitatorMode,
+      },
+      reliability: {
+        deterministicSchema: true,
+        averageLatencyMs: summary.averageLatencyMs,
+        totalPaidAuditsServed: summary.totalPaidRequests,
+        cache: cache.getStats(),
+      },
+      upgradeToPaid: {
+        method: "POST",
+        endpoint: PAID_ENDPOINT_PATH,
+        costUsd: config.priceUsd,
+        description: PAID_ENDPOINT_DESCRIPTION,
+      },
+    });
+  });
+
+  app.get("/api/v1/preview", (req: Request, res: Response) => {
+    const rawAddress = typeof req.query.address === "string" ? req.query.address : "";
+    const parsed = EvmAddressSchema.safeParse(rawAddress);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: "INVALID_ADDRESS",
+        message: "Provide a valid 0x-prefixed 40-hex-character EVM address via ?address=0x...",
+        example: `/api/v1/preview?address=${config.networkMeta.usdcAddress}`,
+      });
+      return;
+    }
+
+    res.json({
+      mode: "FREE_PREVIEW",
+      target: {
+        address: parsed.data,
+        network: config.network,
+        chainId: config.networkMeta.chainId,
+        validEvmFormat: true,
+      },
+      preview: {
+        riskScore: "REDACTED — requires x402 payment",
+        verdict: "REDACTED — requires x402 payment",
+        eip1967ProxyCheck: "LOCKED",
+        bytecodeOpcodeScan: "LOCKED (SELFDESTRUCT, DELEGATECALL)",
+        privilegedSelectorScan: "LOCKED (mint, pause, blacklist, setFee, setTax, upgradeTo)",
+        sha256Attestation: "LOCKED",
+      },
+      unlockFullAudit: {
+        method: "POST",
+        url: `${config.publicBaseUrl}${PAID_ENDPOINT_PATH}`,
+        priceUsd: config.priceUsd,
+        currency: "USDC",
+        network: config.network,
+        protocol: "x402",
+        requestBody: {
+          address: parsed.data,
+          chain: config.network,
+        },
+        valueProposition:
+          "Deterministic 0-100 risk score, live bytecode & EIP-1967 proxy inspection, and SHA-256 attestation in <500ms.",
+      },
+    });
+  });
+
+  app.get("/api/v1/metrics", (req: Request, res: Response) => {
+    if (config.adminApiKey) {
+      const auth = req.header("Authorization");
+      if (auth !== `Bearer ${config.adminApiKey}`) {
+        res.status(401).json({ error: "UNAUTHORIZED", message: "Valid Bearer ADMIN_API_KEY required" });
+        return;
+      }
+    }
+    res.json({
+      service: config.agentName,
+      network: config.network,
+      payTo: config.payTo,
+      priceUsd: config.priceUsd,
+      ...metrics.getSummary(),
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // x402 Payment Middleware (protects PAID_ENDPOINT_PATH & DEEP_ENDPOINT_PATH)
+  // ---------------------------------------------------------------------------
+  app.use(
+    paymentMiddleware(
+      config.payTo,
+      {
+        [`POST ${PAID_ENDPOINT_PATH}`]: {
+          price: config.priceUsd,
+          network: config.network,
+          config: {
+            description: PAID_ENDPOINT_DESCRIPTION,
+            mimeType: "application/json",
+            maxTimeoutSeconds: 60,
+            discoverable: true,
+            inputSchema: PAID_ENDPOINT_INPUT_SCHEMA,
+            outputSchema: PAID_ENDPOINT_OUTPUT_SCHEMA,
+            resource: `${config.publicBaseUrl}${PAID_ENDPOINT_PATH}` as `${string}://${string}`,
+          },
+        },
+        [`POST ${DEEP_ENDPOINT_PATH}`]: {
+          price: config.deepPriceUsd,
+          network: config.network,
+          config: {
+            description: DEEP_ENDPOINT_DESCRIPTION,
+            mimeType: "application/json",
+            maxTimeoutSeconds: 60,
+            discoverable: true,
+            inputSchema: PAID_ENDPOINT_INPUT_SCHEMA,
+            outputSchema: DEEP_ENDPOINT_OUTPUT_SCHEMA,
+            resource: `${config.publicBaseUrl}${DEEP_ENDPOINT_PATH}` as `${string}://${string}`,
+          },
+        },
+        [`POST ${BATCH_ENDPOINT_PATH}`]: {
+          price: config.batchPriceUsd,
+          network: config.network,
+          config: {
+            description: BATCH_ENDPOINT_DESCRIPTION,
+            mimeType: "application/json",
+            maxTimeoutSeconds: 60,
+            discoverable: true,
+            inputSchema: BATCH_ENDPOINT_INPUT_SCHEMA,
+            outputSchema: BATCH_ENDPOINT_OUTPUT_SCHEMA,
+            resource: `${config.publicBaseUrl}${BATCH_ENDPOINT_PATH}` as `${string}://${string}`,
+          },
+        },
+      },
+      config.facilitatorConfig
+    )
+  );
+
+  // ---------------------------------------------------------------------------
+  // Paid Endpoint: POST /api/v1/token-risk-audit ($0.01 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(PAID_ENDPOINT_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = TokenRiskAuditRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        // Returning 400 causes x402-express to skip settlement so the agent is NOT charged!
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Request body failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+
+      const payer = extractPayerFromXPaymentHeader(req.header("X-PAYMENT"));
+      const targetNetwork = parsed.data.chain ?? config.network;
+
+      const result = await auditContractRisk({
+        address: parsed.data.address,
+        network: targetNetwork,
+        paymentNetwork: config.network,
+        includeBytecodeMetrics: parsed.data.includeBytecodeMetrics,
+        priceUsd: config.priceUsd,
+        payer,
+        inspector,
+        cache,
+      });
+
+      recentFeed.push({
+        address: result.target.address,
+        chain: result.target.chain,
+        symbol: result.tokenMetadata.symbol,
+        verdict: result.risk.verdict,
+        riskScore: result.risk.score,
+        isUpgradeableProxy: result.securitySignals.isUpgradeableProxy,
+        auditedAt: result.attestation.auditedAt,
+      });
+
+      res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
+      res.setHeader("X-Oracle-Cache", result.billing.cacheHit ? "HIT" : "MISS");
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tier-2 Paid Endpoint: POST /api/v1/deep-honeypot-audit ($0.05 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(DEEP_ENDPOINT_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = TokenRiskAuditRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Request body failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+
+      const payer = extractPayerFromXPaymentHeader(req.header("X-PAYMENT"));
+      const targetNetwork = parsed.data.chain ?? config.network;
+
+      const result = await auditDeepHoneypotRisk({
+        address: parsed.data.address,
+        network: targetNetwork,
+        paymentNetwork: config.network,
+        includeBytecodeMetrics: parsed.data.includeBytecodeMetrics,
+        priceUsd: config.deepPriceUsd,
+        payer,
+        inspector,
+        cache,
+      });
+
+      recentFeed.push({
+        address: result.target.address,
+        chain: result.target.chain,
+        symbol: result.tokenMetadata.symbol,
+        verdict: result.risk.verdict,
+        riskScore: result.risk.score,
+        isUpgradeableProxy: result.securitySignals.isUpgradeableProxy,
+        auditedAt: result.attestation.auditedAt,
+      });
+
+      res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
+      res.setHeader("X-Oracle-Cache", result.billing.cacheHit ? "HIT" : "MISS");
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tier-3 Paid Endpoint: POST /api/v1/batch-risk-audit ($0.08 USDC, up to 10 tokens)
+  // ---------------------------------------------------------------------------
+  app.post(BATCH_ENDPOINT_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = BatchRiskAuditRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Batch request body failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+
+      const payer = extractPayerFromXPaymentHeader(req.header("X-PAYMENT"));
+      const targetNetwork = parsed.data.chain ?? config.network;
+
+      const result = await auditBatchContractRisk({
+        addresses: parsed.data.addresses,
+        network: targetNetwork,
+        paymentNetwork: config.network,
+        includeBytecodeMetrics: parsed.data.includeBytecodeMetrics,
+        priceUsd: config.batchPriceUsd,
+        payer,
+        inspector,
+        cache,
+      });
+
+      for (const item of result.results) {
+        recentFeed.push({
+          address: item.target.address,
+          chain: item.target.chain,
+          symbol: item.tokenMetadata.symbol,
+          verdict: item.risk.verdict,
+          riskScore: item.risk.score,
+          isUpgradeableProxy: item.securitySignals.isUpgradeableProxy,
+          auditedAt: item.attestation.auditedAt,
+        });
+      }
+
+      res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
+      res.setHeader(
+        "X-Oracle-Cache",
+        result.summary.cacheHits === result.summary.totalAudited ? "HIT" : "PARTIAL_OR_MISS"
+      );
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // JSON parse / unexpected error handler
+  app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+    if ("status" in err && (err as { status?: number }).status === 400) {
+      res.status(400).json({ error: "MALFORMED_JSON", message: err.message });
+      return;
+    }
+    res.status(500).json({
+      error: "INTERNAL_SERVER_ERROR",
+      message: process.env.NODE_ENV === "production" ? "Internal server error" : err.message,
+    });
+  });
+
+  return { app, metrics, cache };
+}

@@ -1,0 +1,59 @@
+{
+  "name": "x402-token-risk-oracle",
+  "version": "1.0.0",
+  "description": "Autonomous AI-agent pay-per-call on-chain token & smart contract risk oracle powered by x402 (USDC on Base), Bazaar discovery, ERC-8004 agent card, and MCP.",
+  "type": "module",
+  "main": "dist/server.js",
+  "bin": {
+    "baseguard-x402-mcp": "./dist/mcp-server.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "smithery.yaml",
+    "glama.json",
+    "server.json"
+  ],
+  "keywords": [
+    "x402",
+    "mcp",
+    "ai-agent",
+    "base",
+    "usdc",
+    "honeypot",
+    "erc-8004",
+    "defi-security",
+    "coinbase"
+  ],
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "mcp": "tsx src/mcp-server.ts",
+    "mcp:dist": "node dist/mcp-server.js",
+    "test": "vitest run",
+    "test:buyer": "tsx scripts/test-buyer-agent.ts",
+    "marketing:alerts": "tsx scripts/marketing-alert-bot.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@coinbase/x402": "^2.1.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "viem": "^2.23.0",
+    "x402-express": "^1.2.0",
+    "x402-fetch": "^1.2.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.13.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.7"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

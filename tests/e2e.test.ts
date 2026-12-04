@@ -1,0 +1,866 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Server } from "node:http";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { keccak256, toBytes, type Hex } from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { createSigner, decodeXPaymentResponse, wrapFetchWithPayment } from "x402-fetch";
+import { createApp } from "../src/app.js";
+import { loadConfig } from "../src/config.js";
+import { buildLlmsTxt } from "../src/discovery.js";
+import { startLocalFacilitator } from "../src/local-facilitator.js";
+import { createMcpOracleServer } from "../src/mcp-server.js";
+import { MetricsTracker } from "../src/metrics.js";
+import {
+  auditContractRisk,
+  createViemChainInspector,
+  scanBytecodeOpcodes,
+  type ChainInspector,
+} from "../src/oracle.js";
+import { PAID_ENDPOINT_PATH } from "../src/schemas.js";
+
+const SAFE_TOKEN = "0x1111111111111111111111111111111111111111";
+const HONEYPOT_TOKEN = "0x2222222222222222222222222222222222222222";
+const EOA_WALLET = "0x3333333333333333333333333333333333333333";
+const OFFLINE_TOKEN = "0x4444444444444444444444444444444444444444";
+
+const MINT_SELECTOR = keccak256(toBytes("mint(address,uint256)")).slice(2, 10);
+const SET_TAX_SELECTOR = keccak256(toBytes("setTax(uint256)")).slice(2, 10);
+
+function createMockInspector(): ChainInspector {
+  return {
+    async inspect(address) {
+      const lower = address.toLowerCase();
+      if (lower === SAFE_TOKEN) {
+        return {
+          // Simple benign bytecode with PUSH1 0xff (must NOT trigger SELFDESTRUCT!)
+          bytecode: "0x60ff60005260206000f3" as Hex,
+          blockNumber: 123456n,
+          implementationSlot: null,
+          adminSlot: null,
+          name: "Safe Base Token",
+          symbol: "SAFE",
+          decimals: 18,
+          totalSupply: "1000000000000000000000000",
+          owner: null,
+          rpcReachable: true,
+        };
+      }
+      if (lower === HONEYPOT_TOKEN) {
+        return {
+          // PUSH4 mint + PUSH4 setTax + SELFDESTRUCT (0xff) + DELEGATECALL (0xf4)
+          bytecode: `0x63${MINT_SELECTOR}63${SET_TAX_SELECTOR}f4ff` as Hex,
+          blockNumber: 123457n,
+          implementationSlot:
+            "0x0000000000000000000000009999999999999999999999999999999999999999" as Hex,
+          adminSlot:
+            "0x0000000000000000000000008888888888888888888888888888888888888888" as Hex,
+          name: "RugPull Coin",
+          symbol: "RUG",
+          decimals: 18,
+          totalSupply: "999999999999999999999",
+          owner: "0x7777777777777777777777777777777777777777",
+          rpcReachable: true,
+        };
+      }
+      if (lower === EOA_WALLET) {
+        return {
+          bytecode: undefined,
+          blockNumber: 123458n,
+          implementationSlot: null,
+          adminSlot: null,
+          name: null,
+          symbol: null,
+          decimals: null,
+          totalSupply: null,
+          owner: null,
+          rpcReachable: true,
+        };
+      }
+      return {
+        bytecode: undefined,
+        blockNumber: null,
+        implementationSlot: null,
+        adminSlot: null,
+        name: null,
+        symbol: null,
+        decimals: null,
+        totalSupply: null,
+        owner: null,
+        rpcReachable: false,
+      };
+    },
+  };
+}
+
+describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
+  let tmpDir: string;
+  let metricsPath: string;
+  let facilitator: Awaited<ReturnType<typeof startLocalFacilitator>>;
+  let server: Server;
+  let baseUrl: string;
+  let buyerKey: `0x${string}`;
+  let buyerAddress: string;
+
+  beforeAll(async () => {
+    tmpDir = mkdtempSync(join(tmpdir(), "x402-vitest-"));
+    metricsPath = join(tmpDir, "telemetry.jsonl");
+    facilitator = await startLocalFacilitator();
+
+    const config = loadConfig({
+      PORT: "0",
+      PUBLIC_BASE_URL: "https://oracle.example.com",
+      X402_PAY_TO: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      X402_NETWORK: "base-sepolia",
+      X402_PRICE_USD: "$0.01",
+      FACILITATOR_URL: facilitator.url,
+      ERC8004_AGENT_ID: "42",
+      ERC8004_REGISTRY_ADDRESS: "0x1234567890123456789012345678901234567890",
+      METRICS_LOG_PATH: metricsPath,
+    });
+
+    const { app } = createApp({ config, inspector: createMockInspector() });
+    server = await new Promise<Server>((resolve) => {
+      const srv = app.listen(0, "127.0.0.1", () => resolve(srv));
+    });
+    const addr = server.address();
+    const port = typeof addr === "object" && addr ? addr.port : 0;
+    baseUrl = `http://127.0.0.1:${port}`;
+
+    buyerKey = generatePrivateKey();
+    buyerAddress = privateKeyToAccount(buyerKey).address;
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve, reject) =>
+      server.close((err) => (err ? reject(err) : resolve()))
+    );
+    await facilitator.close();
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("serves ERC-8004 /.well-known/agent-card.json, agent-registration.json, /llms.txt, and /api/v1/bazaar.json", async () => {
+    const cardRes = await fetch(`${baseUrl}/.well-known/agent-card.json`);
+    expect(cardRes.status).toBe(200);
+    const card = (await cardRes.json()) as Record<string, any>;
+    expect(card.type).toBe("https://eips.ethereum.org/EIPS/eip-8004");
+    expect(card.x402Support).toBe(true);
+    expect(card.payment.network).toBe("base-sepolia");
+    expect(card.registrations).toEqual([
+      {
+        agentId: 42,
+        agentRegistry: "eip155:84532:0x1234567890123456789012345678901234567890",
+      },
+    ]);
+
+    const regRes = await fetch(`${baseUrl}/.well-known/agent-registration.json`);
+    expect(regRes.status).toBe(200);
+    const reg = (await regRes.json()) as Record<string, any>;
+    expect(reg.registrations).toHaveLength(1);
+
+    const llmsRes = await fetch(`${baseUrl}/llms.txt`);
+    expect(llmsRes.status).toBe(200);
+    expect(llmsRes.headers.get("content-type")).toContain("text/markdown");
+    const llmsText = await llmsRes.text();
+    expect(llmsText).toContain("$0.01 USDC");
+    expect(llmsText).toContain(PAID_ENDPOINT_PATH);
+
+    const bazaarRes = await fetch(`${baseUrl}/api/v1/bazaar.json`);
+    expect(bazaarRes.status).toBe(200);
+    const bazaar = (await bazaarRes.json()) as Record<string, any>;
+    expect(bazaar.resources[0].discoverable).toBe(true);
+    expect(bazaar.resources[0].pricing.maxAmountRequired).toBe("10000");
+  });
+
+  it("serves free health and preview endpoints and rejects invalid preview addresses", async () => {
+    const healthRes = await fetch(`${baseUrl}/api/v1/health`);
+    expect(healthRes.status).toBe(200);
+    const health = (await healthRes.json()) as Record<string, any>;
+    expect(health.status).toBe("ok");
+    expect(health.x402.network).toBe("base-sepolia");
+
+    const okPreview = await fetch(`${baseUrl}/api/v1/preview?address=${SAFE_TOKEN}`);
+    expect(okPreview.status).toBe(200);
+    const previewBody = (await okPreview.json()) as Record<string, any>;
+    expect(previewBody.mode).toBe("FREE_PREVIEW");
+    expect(previewBody.unlockFullAudit.priceUsd).toBe("$0.01");
+
+    const badPreview = await fetch(`${baseUrl}/api/v1/preview?address=not-an-address`);
+    expect(badPreview.status).toBe(400);
+  });
+
+  it("returns machine-readable HTTP 402 with Bazaar schemas when unpaid", async () => {
+    const res = await fetch(`${baseUrl}${PAID_ENDPOINT_PATH}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ address: SAFE_TOKEN }),
+    });
+    expect(res.status).toBe(402);
+    const body = (await res.json()) as Record<string, any>;
+    expect(body.x402Version).toBe(1);
+    expect(body.accepts[0].scheme).toBe("exact");
+    expect(body.accepts[0].network).toBe("base-sepolia");
+    expect(body.accepts[0].maxAmountRequired).toBe("10000");
+    expect(body.accepts[0].outputSchema.input.bodyType).toBe("json");
+    expect(body.accepts[0].outputSchema.output.properties.risk).toBeDefined();
+  });
+
+  it("completes real EIP-3009 402 -> X-PAYMENT -> 200 OK flow for both SAFE and CRITICAL tokens", async () => {
+    const signer = await createSigner("base-sepolia", buyerKey);
+    const fetchWithPay = wrapFetchWithPayment(fetch, signer);
+
+    // 1. Safe token
+    const safeRes = await fetchWithPay(`${baseUrl}${PAID_ENDPOINT_PATH}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ address: SAFE_TOKEN }),
+    });
+    expect(safeRes.status).toBe(200);
+    const receiptHeader = safeRes.headers.get("X-PAYMENT-RESPONSE");
+    expect(receiptHeader).toBeTruthy();
+    const receipt = decodeXPaymentResponse(receiptHeader!);
+    expect(receipt.success).toBe(true);
+    expect(receipt.transaction).toMatch(/^0x[a-f0-9]{64}$/);
+
+    const safeAudit = (await safeRes.json()) as Record<string, any>;
+    expect(safeAudit.risk.verdict).toBe("SAFE");
+    expect(safeAudit.risk.score).toBe(0);
+    expect(safeAudit.risk.recommendedAction).toBe("ALLOW");
+    expect(safeAudit.securitySignals.hasSelfDestructOpcode).toBe(false); // PUSH1 0xff was skipped!
+    expect(safeAudit.billing.payer.toLowerCase()).toBe(buyerAddress.toLowerCase());
+
+    // 2. Honeypot token
+    const rugRes = await fetchWithPay(`${baseUrl}${PAID_ENDPOINT_PATH}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ address: HONEYPOT_TOKEN }),
+    });
+    expect(rugRes.status).toBe(200);
+    const rugAudit = (await rugRes.json()) as Record<string, any>;
+    expect(rugAudit.risk.verdict).toBe("CRITICAL");
+    expect(rugAudit.risk.score).toBeGreaterThanOrEqual(70);
+    expect(rugAudit.risk.recommendedAction).toBe("BLOCK");
+    expect(rugAudit.securitySignals.isUpgradeableProxy).toBe(true);
+    expect(rugAudit.securitySignals.hasSelfDestructOpcode).toBe(true);
+    expect(rugAudit.securitySignals.detectedPrivilegedSelectors).toContain("mint(address,uint256)");
+    expect(rugAudit.securitySignals.detectedPrivilegedSelectors).toContain("setTax(uint256)");
+  });
+
+  it("rejects malformed X-PAYMENT headers with 402 and does not charge on 400 invalid body", async () => {
+    const badHeaderRes = await fetch(`${baseUrl}${PAID_ENDPOINT_PATH}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-PAYMENT": Buffer.from(JSON.stringify({ garbage: true })).toString("base64"),
+      },
+      body: JSON.stringify({ address: SAFE_TOKEN }),
+    });
+    expect(badHeaderRes.status).toBe(402);
+
+    // Valid payment signature but invalid request body -> 400 and NO X-PAYMENT-RESPONSE settlement
+    const signer = await createSigner("base-sepolia", buyerKey);
+    const fetchWithPay = wrapFetchWithPayment(fetch, signer);
+    const invalidBodyRes = await fetchWithPay(`${baseUrl}${PAID_ENDPOINT_PATH}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ address: "0xINVALID" }),
+    });
+    expect(invalidBodyRes.status).toBe(400);
+    expect(invalidBodyRes.headers.get("X-PAYMENT-RESPONSE")).toBeNull();
+  });
+
+  it("records revenue, 402 challenges, payer wallets, and persists across JSONL reload", async () => {
+    const metricsRes = await fetch(`${baseUrl}/api/v1/metrics`);
+    expect(metricsRes.status).toBe(200);
+    const summary = (await metricsRes.json()) as Record<string, any>;
+    expect(summary.totalPaidRequests).toBe(2);
+    expect(summary.totalRevenueMicroUsdc).toBe(20_000);
+    expect(summary.totalRevenueUsdc).toBe("0.020000");
+    expect(summary.uniquePayingAgents).toBe(1);
+    expect(summary.totalPaymentFailures).toBeGreaterThanOrEqual(1);
+    expect(summary.topPayers[0].wallet).toBe(buyerAddress.toLowerCase());
+
+    // Reload fresh MetricsTracker from the persisted JSONL file
+    const reloaded = new MetricsTracker(metricsPath);
+    expect(reloaded.getSummary().totalPaidRequests).toBe(2);
+    expect(reloaded.getSummary().totalRevenueUsdc).toBe("0.020000");
+  });
+
+  it("handles EOA addresses, unreachable RPC, opcode PUSH skipping, and single-env mainnet switch", async () => {
+    const inspector = createMockInspector();
+
+    const eoaResult = await auditContractRisk({
+      address: EOA_WALLET,
+      network: "base-sepolia",
+      includeBytecodeMetrics: true,
+      priceUsd: "$0.01",
+      payer: null,
+      inspector,
+    });
+    expect(eoaResult.target.accountType).toBe("EOA");
+    expect(eoaResult.findings.some((f) => f.id === "EOA_NOT_CONTRACT")).toBe(true);
+
+    const offlineResult = await auditContractRisk({
+      address: OFFLINE_TOKEN,
+      network: "base-sepolia",
+      includeBytecodeMetrics: true,
+      priceUsd: "$0.01",
+      payer: null,
+      inspector,
+    });
+    expect(offlineResult.risk.confidenceScore).toBe(0.25);
+    expect(offlineResult.findings.some((f) => f.id === "RPC_UNAVAILABLE")).toBe(true);
+
+    // Bytecode scanner skips PUSH2 0xfff4 literal bytes
+    const scan = scanBytecodeOpcodes("0x61fff400");
+    expect(scan.hasSelfDestruct).toBe(false);
+    expect(scan.hasDelegateCall).toBe(false);
+
+    // Single env variable switches to Base Mainnet
+    const mainnetConfig = loadConfig({ X402_NETWORK: "base" });
+    expect(mainnetConfig.network).toBe("base");
+    expect(mainnetConfig.networkMeta.chainId).toBe(8453);
+    expect(mainnetConfig.networkMeta.caip2).toBe("eip155:8453");
+    expect(mainnetConfig.networkMeta.usdcAddress).toBe(
+      "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+    );
+  });
+
+  it("constructs the MCP server wrapper cleanly", () => {
+    const mcp = createMcpOracleServer();
+    expect(mcp).toBeDefined();
+  });
+
+  it("enforces ADMIN_API_KEY on /api/v1/metrics and blocks X-PAYMENT replay attacks", async () => {
+    const securedConfig = loadConfig({
+      PORT: "0",
+      X402_PAY_TO: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      X402_NETWORK: "base-sepolia",
+      X402_PRICE_USD: "$0.01",
+      FACILITATOR_URL: facilitator.url,
+      ADMIN_API_KEY: "super-secret-admin-key",
+      METRICS_LOG_PATH: join(tmpDir, "secured-telemetry.jsonl"),
+    });
+    const { app: securedApp } = createApp({
+      config: securedConfig,
+      inspector: createMockInspector(),
+    });
+    const securedServer = await new Promise<Server>((resolve) => {
+      const srv = securedApp.listen(0, "127.0.0.1", () => resolve(srv));
+    });
+    const addr = securedServer.address();
+    const securedPort = typeof addr === "object" && addr ? addr.port : 0;
+    const securedUrl = `http://127.0.0.1:${securedPort}`;
+
+    try {
+      // Unauthenticated metrics rejected
+      const unauth = await fetch(`${securedUrl}/api/v1/metrics`);
+      expect(unauth.status).toBe(401);
+
+      // Authenticated metrics allowed
+      const auth = await fetch(`${securedUrl}/api/v1/metrics`, {
+        headers: { Authorization: "Bearer super-secret-admin-key" },
+      });
+      expect(auth.status).toBe(200);
+
+      // Capture the real X-PAYMENT header during a legitimate paid call, then replay it
+      let capturedXPayment: string | null = null;
+      const capturingFetch: typeof fetch = async (input, init) => {
+        const headers = new Headers(init?.headers);
+        const xp = headers.get("X-PAYMENT");
+        if (xp) capturedXPayment = xp;
+        return fetch(input, init);
+      };
+
+      const signer = await createSigner("base-sepolia", buyerKey);
+      const fetchWithPay = wrapFetchWithPayment(capturingFetch, signer);
+      const first = await fetchWithPay(`${securedUrl}${PAID_ENDPOINT_PATH}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address: SAFE_TOKEN }),
+      });
+      expect(first.status).toBe(200);
+      expect(capturedXPayment).toBeTruthy();
+
+      // Replaying the exact same signed EIP-3009 nonce MUST fail with 402
+      const replay = await fetch(`${securedUrl}${PAID_ENDPOINT_PATH}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-PAYMENT": capturedXPayment!,
+        },
+        body: JSON.stringify({ address: SAFE_TOKEN }),
+      });
+      expect(replay.status).toBe(402);
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        securedServer.close((err) => (err ? reject(err) : resolve()))
+      );
+    }
+  });
+
+  it("prevents bytecode selector false positives in PUSH literals & odd-nibble offsets", () => {
+    // PUSH32 literal containing 63 + mint selector (40c10f19) must NOT trigger mint()
+    const push32Literal = `0x7f${"00".repeat(26)}63${MINT_SELECTOR}0000` as Hex;
+    const scanLiteral = scanBytecodeOpcodes(push32Literal);
+    expect(scanLiteral.detectedSelectors).toHaveLength(0);
+
+    // Odd-nibble alignment containing 6340c10f19 must NOT trigger mint()
+    const oddNibble = `0x60063${MINT_SELECTOR}000` as Hex;
+    const scanOdd = scanBytecodeOpcodes(oddNibble);
+    expect(scanOdd.detectedSelectors).toHaveLength(0);
+
+    // Actual executable PUSH4 mint(address,uint256) at instruction boundary MUST trigger
+    const realPush4 = `0x60003563${MINT_SELECTOR}14` as Hex;
+    const scanReal = scanBytecodeOpcodes(realPush4);
+    expect(scanReal.detectedSelectors.map((s) => s.label)).toEqual(["mint(address,uint256)"]);
+  });
+
+  it("preserves billing.network separately from target.chain and uses mainnet USDC in mainnet llms.txt", async () => {
+    const inspector = createMockInspector();
+    const res = await auditContractRisk({
+      address: SAFE_TOKEN,
+      network: "base",
+      paymentNetwork: "base-sepolia",
+      includeBytecodeMetrics: true,
+      priceUsd: "$0.01",
+      payer: buyerAddress,
+      inspector,
+    });
+    expect(res.target.chain).toBe("base");
+    expect(res.target.chainId).toBe(8453);
+    expect(res.billing.network).toBe("base-sepolia");
+
+    const mainnetConfig = loadConfig({ X402_NETWORK: "base" });
+    const mainnetLlms = buildLlmsTxt(mainnetConfig);
+    expect(mainnetLlms).toContain("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
+    expect(mainnetLlms).not.toContain("0x036CbD53842c5426634e7929541eC2318f3dCF7e");
+
+    // Verify per-network RPC overrides do not bleed across networks
+    const scopedInspector = createViemChainInspector({
+      "base-sepolia": "http://127.0.0.1:1", // intentionally unreachable for sepolia only
+    });
+    const sepoliaSnap = await scopedInspector.inspect(SAFE_TOKEN, "base-sepolia");
+    expect(sepoliaSnap.rpcReachable).toBe(false);
+  });
+
+  it("tracks revenue on trailing-slash paid paths and does not settle on unexpected handler errors", async () => {
+    const trailingConfig = loadConfig({
+      PORT: "0",
+      X402_PAY_TO: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      X402_NETWORK: "base-sepolia",
+      X402_PRICE_USD: "$0.01",
+      FACILITATOR_URL: facilitator.url,
+      METRICS_LOG_PATH: join(tmpDir, "trailing-telemetry.jsonl"),
+    });
+
+    const throwingAddress = "0x5555555555555555555555555555555555555555";
+    const baseInspector = createMockInspector();
+    const flakyInspector: ChainInspector = {
+      async inspect(address, network) {
+        if (address.toLowerCase() === throwingAddress) {
+          throw new Error("Simulated unexpected inspector crash");
+        }
+        return baseInspector.inspect(address, network);
+      },
+    };
+
+    const { app: trailingApp, metrics: trailingMetrics } = createApp({
+      config: trailingConfig,
+      inspector: flakyInspector,
+    });
+    const trailingServer = await new Promise<Server>((resolve) => {
+      const srv = trailingApp.listen(0, "127.0.0.1", () => resolve(srv));
+    });
+    const addr = trailingServer.address();
+    const port = typeof addr === "object" && addr ? addr.port : 0;
+    const url = `http://127.0.0.1:${port}`;
+
+    try {
+      const signer = await createSigner("base-sepolia", buyerKey);
+      const fetchWithPay = wrapFetchWithPayment(fetch, signer);
+
+      // Trailing slash must be charged AND tracked as PAYMENT_SETTLED (not FREE_REQUEST)
+      const trailingRes = await fetchWithPay(`${url}${PAID_ENDPOINT_PATH}/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address: SAFE_TOKEN }),
+      });
+      expect(trailingRes.status).toBe(200);
+      const summary = trailingMetrics.getSummary();
+      expect(summary.totalPaidRequests).toBe(1);
+      expect(summary.totalRevenueMicroUsdc).toBe(10_000);
+      expect(summary.total402Challenges).toBe(1);
+
+      // Unexpected async exception in paid handler must return 500 JSON without settling
+      const crashRes = await fetchWithPay(`${url}${PAID_ENDPOINT_PATH}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address: throwingAddress }),
+      });
+      expect(crashRes.status).toBe(500);
+      expect(crashRes.headers.get("X-PAYMENT-RESPONSE")).toBeNull();
+      const crashBody = (await crashRes.json()) as Record<string, any>;
+      expect(crashBody.error).toBe("INTERNAL_SERVER_ERROR");
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        trailingServer.close((err) => (err ? reject(err) : resolve()))
+      );
+    }
+  });
+
+  it("executes live MCP stdio JSON-RPC roundtrips (listTools, health, preview, unpaid 402 & auto-paid 200)", async () => {
+    const mcpEntry = resolve(process.cwd(), "dist/mcp-server.js");
+
+    // 1. Unpaid MCP client (no BUYER_PRIVATE_KEY)
+    const unpaidTransport = new StdioClientTransport({
+      command: process.execPath,
+      args: [mcpEntry],
+      env: {
+        ...process.env,
+        API_BASE_URL: baseUrl,
+        X402_NETWORK: "base-sepolia",
+        BUYER_PRIVATE_KEY: "",
+      },
+    });
+    const unpaidClient = new Client({ name: "vitest-mcp-unpaid", version: "1.0.0" });
+    await unpaidClient.connect(unpaidTransport);
+    try {
+      const tools = await unpaidClient.listTools();
+      expect(tools.tools.map((t) => t.name).sort()).toEqual([
+        "audit_token_risk",
+        "deep_honeypot_audit",
+        "get_oracle_status",
+        "preview_token_audit",
+      ]);
+
+      const healthCall = await unpaidClient.callTool({ name: "get_oracle_status", arguments: {} });
+      const healthText = (healthCall.content as Array<{ type: string; text: string }>)[0].text;
+      expect(JSON.parse(healthText).status).toBe("ok");
+
+      const previewCall = await unpaidClient.callTool({
+        name: "preview_token_audit",
+        arguments: { address: SAFE_TOKEN },
+      });
+      const previewText = (previewCall.content as Array<{ type: string; text: string }>)[0].text;
+      expect(JSON.parse(previewText).mode).toBe("FREE_PREVIEW");
+
+      const unpaidAuditCall = await unpaidClient.callTool({
+        name: "audit_token_risk",
+        arguments: { address: SAFE_TOKEN },
+      });
+      const unpaidText = (unpaidAuditCall.content as Array<{ type: string; text: string }>)[0].text;
+      const unpaidParsed = JSON.parse(unpaidText);
+      expect(unpaidParsed.status).toBe(402);
+      expect(unpaidParsed.paymentChallenge.accepts[0].maxAmountRequired).toBe("10000");
+    } finally {
+      await unpaidClient.close();
+    }
+
+    // 2. Paid MCP client (with BUYER_PRIVATE_KEY auto-signing EIP-3009)
+    const paidTransport = new StdioClientTransport({
+      command: process.execPath,
+      args: [mcpEntry],
+      env: {
+        ...process.env,
+        API_BASE_URL: baseUrl,
+        X402_NETWORK: "base-sepolia",
+        BUYER_PRIVATE_KEY: buyerKey,
+      },
+    });
+    const paidClient = new Client({ name: "vitest-mcp-paid", version: "1.0.0" });
+    await paidClient.connect(paidTransport);
+    try {
+      const paidAuditCall = await paidClient.callTool({
+        name: "audit_token_risk",
+        arguments: { address: SAFE_TOKEN },
+      });
+      expect(paidAuditCall.isError).toBeFalsy();
+      const paidText = (paidAuditCall.content as Array<{ type: string; text: string }>)[0].text;
+      const paidParsed = JSON.parse(paidText);
+      expect(paidParsed.status).toBe(200);
+      expect(paidParsed.settlementReceipt.success).toBe(true);
+      expect(paidParsed.auditResult.risk.verdict).toBe("SAFE");
+    } finally {
+      await paidClient.close();
+    }
+  }, 15_000);
+
+  it("scans EIP-1967 proxy implementation bytecode and settles Tier-2 $0.05 deep-honeypot-audit", async () => {
+    const PROXY_HONEYPOT = "0x3333333333333333333333333333333333333333";
+    const IMPL_ADDR = "0x4444444444444444444444444444444444444444";
+    // Proxy stub has only PUSH1 0x00 STOP, while implementation exposes mint(address,uint256) (0x40c10f19)
+    const deepInspector: ChainInspector = {
+      async inspect() {
+        return {
+          bytecode: "0x600000",
+          implementationBytecode: "0x6340c10f1900",
+          blockNumber: 20_000_001n,
+          implementationSlot: `0x000000000000000000000000${IMPL_ADDR.slice(2)}`,
+          adminSlot: null,
+          name: "Sneaky Proxy Token",
+          symbol: "SNK",
+          decimals: 18,
+          totalSupply: "1000000000000000000000",
+          owner: "0x5555555555555555555555555555555555555555",
+          rpcReachable: true,
+        };
+      },
+      async inspectDeep() {
+        return {
+          liquidityPools: [
+            {
+              dex: "uniswap-v2",
+              pairAddress: "0x6666666666666666666666666666666666666666",
+              quoteSymbol: "WETH",
+              quoteAddress: "0x4200000000000000000000000000000000000006",
+              tokenReserveRaw: "50000000000000000000",
+              quoteReserveRaw: "1000000000000000000",
+              hasLiquidity: true,
+            },
+          ],
+          ownerBalanceRaw: "600000000000000000000", // 60% of supply
+          burnedBalanceRaw: "0",
+          transferSimulationStatus: "REVERTED",
+          transferRevertReason: "execution reverted: Transfers locked",
+        };
+      },
+    };
+
+    const deepConfig = loadConfig({
+      PORT: "0",
+      PUBLIC_BASE_URL: "http://127.0.0.1:4021",
+      X402_PAY_TO: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      X402_NETWORK: "base-sepolia",
+      X402_PRICE_USD: "$0.01",
+      X402_DEEP_PRICE_USD: "$0.05",
+      FACILITATOR_URL: facilitator.url,
+      METRICS_LOG_PATH: join(tmpDir, "deep-metrics.jsonl"),
+    });
+    const { app: deepApp } = createApp({ config: deepConfig, inspector: deepInspector });
+    const deepServer = await new Promise<ReturnType<typeof deepApp.listen>>((resolve) => {
+      const s = deepApp.listen(0, "127.0.0.1", () => resolve(s));
+    });
+    const deepAddr = deepServer.address() as AddressInfo;
+    const deepUrl = `http://127.0.0.1:${deepAddr.port}`;
+
+    try {
+      // 1. Unpaid probe returns 402 requiring 50000 micro-USDC ($0.05)
+      const probe = await fetch(`${deepUrl}/api/v1/deep-honeypot-audit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address: PROXY_HONEYPOT }),
+      });
+      expect(probe.status).toBe(402);
+      const challenge = (await probe.json()) as {
+        accepts: Array<{ maxAmountRequired: string }>;
+      };
+      expect(challenge.accepts[0].maxAmountRequired).toBe("50000");
+
+      // 2. Paid EIP-3009 call settles $0.05 and detects proxy implementation mint + honeypot revert + 60% owner
+      const signer = await createSigner("base-sepolia", buyerKey);
+      const fetchWithPay = wrapFetchWithPayment(fetch, signer);
+      const paidRes = await fetchWithPay(`${deepUrl}/api/v1/deep-honeypot-audit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address: PROXY_HONEYPOT }),
+      });
+      expect(paidRes.status).toBe(200);
+      const body = (await paidRes.json()) as {
+        tier: string;
+        risk: { verdict: string; score: number };
+        securitySignals: { implementationScanned: boolean; detectedPrivilegedSelectors: string[] };
+        honeypotAnalysis: {
+          isLikelyHoneypot: boolean;
+          transferSimulationStatus: string;
+          ownerBalancePercent: number;
+          hasActiveLiquidityPool: boolean;
+        };
+        billing: { costUsd: string };
+      };
+      expect(body.tier).toBe("deep-honeypot");
+      expect(body.securitySignals.implementationScanned).toBe(true);
+      expect(body.securitySignals.detectedPrivilegedSelectors).toContain("mint(address,uint256)");
+      expect(body.honeypotAnalysis.isLikelyHoneypot).toBe(true);
+      expect(body.honeypotAnalysis.transferSimulationStatus).toBe("REVERTED");
+      expect(body.honeypotAnalysis.ownerBalancePercent).toBe(60);
+      expect(body.honeypotAnalysis.hasActiveLiquidityPool).toBe(true);
+      expect(body.risk.verdict).toBe("CRITICAL");
+      expect(body.billing.costUsd).toBe("$0.05");
+
+      // 3. Metrics records exact $0.050000 USDC revenue
+      const metricsRes = await fetch(`${deepUrl}/api/v1/metrics`);
+      const metricsBody = (await metricsRes.json()) as { totalRevenueUsdc: string };
+      expect(metricsBody.totalRevenueUsdc).toBe("0.050000");
+    } finally {
+      await new Promise<void>((resolve) => deepServer.close(() => resolve()));
+    }
+  });
+
+  it("serves all Agent-SEO discovery endpoints (/openapi.json, ai-plugin, x402.json, llms-full.txt, robots.txt, sitemap.xml, /feed/recent)", async () => {
+    const openapiRes = await fetch(`${baseUrl}/openapi.json`);
+    expect(openapiRes.status).toBe(200);
+    expect(openapiRes.headers.get("x-llms-txt")).toContain("/llms.txt");
+    expect(openapiRes.headers.get("x-x402-bazaar")).toContain("/api/v1/bazaar.json");
+    const openapi = (await openapiRes.json()) as {
+      openapi: string;
+      paths: Record<string, unknown>;
+    };
+    expect(openapi.openapi).toBe("3.1.0");
+    expect(openapi.paths["/api/v1/token-risk-audit"]).toBeDefined();
+    expect(openapi.paths["/api/v1/deep-honeypot-audit"]).toBeDefined();
+    expect(openapi.paths["/api/v1/batch-risk-audit"]).toBeDefined();
+
+    const aiPluginRes = await fetch(`${baseUrl}/.well-known/ai-plugin.json`);
+    expect(aiPluginRes.status).toBe(200);
+    const aiPlugin = (await aiPluginRes.json()) as { api: { url: string } };
+    expect(aiPlugin.api.url).toContain("/openapi.json");
+
+    const x402Res = await fetch(`${baseUrl}/.well-known/x402.json`);
+    expect(x402Res.status).toBe(200);
+    const x402Json = (await x402Res.json()) as { endpoints: unknown[] };
+    expect(x402Json.endpoints.length).toBe(3);
+
+    const llmsFullRes = await fetch(`${baseUrl}/llms-full.txt`);
+    expect(llmsFullRes.status).toBe(200);
+    const llmsFullText = await llmsFullRes.text();
+    expect(llmsFullText).toContain("/api/v1/batch-risk-audit");
+    expect(llmsFullText).toContain("BaseGuardX402Client");
+
+    const robotsRes = await fetch(`${baseUrl}/robots.txt`);
+    expect(robotsRes.status).toBe(200);
+    const robotsText = await robotsRes.text();
+    expect(robotsText).toContain("GPTBot");
+    expect(robotsText).toContain("ClaudeBot");
+    expect(robotsText).toContain("Sitemap:");
+
+    const sitemapRes = await fetch(`${baseUrl}/sitemap.xml`);
+    expect(sitemapRes.status).toBe(200);
+    const sitemapText = await sitemapRes.text();
+    expect(sitemapText).toContain("<urlset");
+    expect(sitemapText).toContain("/llms-full.txt");
+
+    const feedRes = await fetch(`${baseUrl}/feed/recent`);
+    expect(feedRes.status).toBe(200);
+    const feed = (await feedRes.json()) as { recentAudits: unknown[] };
+    expect(feed.recentAudits.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("caches repeated contract inspections (<50ms HIT) and settles $0.08 batch-risk-audit with per-endpoint metrics", async () => {
+    let inspectCalls = 0;
+    const countingInspector: ChainInspector = {
+      async inspect(address) {
+        inspectCalls += 1;
+        return {
+          bytecode: address.toLowerCase() === HONEYPOT_TOKEN.toLowerCase() ? "0x6000ff" : "0x600000",
+          blockNumber: 20_000_002n,
+          implementationSlot: null,
+          adminSlot: null,
+          name: "Cached Token",
+          symbol: "CCH",
+          decimals: 18,
+          totalSupply: "1000000",
+          owner: null,
+          rpcReachable: true,
+        };
+      },
+    };
+
+    const batchConfig = loadConfig({
+      PORT: "0",
+      PUBLIC_BASE_URL: "http://127.0.0.1:4021",
+      X402_PAY_TO: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      X402_NETWORK: "base-sepolia",
+      X402_PRICE_USD: "$0.01",
+      X402_DEEP_PRICE_USD: "$0.05",
+      X402_BATCH_PRICE_USD: "$0.08",
+      ORACLE_CACHE_TTL_MS: "15000",
+      FACILITATOR_URL: facilitator.url,
+      METRICS_LOG_PATH: join(tmpDir, "batch-metrics.jsonl"),
+    });
+    const { app: batchApp } = createApp({ config: batchConfig, inspector: countingInspector });
+    const batchServer = await new Promise<ReturnType<typeof batchApp.listen>>((resolve) => {
+      const s = batchApp.listen(0, "127.0.0.1", () => resolve(s));
+    });
+    const batchAddr = batchServer.address() as AddressInfo;
+    const batchUrl = `http://127.0.0.1:${batchAddr.port}`;
+
+    try {
+      const signer = await createSigner("base-sepolia", buyerKey);
+      const fetchWithPay = wrapFetchWithPayment(fetch, signer);
+
+      // 1. First standard call -> cache MISS (inspectCalls becomes 1)
+      const first = await fetchWithPay(`${batchUrl}/api/v1/token-risk-audit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address: SAFE_TOKEN }),
+      });
+      expect(first.status).toBe(200);
+      expect(first.headers.get("x-oracle-cache")).toBe("MISS");
+      expect(inspectCalls).toBe(1);
+
+      // 2. Second standard call for same token -> cache HIT in <50ms, inspectCalls still 1!
+      const second = await fetchWithPay(`${batchUrl}/api/v1/token-risk-audit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address: SAFE_TOKEN }),
+      });
+      expect(second.status).toBe(200);
+      expect(second.headers.get("x-oracle-cache")).toBe("HIT");
+      const secondBody = (await second.json()) as {
+        billing: { cacheHit: boolean; latencyMs: number };
+      };
+      expect(secondBody.billing.cacheHit).toBe(true);
+      expect(secondBody.billing.latencyMs).toBeLessThan(50);
+      expect(inspectCalls).toBe(1);
+
+      // 3. Unpaid probe to batch endpoint returns 402 requiring 80000 micro-USDC ($0.08)
+      const probe = await fetch(`${batchUrl}/api/v1/batch-risk-audit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ addresses: [SAFE_TOKEN, HONEYPOT_TOKEN] }),
+      });
+      expect(probe.status).toBe(402);
+      const probeJson = (await probe.json()) as {
+        accepts: Array<{ maxAmountRequired: string }>;
+      };
+      expect(probeJson.accepts[0].maxAmountRequired).toBe("80000");
+
+      // 4. Paid batch call settles $0.08 and returns 2 results (1 cached SAFE + 1 fresh CRITICAL)
+      const batchPaid = await fetchWithPay(`${batchUrl}/api/v1/batch-risk-audit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ addresses: [SAFE_TOKEN, HONEYPOT_TOKEN] }),
+      });
+      expect(batchPaid.status).toBe(200);
+      const batchBody = (await batchPaid.json()) as {
+        tier: string;
+        summary: { totalAudited: number; safeCount: number; cacheHits: number };
+        billing: { costUsd: string };
+      };
+      expect(batchBody.tier).toBe("batch-audit");
+      expect(batchBody.summary.totalAudited).toBe(2);
+      expect(batchBody.summary.safeCount).toBe(1);
+      expect(batchBody.summary.cacheHits).toBe(1);
+      expect(batchBody.billing.costUsd).toBe("$0.08");
+      expect(inspectCalls).toBe(2);
+
+      // 5. Metrics tracks total $0.10 ($0.01 + $0.01 + $0.08) and per-endpoint breakdown
+      const metricsRes = await fetch(`${batchUrl}/api/v1/metrics`);
+      const m = (await metricsRes.json()) as {
+        totalRevenueUsdc: string;
+        revenueLast24hUsdc: string;
+        byEndpoint: Record<string, { paidRequests: number; revenueUsdc: string }>;
+      };
+      expect(m.totalRevenueUsdc).toBe("0.100000");
+      expect(m.revenueLast24hUsdc).toBe("0.100000");
+      expect(m.byEndpoint["/api/v1/batch-risk-audit"].paidRequests).toBe(1);
+      expect(m.byEndpoint["/api/v1/batch-risk-audit"].revenueUsdc).toBe("0.080000");
+    } finally {
+      await new Promise<void>((resolve) => batchServer.close(() => resolve()));
+    }
+  });
+});

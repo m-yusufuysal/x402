@@ -1,0 +1,16 @@
+{
+  "$schema": "https://glama.ai/mcp/schemas/server.json",
+  "maintainers": ["m-yusufuysal"],
+  "name": "BaseGuard x402 Token Risk Oracle",
+  "description": "Autonomous AI-agent pay-per-call on-chain smart contract, EIP-1967 proxy, Uniswap/Aerodrome liquidity & honeypot risk oracle on Base via x402 USDC.",
+  "homepage": "https://baseguard-api-production.up.railway.app/llms.txt",
+  "transport": "stdio",
+  "command": "npx",
+  "args": ["-y", "x402-token-risk-oracle"],
+  "env": {
+    "API_BASE_URL": "https://baseguard-api-production.up.railway.app",
+    "X402_NETWORK": "base"
+  },
+  "categories": ["web3", "security", "defi", "payments"],
+  "tags": ["x402", "base", "usdc", "honeypot", "erc-8004", "mcp", "ai-agent"]
+}
