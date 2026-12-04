@@ -716,11 +716,14 @@ export function buildSitemapXml(config: AppConfig): string {
     { loc: `${config.publicBaseUrl}/llms-full.txt`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/openapi.json`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/.well-known/agent-card.json`, priority: "0.9" },
+    { loc: `${config.publicBaseUrl}/.well-known/agent.json`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/.well-known/x402.json`, priority: "0.9" },
+    { loc: `${config.publicBaseUrl}/.well-known/mcp/server-card.json`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/.well-known/ai-plugin.json`, priority: "0.8" },
     { loc: `${config.publicBaseUrl}/api/v1/bazaar.json`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/api/v1/health`, priority: "0.7" },
     { loc: `${config.publicBaseUrl}/feed/recent`, priority: "0.8" },
+    { loc: `${config.publicBaseUrl}/feed.xml`, priority: "0.8" },
     ...FEATURED_BASE_TOKENS.map((t) => ({
       loc: `${config.publicBaseUrl}/token/${t.address}`,
       priority: "0.85",
@@ -743,4 +746,37 @@ export function buildSitemapXml(config: AppConfig): string {
 ${entries}
 </urlset>
 `;
+}
+
+export function buildMcpServerCard(config: AppConfig) {
+  return {
+    $schema: "https://static.modelcontextprotocol.io/schemas/server-card/v1.json",
+    name: "baseguard-x402-oracle",
+    displayName: config.agentName,
+    version: config.agentVersion,
+    description:
+      "Autonomous x402 pay-per-call Base token security, EIP-1967 proxy, deployer rug-history, insider/bundle, OFAC wallet compliance, and honeypot simulation oracle.",
+    homepage: config.publicBaseUrl,
+    documentation: `${config.publicBaseUrl}/llms.txt`,
+    transport: {
+      type: "streamable-http",
+      endpoint: `${config.publicBaseUrl}/mcp`,
+    },
+    authentication: {
+      type: "x402",
+      network: config.network,
+      chainId: config.networkMeta.chainId,
+      asset: config.networkMeta.usdcAddress,
+      payTo: config.payTo,
+      zeroApiKey: true,
+    },
+    tools: [
+      { name: "get_oracle_status", priceUsd: "$0.00" },
+      { name: "preview_token_audit", priceUsd: "$0.00" },
+      { name: "audit_token_risk", priceUsd: config.priceUsd },
+      { name: "wallet_compliance_check", priceUsd: config.compliancePriceUsd },
+      { name: "deep_honeypot_audit", priceUsd: config.deepPriceUsd },
+      { name: "batch_risk_audit", priceUsd: config.batchPriceUsd },
+    ],
+  };
 }

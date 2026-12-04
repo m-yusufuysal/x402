@@ -9,6 +9,7 @@ import {
   buildBazaarManifest,
   buildLlmsFullTxt,
   buildLlmsTxt,
+  buildMcpServerCard,
   buildOpenApiSpec,
   buildRobotsTxt,
   buildSitemapXml,
@@ -197,6 +198,18 @@ export function createApp(options: CreateAppOptions): {
     res.json(buildAgentCard(config));
   });
 
+  // A2A v1.0 standard alias path
+  app.get("/.well-known/agent.json", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.json(buildAgentCard(config));
+  });
+
+  // Official MCP Server Card discovery path
+  app.get("/.well-known/mcp/server-card.json", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.json(buildMcpServerCard(config));
+  });
+
   app.get("/.well-known/agent-registration.json", (_req: Request, res: Response) => {
     res.setHeader("Cache-Control", "public, max-age=300");
     res.json(buildAgentRegistration(config));
@@ -227,6 +240,41 @@ export function createApp(options: CreateAppOptions): {
   app.get("/.well-known/x402.json", (_req: Request, res: Response) => {
     res.setHeader("Cache-Control", "public, max-age=300");
     res.json(buildWellKnownX402(config));
+  });
+
+  // Bare /.well-known/x402 alias used by x402 discovery crawlers
+  app.get("/.well-known/x402", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.json(buildWellKnownX402(config));
+  });
+
+  // RSS/Atom XML feed for continuous crawler & AI search engine re-indexing
+  app.get("/feed.xml", (_req: Request, res: Response) => {
+    const items = recentFeed.list(20);
+    const updated = new Date().toISOString();
+    const entries = items
+      .map(
+        (item) => `  <entry>
+    <id>${config.publicBaseUrl}/token/${item.address}</id>
+    <title>${item.symbol || item.address} on Base — ${item.verdict} (${item.riskScore}/100)</title>
+    <link href="${config.publicBaseUrl}/token/${item.address}" />
+    <updated>${item.auditedAt}</updated>
+    <summary>BaseGuard x402 risk verdict for ${item.address} (${item.chain}): ${item.verdict}, score ${item.riskScore}/100, EIP-1967 proxy: ${item.isUpgradeableProxy}.</summary>
+  </entry>`
+      )
+      .join("\n");
+    res.setHeader("Content-Type", "application/atom+xml; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(`<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>BaseGuard x402 — Live Base Token Security Audits</title>
+  <id>${config.publicBaseUrl}/feed.xml</id>
+  <link href="${config.publicBaseUrl}/feed.xml" rel="self" />
+  <link href="${config.publicBaseUrl}/" />
+  <updated>${updated}</updated>
+${entries}
+</feed>
+`);
   });
 
   app.get("/robots.txt", (_req: Request, res: Response) => {
