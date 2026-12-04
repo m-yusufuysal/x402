@@ -42,6 +42,13 @@ import {
   PAID_ENDPOINT_PATH,
   TokenRiskAuditRequestSchema,
 } from "./schemas.js";
+import {
+  FEATURED_BASE_TOKENS,
+  renderDirectoryHtml,
+  renderDocsHtml,
+  renderLandingHtml,
+  renderTokenAuditPageHtml,
+} from "./web.js";
 
 export interface CreateAppOptions {
   config: AppConfig;
@@ -243,9 +250,16 @@ export function createApp(options: CreateAppOptions): {
   });
 
   // ---------------------------------------------------------------------------
-  // Free Endpoints: Root, Health, Preview, Metrics
+  // Free Endpoints: SSR Web UI (AIO/GEO/SEO), Directory, Docs, Programmatic Token Pages
   // ---------------------------------------------------------------------------
-  app.get("/", (_req: Request, res: Response) => {
+  app.get("/", (req: Request, res: Response) => {
+    const accept = req.header("Accept") || "";
+    if (accept.includes("text/html")) {
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader("Cache-Control", "public, max-age=60");
+      res.send(renderLandingHtml(config, metrics.getSummary(), recentFeed.list(10)));
+      return;
+    }
     res.json({
       service: config.agentName,
       version: config.agentVersion,
@@ -285,6 +299,32 @@ export function createApp(options: CreateAppOptions): {
         preview: `/api/v1/preview?address=${config.networkMeta.usdcAddress}`,
       },
     });
+  });
+
+  app.get("/directory", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=60");
+    res.send(renderDirectoryHtml(config, recentFeed.list(50)));
+  });
+
+  app.get("/docs", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(renderDocsHtml(config));
+  });
+
+  app.get("/token/:address", (req: Request, res: Response) => {
+    const parsed = EvmAddressSchema.safeParse(req.params.address);
+    if (!parsed.success) {
+      res.status(400).send("Invalid Base EVM token address. Use /token/0x...");
+      return;
+    }
+    const meta = FEATURED_BASE_TOKENS.find(
+      (t) => t.address.toLowerCase() === parsed.data.toLowerCase()
+    );
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(renderTokenAuditPageHtml(config, parsed.data, meta));
   });
 
   app.get("/api/v1/health", (_req: Request, res: Response) => {

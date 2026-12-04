@@ -1,4 +1,5 @@
 import type { AppConfig } from "./config.js";
+import { FEATURED_BASE_TOKENS } from "./web.js";
 import {
   BATCH_ENDPOINT_DESCRIPTION,
   BATCH_ENDPOINT_INPUT_SCHEMA,
@@ -678,6 +679,8 @@ export function buildSitemapXml(config: AppConfig): string {
   const lastmod = new Date().toISOString().slice(0, 10);
   const urls = [
     { loc: `${config.publicBaseUrl}/`, priority: "1.0" },
+    { loc: `${config.publicBaseUrl}/directory`, priority: "0.95" },
+    { loc: `${config.publicBaseUrl}/docs`, priority: "0.95" },
     { loc: `${config.publicBaseUrl}/llms.txt`, priority: "1.0" },
     { loc: `${config.publicBaseUrl}/llms-full.txt`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/openapi.json`, priority: "0.9" },
@@ -687,6 +690,10 @@ export function buildSitemapXml(config: AppConfig): string {
     { loc: `${config.publicBaseUrl}/api/v1/bazaar.json`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/api/v1/health`, priority: "0.7" },
     { loc: `${config.publicBaseUrl}/feed/recent`, priority: "0.8" },
+    ...FEATURED_BASE_TOKENS.map((t) => ({
+      loc: `${config.publicBaseUrl}/token/${t.address}`,
+      priority: "0.85",
+    })),
   ];
 
   const entries = urls
