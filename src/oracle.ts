@@ -996,6 +996,43 @@ export async function auditDeepHoneypotRisk(params: {
         scoreImpact: 18,
       });
     }
+
+    const dep = externalIntel.deployerAndInsider;
+    if (dep) {
+      if (dep.creatorSanctionedOrIllicit || dep.creatorMaliciousContracts > 0) {
+        score += 45;
+        findings.push({
+          id: "SERIAL_RUG_DEPLOYER",
+          severity: "CRITICAL",
+          category: "COMPLIANCE",
+          title: `Deployer wallet flagged for illicit/malicious history (${dep.creatorMaliciousContracts} malicious contracts)`,
+          detail: `Creator ${dep.creatorAddress ?? "unknown"} has prior malicious/honeypot/sanctioned activity on-chain.`,
+          scoreImpact: 45,
+        });
+      }
+      if (dep.top10HoldersPercent !== null && dep.top10HoldersPercent >= 55) {
+        const impact = dep.top10HoldersPercent >= 80 ? 28 : 16;
+        score += impact;
+        findings.push({
+          id: "INSIDER_BUNDLE_CONCENTRATION",
+          severity: dep.top10HoldersPercent >= 80 ? "CRITICAL" : "HIGH",
+          category: "LIQUIDITY",
+          title: `Top 10 wallets hold ${dep.top10HoldersPercent}% of supply (${dep.bundleRiskLevel} bundle/insider risk)`,
+          detail: `High top-holder concentration indicates potential insider bundle or coordinated dump risk. LP locked: ${dep.lpLockedPercent ?? "unknown"}%.`,
+          scoreImpact: impact,
+        });
+      } else if (dep.isFreshDeployer) {
+        score += 10;
+        findings.push({
+          id: "FRESH_DEPLOYER_WALLET",
+          severity: "MEDIUM",
+          category: "LIQUIDITY",
+          title: `Fresh deployer wallet (${dep.creatorTxCount} total txs on Base)`,
+          detail: `Token creator ${dep.creatorAddress ?? "unknown"} has minimal on-chain history; exercise heightened caution.`,
+          scoreImpact: 10,
+        });
+      }
+    }
   }
 
   score = Math.min(100, Math.max(0, score));

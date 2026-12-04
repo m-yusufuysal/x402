@@ -44,6 +44,16 @@ export interface ExternalTokenIntel {
     pairCount: number;
     flashloanManipulationRisk: boolean;
   } | null;
+  deployerAndInsider: {
+    creatorAddress: string | null;
+    creatorTxCount: number | null;
+    isFreshDeployer: boolean | null;
+    creatorMaliciousContracts: number;
+    creatorSanctionedOrIllicit: boolean;
+    top10HoldersPercent: number | null;
+    lpLockedPercent: number | null;
+    bundleRiskLevel: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+  } | null;
 }
 
 export interface WalletComplianceIntel {
@@ -220,12 +230,97 @@ export async function fetchExternalTokenIntel(
     };
   }
 
+  // 4. Deployer Rug-History & Insider / Bundle Concentration Analysis
+  let deployerAndInsider: ExternalTokenIntel["deployerAndInsider"] = null;
+  if (gpItem && typeof gpItem === "object") {
+    const creatorAddress =
+      typeof gpItem.creator_address === "string" && /^0x[a-fA-F0-9]{40}$/.test(gpItem.creator_address)
+        ? gpItem.creator_address
+        : null;
+
+    // Sum top-10 non-contract / holder percentages from GoPlus holders array
+    let top10HoldersPercent: number | null = null;
+    if (Array.isArray(gpItem.holders) && gpItem.holders.length > 0) {
+      let sum = 0;
+      for (const h of (gpItem.holders as Array<{ percent?: string }>).slice(0, 10)) {
+        const p = Number(h?.percent ?? 0);
+        if (Number.isFinite(p)) sum += p * 100;
+      }
+      top10HoldersPercent = Number(Math.min(100, sum).toFixed(2));
+    }
+
+    // Sum locked LP percentage from GoPlus lp_holders array
+    let lpLockedPercent: number | null = null;
+    if (Array.isArray(gpItem.lp_holders) && gpItem.lp_holders.length > 0) {
+      let locked = 0;
+      for (const lp of gpItem.lp_holders as Array<{ is_locked?: number | string; percent?: string }>) {
+        if (lp?.is_locked === 1 || lp?.is_locked === "1") {
+          const p = Number(lp?.percent ?? 0);
+          if (Number.isFinite(p)) locked += p * 100;
+        }
+      }
+      lpLockedPercent = Number(Math.min(100, locked).toFixed(2));
+    }
+
+    // Live deployer history check (GoPlus Address Security + Base Blockscout tx count)
+    let creatorTxCount: number | null = null;
+    let creatorMaliciousContracts = 0;
+    let creatorSanctionedOrIllicit = false;
+
+    if (creatorAddress) {
+      const [creatorSec, blockscoutAddr] = await Promise.all([
+        fetchWalletComplianceIntel(creatorAddress, chainId),
+        fetchJsonWithTimeout<{ transactions_count?: string | number }>(
+          `https://base.blockscout.com/api/v2/addresses/${creatorAddress}/counters`,
+          2_500
+        ),
+      ]);
+      if (creatorSec.sourcesSucceeded.length > 0) {
+        sourcesSucceeded.push("goplus-deployer-history");
+        creatorMaliciousContracts = creatorSec.details.numberOfMaliciousContractsCreated;
+        creatorSanctionedOrIllicit =
+          creatorSec.isSanctioned ||
+          creatorSec.details.honeypotRelatedAddress ||
+          creatorSec.details.stealingAttack ||
+          creatorSec.details.phishingActivities ||
+          creatorSec.details.cybercrime;
+      }
+      if (blockscoutAddr?.transactions_count !== undefined) {
+        sourcesSucceeded.push("base-blockscout-deployer");
+        const count = Number(blockscoutAddr.transactions_count);
+        creatorTxCount = Number.isFinite(count) ? count : null;
+      }
+    }
+
+    const isFreshDeployer = creatorTxCount !== null ? creatorTxCount < 15 : null;
+    const bundleRiskLevel: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" =
+      creatorSanctionedOrIllicit || creatorMaliciousContracts > 0 || (top10HoldersPercent !== null && top10HoldersPercent >= 80)
+        ? "CRITICAL"
+        : (top10HoldersPercent !== null && top10HoldersPercent >= 55) || (isFreshDeployer && (lpLockedPercent ?? 100) < 50)
+          ? "HIGH"
+          : (top10HoldersPercent !== null && top10HoldersPercent >= 35) || isFreshDeployer
+            ? "MEDIUM"
+            : "LOW";
+
+    deployerAndInsider = {
+      creatorAddress,
+      creatorTxCount,
+      isFreshDeployer,
+      creatorMaliciousContracts,
+      creatorSanctionedOrIllicit,
+      top10HoldersPercent,
+      lpLockedPercent,
+      bundleRiskLevel,
+    };
+  }
+
   return {
     sourcesQueried,
     sourcesSucceeded,
     goPlus,
     honeypotIs,
     dexMarket,
+    deployerAndInsider,
   };
 }
 

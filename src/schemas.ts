@@ -194,7 +194,7 @@ export const COMPLIANCE_ENDPOINT_DESCRIPTION =
 export const PAID_ENDPOINT_DESCRIPTION =
   "Deterministic pre-execution on-chain token & smart contract security risk audit on Base. Inspects live EVM bytecode (including EIP-1967 proxy implementation bytecode), dangerous opcodes (SELFDESTRUCT/DELEGATECALL), privileged selectors (mint/pause/blacklist/tax), and ERC-20 metadata to return a guaranteed JSON risk verdict (0-100) with SHA-256 attestation before an AI agent executes a swap or transfer.";
 export const DEEP_ENDPOINT_DESCRIPTION =
-  "Deep pre-trade honeypot, DEX liquidity, and holder concentration audit on Base. Performs everything in token-risk-audit PLUS live Uniswap V2 & Aerodrome pool reserve inspection, eth_call transfer honeypot simulation from active pool holders, owner supply concentration check, and burned-supply ratio with SHA-256 attestation.";
+  "Deep pre-trade sniper & security audit on Base ($0.05 USDC). Combines live EVM bytecode + EIP-1967 proxy implementation scan, Uniswap V2 & Aerodrome pool reserves, eth_call transfer honeypot simulation, GoPlus Labs + Honeypot.is v2 buy/sell tax simulation, DexScreener USD liquidity & flashloan trap detection, AND deployer rug-pull history + top-10 insider/bundle concentration + LP lock % with SHA-256 attestation.";
 export const BATCH_ENDPOINT_DESCRIPTION =
   "High-throughput parallel batch risk audit for up to 10 Base tokens/contracts in a single x402 call ($0.08 USDC — 20% discount vs individual calls). Built for sniper, portfolio, and scanning AI agents needing <100ms cached parallel verdicts with SHA-256 attestation.";
 

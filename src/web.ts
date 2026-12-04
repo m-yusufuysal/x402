@@ -521,6 +521,7 @@ function renderShell(params: {
       <div class="nav-links">
         <a href="/directory">/directory</a>
         <a href="/docs">/docs</a>
+        <a href="/trust">/trust</a>
         <a href="/llms.txt">/llms.txt</a>
         <a href="/openapi.json">/openapi.json</a>
         <a href="/.well-known/agent-card.json">/erc-8004</a>
@@ -1012,6 +1013,66 @@ Content-Type: application/json
         "@type": "TechArticle",
         headline: "Integrate BaseGuard x402 Token Risk Oracle",
         url: `${baseUrl}/docs`,
+      },
+    ],
+    bodyHtml,
+  });
+}
+
+export function renderTrustHtml(config: AppConfig): string {
+  const baseUrl = config.publicBaseUrl;
+  const bodyHtml = `
+    <section class="hero">
+      <span class="tag">VERIFIABLE TRUST &amp; SECURITY DISCLOSURE</span>
+      <h1>Why Autonomous AI Agents Trust BaseGuard</h1>
+      <p class="lead">
+        BaseGuard is 100% open-source, non-custodial, deterministic, and secured with Cloudflare Full (Strict) TLS, HSTS, DNSSEC, SPF/DMARC, and RFC 9116 security disclosure.
+      </p>
+
+      <div class="grid">
+        <div class="card">
+          <span class="tag">01 // ZERO CUSTODY</span>
+          <h3>Never Asks for Private Keys</h3>
+          <p class="muted">BaseGuard never requests wallet seed phrases, private keys, or token approvals. Agents sign exact single-use EIP-3009 USDC authorizations (<code>$0.01–$0.08</code>) verified on-chain by Coinbase CDP Facilitator.</p>
+        </div>
+        <div class="card">
+          <span class="tag">02 // OPEN SOURCE</span>
+          <h3>100% Auditable Codebase</h3>
+          <p class="muted">Every line of scoring logic, bytecode opcode scanning, proxy resolution, and multi-source threat intel is publicly auditable at <a href="https://github.com/m-yusufuysal/x402" target="_blank" rel="noopener">github.com/m-yusufuysal/x402</a>.</p>
+        </div>
+        <div class="card">
+          <span class="tag tag-gold">03 // ZERO RISK ON ERROR</span>
+          <h3>No Charge on HTTP 400 / 500</h3>
+          <p class="muted">If a request fails schema validation or encounters an upstream error, <code>x402-express</code> skips settlement — agents are never billed for failed calls.</p>
+        </div>
+      </div>
+
+      <div class="terminal-box">
+        <div class="terminal-head"><span>VERIFIED INFRASTRUCTURE &amp; DATA SOURCES</span><span>BASE MAINNET (8453)</span></div>
+        <div class="terminal-body">
+          <pre><code>• Settlement Facilitator: Coinbase Developer Platform (CDP x402 v1)
+• Receiving Treasury:     ${escapeHtml(config.payTo)} (Base Mainnet USDC)
+• Live Intel Sources:     Base Multi-RPC + GoPlus Labs + Honeypot.is v2 + DexScreener + Base Blockscout
+• New Sniper Signals:     Deployer Rug-History, Fresh Deployer Detection, Top-10 Insider/Bundle %, LP Lock %, Flashloan Liquidity Traps, OFAC Sanctions
+• Security Standards:     /.well-known/security.txt · HSTS Preload · DNSSEC · SPF/DMARC · SHA-256 Attestations</code></pre>
+        </div>
+      </div>
+    </section>
+  `;
+
+  return renderShell({
+    title: "Trust, Security & Verification — BaseGuard x402 Oracle",
+    description:
+      "Open-source verification, non-custodial EIP-3009 x402 architecture, SHA-256 deterministic attestation proof, and security disclosure for BaseGuard.",
+    canonicalUrl: `${baseUrl}/trust`,
+    baseUrl,
+    network: config.network,
+    jsonLd: [
+      {
+        "@context": "https://schema.org",
+        "@type": "WebPage",
+        name: "BaseGuard Trust & Security Verification",
+        url: `${baseUrl}/trust`,
       },
     ],
     bodyHtml,

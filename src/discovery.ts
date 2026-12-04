@@ -711,6 +711,7 @@ export function buildSitemapXml(config: AppConfig): string {
     { loc: `${config.publicBaseUrl}/`, priority: "1.0" },
     { loc: `${config.publicBaseUrl}/directory`, priority: "0.95" },
     { loc: `${config.publicBaseUrl}/docs`, priority: "0.95" },
+    { loc: `${config.publicBaseUrl}/trust`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/llms.txt`, priority: "1.0" },
     { loc: `${config.publicBaseUrl}/llms-full.txt`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/openapi.json`, priority: "0.9" },

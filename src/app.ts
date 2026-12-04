@@ -51,6 +51,7 @@ import {
   renderDocsHtml,
   renderLandingHtml,
   renderTokenAuditPageHtml,
+  renderTrustHtml,
 } from "./web.js";
 
 export interface CreateAppOptions {
@@ -97,6 +98,12 @@ export function createApp(options: CreateAppOptions): {
     res.setHeader("X-LLMs-Txt", `${config.publicBaseUrl}/llms.txt`);
     res.setHeader("X-x402-Bazaar", `${config.publicBaseUrl}/api/v1/bazaar.json`);
     res.setHeader("X-OpenAPI-Spec", `${config.publicBaseUrl}/openapi.json`);
+    // Standard HTTP Security & Domain Trust Headers (prevents new-domain trust penalties)
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
     if (req.method === "OPTIONS") {
       res.status(204).end();
       return;
@@ -254,6 +261,27 @@ export function createApp(options: CreateAppOptions): {
   app.get("/baseguard-indexnow-key-2026.txt", (_req: Request, res: Response) => {
     res.setHeader("Content-Type", "text/plain; charset=utf-8");
     res.send("baseguard-indexnow-key-2026");
+  });
+
+  // RFC 9116 Standard Security Disclosure File (increases automated trust score)
+  app.get("/.well-known/security.txt", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    res.send(
+      [
+        `Contact: https://github.com/m-yusufuysal/x402/security`,
+        `Canonical: ${config.publicBaseUrl}/.well-known/security.txt`,
+        `Policy: ${config.publicBaseUrl}/trust`,
+        `Preferred-Languages: en`,
+        `Expires: 2027-12-31T23:59:59.000Z`,
+      ].join("\n") + "\n"
+    );
+  });
+
+  app.get("/trust", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(renderTrustHtml(config));
   });
 
   // Remote HTTP JSON-RPC 2.0 MCP Endpoint (zero-install discovery for Claude, Cursor, Windsurf & AI agents)
