@@ -27,7 +27,7 @@ export const baseGuardAuditAction = {
     summary: string;
   }> {
     const apiBaseUrl = (
-      runtime.getSetting("BASEGUARD_API_URL") || "https://baseguard-oracle.up.railway.app"
+      runtime.getSetting("BASEGUARD_API_URL") || "https://baseguard.xyz"
     ).replace(/\/+$/, "");
     const network = (runtime.getSetting("X402_NETWORK") || "base") as "base" | "base-sepolia";
     const privateKey = runtime.getSetting("BUYER_PRIVATE_KEY") as `0x${string}` | undefined;

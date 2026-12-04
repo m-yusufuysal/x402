@@ -19,7 +19,7 @@
           "name": "API_BASE_URL",
           "description": "Public HTTPS URL of BaseGuard Token Risk Oracle",
           "is_required": false,
-          "default": "https://baseguard-api-production.up.railway.app"
+          "default": "https://baseguard.xyz"
         },
         {
           "name": "X402_NETWORK",

@@ -1,6 +1,6 @@
 # BaseGuard Token Risk Oracle — One-Shot Ecosystem Distribution Pack
 
-Live Production Base URL: `https://baseguard-api-production.up.railway.app`
+Live Production Base URL: `https://baseguard.xyz`
 Receiving Base Mainnet Wallet: `0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5`
 
 ---
@@ -30,7 +30,7 @@ npx -y x402-token-risk-oracle
 ## 3. Trigger Automatic x402 Bazaar Indexing
 Run 1 real Base Mainnet call for each tier (money goes right back to your own receiving wallet):
 ```bash
-API_BASE_URL=https://baseguard-api-production.up.railway.app \
+API_BASE_URL=https://baseguard.xyz \
 X402_NETWORK=base \
 BUYER_PRIVATE_KEY=0xYOUR_FUNDED_TEST_WALLET_KEY \
 npm run test:buyer -- --live
@@ -43,21 +43,21 @@ Coinbase CDP Facilitator automatically indexes all `discoverable: true` endpoint
 
 ### `awesome-x402`
 ```markdown
-- **[BaseGuard Token Risk Oracle](https://baseguard-api-production.up.railway.app/llms.txt)** — High-throughput, block-cached smart contract, EIP-1967 proxy, DEX liquidity & honeypot risk oracle on Base ($0.01 standard, $0.05 deep honeypot, $0.08 batch up to 10 tokens). Includes OpenAPI 3.1, ERC-8004 card, MCP server, and TypeScript/Python SDKs.
+- **[BaseGuard Token Risk Oracle](https://baseguard.xyz/llms.txt)** — High-throughput, block-cached smart contract, EIP-1967 proxy, DEX liquidity & honeypot risk oracle on Base ($0.01 standard, $0.05 deep honeypot, $0.08 batch up to 10 tokens). Includes OpenAPI 3.1, ERC-8004 card, MCP server, and TypeScript/Python SDKs.
 ```
 
 ### `awesome-mcp-servers`
 ```markdown
-- **[BaseGuard x402 Token Risk Oracle](https://baseguard-api-production.up.railway.app/llms.txt)** - Pay-per-call Base token & smart contract honeypot/rug-pull risk oracle powered by x402 USDC micropayments (`npx x402-token-risk-oracle`).
+- **[BaseGuard x402 Token Risk Oracle](https://baseguard.xyz/llms.txt)** - Pay-per-call Base token & smart contract honeypot/rug-pull risk oracle powered by x402 USDC micropayments (`npx x402-token-risk-oracle`).
 ```
 
 ### `awesome-base`
 ```markdown
-- **[BaseGuard Token Risk Oracle](https://baseguard-api-production.up.railway.app/llms.txt)** — Autonomous x402 pre-trade security oracle on Base with Uniswap V2 / Aerodrome liquidity checks, live `eth_call` honeypot simulation, and SHA-256 attestations.
+- **[BaseGuard Token Risk Oracle](https://baseguard.xyz/llms.txt)** — Autonomous x402 pre-trade security oracle on Base with Uniswap V2 / Aerodrome liquidity checks, live `eth_call` honeypot simulation, and SHA-256 attestations.
 ```
 
 ---
 
 ## 5. Mint On-Chain ERC-8004 Identity NFT on Base (`eip155:8453`)
-- Set `agentURI` to: `https://baseguard-api-production.up.railway.app/.well-known/agent-card.json`
+- Set `agentURI` to: `https://baseguard.xyz/.well-known/agent-card.json`
 - After minting, add `ERC8004_AGENT_ID` and `ERC8004_REGISTRY_ADDRESS` to Railway Variables so `/.well-known/agent-card.json` and `/.well-known/agent-registration.json` serve your verified on-chain identity.

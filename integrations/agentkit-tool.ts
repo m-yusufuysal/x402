@@ -36,7 +36,7 @@ export async function runBaseGuardAudit(
   const apiBaseUrl = (
     options.apiBaseUrl ||
     process.env.BASEGUARD_API_URL ||
-    "https://baseguard-oracle.up.railway.app"
+    "https://baseguard.xyz"
   ).replace(/\/+$/, "");
   const network = options.network || "base";
 

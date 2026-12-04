@@ -1,6 +1,6 @@
 # BaseGuard Token Risk Oracle — Agent-First Marketing & Launch Kit
 
-Replace `https://baseguard-api-production.up.railway.app` with your deployed Railway HTTPS domain once live.
+Replace `https://baseguard.xyz` with your deployed Railway HTTPS domain once live.
 
 ---
 
@@ -26,7 +26,7 @@ BaseGuard returns a 100% deterministic `SAFE | CAUTION | HIGH_RISK | CRITICAL` J
 
 **Tweet 3 (Zero-Friction x402 Flow):**
 No onboarding. No dashboards. Just HTTP 402:
-1. Agent reads `https://baseguard-api-production.up.railway.app/llms.txt` or `/.well-known/agent-card.json` (ERC-8004)
+1. Agent reads `https://baseguard.xyz/llms.txt` or `/.well-known/agent-card.json` (ERC-8004)
 2. Calls `POST /api/v1/deep-honeypot-audit` -> gets `402 Payment Required`
 3. Signs EIP-3009 USDC on Base via `x402-fetch` -> gets `200 OK` + verified audit.
 
@@ -34,9 +34,9 @@ Works out-of-the-box with Coinbase AgentKit, ElizaOS, and MCP (`npx baseguard-x4
 
 **Tweet 4 (CTA):**
 Try the free preview or point your agent directly at `/llms.txt`:
-• Agent docs: `https://baseguard-api-production.up.railway.app/llms.txt`
-• ERC-8004 card: `https://baseguard-api-production.up.railway.app/.well-known/agent-card.json`
-• Bazaar manifest: `https://baseguard-api-production.up.railway.app/api/v1/bazaar.json`
+• Agent docs: `https://baseguard.xyz/llms.txt`
+• ERC-8004 card: `https://baseguard.xyz/.well-known/agent-card.json`
+• Bazaar manifest: `https://baseguard.xyz/api/v1/bazaar.json`
 
 Building a trading/DeFi agent on Base? Drop your repo below — happy to wire the 10-line x402 hook for you.
 
@@ -50,7 +50,7 @@ Shipped **BaseGuard Token Risk Oracle** — a pay-per-call x402 security oracle 
 • `POST /api/v1/deep-honeypot-audit` ($0.05 USDC): Uniswap V2 & Aerodrome liquidity check + live `eth_call` transfer honeypot simulation + owner supply concentration
 • Ready for x402 Bazaar, ERC-8004, MCP (`smithery.yaml` included), AgentKit & ElizaOS
 
-Point your agent here: `https://baseguard-api-production.up.railway.app/llms.txt`
+Point your agent here: `https://baseguard.xyz/llms.txt`
 
 ---
 
@@ -63,7 +63,7 @@ Point your agent here: `https://baseguard-api-production.up.railway.app/llms.txt
 
 ### B. `awesome-x402` & `awesome-mcp-servers` PR Entry
 ```markdown
-- **[BaseGuard Token Risk Oracle](https://baseguard-api-production.up.railway.app/llms.txt)** — Autonomous x402 pay-per-call smart contract & honeypot risk oracle on Base ($0.01 bytecode/proxy audit, $0.05 deep DEX liquidity + `eth_call` transfer simulation). Includes MCP server, ERC-8004 agent card, and AgentKit/ElizaOS integrations.
+- **[BaseGuard Token Risk Oracle](https://baseguard.xyz/llms.txt)** — Autonomous x402 pay-per-call smart contract & honeypot risk oracle on Base ($0.01 bytecode/proxy audit, $0.05 deep DEX liquidity + `eth_call` transfer simulation). Includes MCP server, ERC-8004 agent card, and AgentKit/ElizaOS integrations.
 ```
 
 ### C. Smithery.ai & Glama.ai MCP Listing
@@ -79,7 +79,7 @@ Hey builders — if you're shipping an autonomous trading or DeFi agent on Base,
 - **$0.01 USDC** (`POST /api/v1/token-risk-audit`): bytecode + EIP-1967 implementation scan + privileged selectors
 - **$0.05 USDC** (`POST /api/v1/deep-honeypot-audit`): Uniswap V2 / Aerodrome pool check + live `eth_call` transfer honeypot simulation + owner supply %
 - Drop-in TypeScript snippets for **AgentKit** (`integrations/agentkit-tool.ts`) and **ElizaOS** (`integrations/elizaos-action.ts`), plus an **MCP server**.
-- Machine-readable docs for your agent: `https://baseguard-api-production.up.railway.app/llms.txt`
+- Machine-readable docs for your agent: `https://baseguard.xyz/llms.txt`
 
 Would love feedback on any extra risk signals your trading agents need!
 
@@ -89,5 +89,5 @@ Would love feedback on any extra risk signals your trading agents need!
 
 Run this daily (or schedule via `/schedule` or GitHub Actions) to scan trending/new Base tokens and generate ready-to-post alerts that drive developers straight to your `/llms.txt`:
 ```bash
-PUBLIC_BASE_URL=https://baseguard-api-production.up.railway.app npm run marketing:alerts -- 0xTOKEN_ADDRESS_1 0xTOKEN_ADDRESS_2
+PUBLIC_BASE_URL=https://baseguard.xyz npm run marketing:alerts -- 0xTOKEN_ADDRESS_1 0xTOKEN_ADDRESS_2
 ```

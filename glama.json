@@ -3,12 +3,12 @@
   "maintainers": ["m-yusufuysal"],
   "name": "BaseGuard x402 Token Risk Oracle",
   "description": "Autonomous AI-agent pay-per-call on-chain smart contract, EIP-1967 proxy, Uniswap/Aerodrome liquidity & honeypot risk oracle on Base via x402 USDC.",
-  "homepage": "https://baseguard-api-production.up.railway.app/llms.txt",
+  "homepage": "https://baseguard.xyz/llms.txt",
   "transport": "stdio",
   "command": "npx",
   "args": ["-y", "x402-token-risk-oracle"],
   "env": {
-    "API_BASE_URL": "https://baseguard-api-production.up.railway.app",
+    "API_BASE_URL": "https://baseguard.xyz",
     "X402_NETWORK": "base"
   },
   "categories": ["web3", "security", "defi", "payments"],

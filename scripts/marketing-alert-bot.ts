@@ -21,7 +21,7 @@ const DEFAULT_BASE_TOKENS = [
 
 async function main() {
   const publicBaseUrl = (
-    process.env.PUBLIC_BASE_URL || "https://baseguard-oracle.up.railway.app"
+    process.env.PUBLIC_BASE_URL || "https://baseguard.xyz"
   ).replace(/\/+$/, "");
 
   const cliAddresses = process.argv.slice(2).filter((arg) => /^0x[a-fA-F0-9]{40}$/.test(arg));

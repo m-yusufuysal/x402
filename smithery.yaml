@@ -7,7 +7,7 @@ startCommand:
     properties:
       apiBaseUrl:
         type: string
-        default: "https://baseguard-api-production.up.railway.app"
+        default: "https://baseguard.xyz"
         description: "Public HTTPS URL of the BaseGuard x402 Token Risk Oracle API"
       x402Network:
         type: string
@@ -22,7 +22,7 @@ startCommand:
       command: "npx",
       args: ["-y", "x402-token-risk-oracle"],
       env: {
-        API_BASE_URL: config.apiBaseUrl || "https://baseguard-api-production.up.railway.app",
+        API_BASE_URL: config.apiBaseUrl || "https://baseguard.xyz",
         X402_NETWORK: config.x402Network || "base",
         ...(config.buyerPrivateKey ? { BUYER_PRIVATE_KEY: config.buyerPrivateKey } : {}),
       },

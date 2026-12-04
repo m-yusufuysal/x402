@@ -12,7 +12,7 @@ Usage:
     from integrations.python_x402_client import BaseGuardX402Client
 
     client = BaseGuardX402Client(
-        base_url="https://baseguard-api-production.up.railway.app",
+        base_url="https://baseguard.xyz",
         private_key="0xYOUR_AGENT_WALLET_PRIVATE_KEY",
         network="base",
     )
@@ -44,7 +44,7 @@ class BaseGuardX402Client:
 
     def __init__(
         self,
-        base_url: str = "https://baseguard-api-production.up.railway.app",
+        base_url: str = "https://baseguard.xyz",
         private_key: str | None = None,
         network: Literal["base", "base-sepolia"] = "base",
         timeout_seconds: float = 15.0,
