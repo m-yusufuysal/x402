@@ -5,6 +5,7 @@
  * /openapi.json, /.well-known/x402.json, and all 25+ /token/0x... pages)
  * directly to api.indexnow.org for immediate crawling & AI search indexing.
  */
+import { GEO_GUIDES } from "../src/guides.js";
 import { FEATURED_BASE_TOKENS } from "../src/web.js";
 
 const HOST = "baseguard.xyz";
@@ -16,7 +17,13 @@ async function main() {
     `${BASE_URL}/`,
     `${BASE_URL}/directory`,
     `${BASE_URL}/docs`,
+    `${BASE_URL}/guides`,
+    `${BASE_URL}/benchmarks`,
+    `${BASE_URL}/api/v1/benchmarks.json`,
+    `${BASE_URL}/install`,
+    `${BASE_URL}/skill.md`,
     `${BASE_URL}/trust`,
+    ...GEO_GUIDES.map((g) => `${BASE_URL}/guides/${g.slug}`),
     `${BASE_URL}/llms.txt`,
     `${BASE_URL}/llms-full.txt`,
     `${BASE_URL}/openapi.json`,

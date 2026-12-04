@@ -47,6 +47,16 @@ import {
   TokenRiskAuditRequestSchema,
 } from "./schemas.js";
 import {
+  buildBenchmarksJson,
+  buildInstallScript,
+  buildSkillMarkdown,
+  findGeoGuide,
+  renderBenchmarksHtml,
+  renderGeoGuideHtml,
+  renderGuidesIndexHtml,
+  renderInstallHtml,
+} from "./guides.js";
+import {
   FEATURED_BASE_TOKENS,
   renderDirectoryHtml,
   renderDocsHtml,
@@ -330,6 +340,66 @@ ${entries}
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Cache-Control", "public, max-age=300");
     res.send(renderTrustHtml(config));
+  });
+
+  app.get("/install", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(renderInstallHtml(config));
+  });
+
+  app.get("/install.sh", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/x-shellscript; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(buildInstallScript(config));
+  });
+
+  app.get("/skill.md", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(buildSkillMarkdown(config));
+  });
+
+  app.get("/benchmarks", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=30");
+    res.send(
+      renderBenchmarksHtml({
+        config,
+        metrics: metrics.getSummary(),
+        cacheStats: cache.getStats(),
+        uptimeSeconds: Math.floor((Date.now() - bootTime) / 1000),
+      })
+    );
+  });
+
+  app.get("/api/v1/benchmarks.json", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "public, max-age=30");
+    res.json(
+      buildBenchmarksJson({
+        config,
+        metrics: metrics.getSummary(),
+        cacheStats: cache.getStats(),
+        uptimeSeconds: Math.floor((Date.now() - bootTime) / 1000),
+      })
+    );
+  });
+
+  app.get("/guides", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(renderGuidesIndexHtml(config));
+  });
+
+  app.get("/guides/:slug", (req: Request, res: Response) => {
+    const guide = findGeoGuide(req.params.slug);
+    if (!guide) {
+      res.status(404).send("Guide not found. Visit /guides for all technical guides.");
+      return;
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(renderGeoGuideHtml(config, guide));
   });
 
   // Remote HTTP JSON-RPC 2.0 MCP Endpoint (zero-install discovery for Claude, Cursor, Windsurf & AI agents)

@@ -1,4 +1,5 @@
 import type { AppConfig } from "./config.js";
+import { GEO_GUIDES } from "./guides.js";
 import { FEATURED_BASE_TOKENS } from "./web.js";
 import {
   BATCH_ENDPOINT_DESCRIPTION,
@@ -312,6 +313,10 @@ export function buildLlmsTxt(config: AppConfig): string {
 
 ## Discovery Endpoints (Free)
 - Agent Card (ERC-8004 / A2A): \`GET ${config.publicBaseUrl}/.well-known/agent-card.json\`
+- Remote MCP Server & Card: \`${config.publicBaseUrl}/mcp\` & \`GET ${config.publicBaseUrl}/.well-known/mcp/server-card.json\`
+- Coding-Agent Skill & 1-Line Install: \`GET ${config.publicBaseUrl}/skill.md\` & \`GET ${config.publicBaseUrl}/install\`
+- Live Benchmarks & Methodology: \`GET ${config.publicBaseUrl}/benchmarks\` & \`GET ${config.publicBaseUrl}/api/v1/benchmarks.json\`
+- Engineering Guides (GEO): \`GET ${config.publicBaseUrl}/guides\`
 - x402 Bazaar Manifest: \`GET ${config.publicBaseUrl}/api/v1/bazaar.json\`
 - Health & Status: \`GET ${config.publicBaseUrl}/api/v1/health\`
 - Free Address Preview: \`GET ${config.publicBaseUrl}/api/v1/preview?address=${config.networkMeta.usdcAddress}\`
@@ -711,7 +716,15 @@ export function buildSitemapXml(config: AppConfig): string {
     { loc: `${config.publicBaseUrl}/`, priority: "1.0" },
     { loc: `${config.publicBaseUrl}/directory`, priority: "0.95" },
     { loc: `${config.publicBaseUrl}/docs`, priority: "0.95" },
+    { loc: `${config.publicBaseUrl}/guides`, priority: "0.95" },
+    { loc: `${config.publicBaseUrl}/benchmarks`, priority: "0.95" },
+    { loc: `${config.publicBaseUrl}/install`, priority: "0.95" },
+    { loc: `${config.publicBaseUrl}/skill.md`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/trust`, priority: "0.9" },
+    ...GEO_GUIDES.map((g) => ({
+      loc: `${config.publicBaseUrl}/guides/${g.slug}`,
+      priority: "0.9",
+    })),
     { loc: `${config.publicBaseUrl}/llms.txt`, priority: "1.0" },
     { loc: `${config.publicBaseUrl}/llms-full.txt`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/openapi.json`, priority: "0.9" },

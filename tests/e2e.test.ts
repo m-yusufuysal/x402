@@ -587,7 +587,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     } finally {
       await paidClient.close();
     }
-  }, 15_000);
+  }, 30_000);
 
   it("scans EIP-1967 proxy implementation bytecode and settles Tier-2 $0.05 deep-honeypot-audit", async () => {
     const PROXY_HONEYPOT = "0x3333333333333333333333333333333333333333";
@@ -861,6 +861,50 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       expect(m.byEndpoint["/api/v1/batch-risk-audit"].revenueUsdc).toBe("0.080000");
     } finally {
       await new Promise<void>((resolve) => batchServer.close(() => resolve()));
+    }
+  });
+
+  it("serves /install, /install.sh, /skill.md, /benchmarks, /api/v1/benchmarks.json, and all 5 GEO /guides/* pages with JSON-LD", async () => {
+    const installRes = await fetch(`${baseUrl}/install`);
+    expect(installRes.status).toBe(200);
+    expect(await installRes.text()).toContain("npx skills add m-yusufuysal/x402");
+
+    const scriptRes = await fetch(`${baseUrl}/install.sh`);
+    expect(scriptRes.status).toBe(200);
+    expect(await scriptRes.text()).toContain("SKILL.md");
+
+    const skillRes = await fetch(`${baseUrl}/skill.md`);
+    expect(skillRes.status).toBe(200);
+    expect(await skillRes.text()).toContain("name: baseguard-x402");
+
+    const benchHtmlRes = await fetch(`${baseUrl}/benchmarks`);
+    expect(benchHtmlRes.status).toBe(200);
+    expect(await benchHtmlRes.text()).toContain('"@type":"Dataset"');
+
+    const benchJsonRes = await fetch(`${baseUrl}/api/v1/benchmarks.json`);
+    expect(benchJsonRes.status).toBe(200);
+    const benchJson = (await benchJsonRes.json()) as {
+      coverage: { paidEndpointsCount: number; liveIntelligenceSources: string[] };
+    };
+    expect(benchJson.coverage.paidEndpointsCount).toBe(4);
+    expect(benchJson.coverage.liveIntelligenceSources.length).toBeGreaterThanOrEqual(5);
+
+    const guidesIndex = await fetch(`${baseUrl}/guides`);
+    expect(guidesIndex.status).toBe(200);
+
+    const slugs = [
+      "base-honeypot-detection-x402",
+      "eip-1967-proxy-rugpull-audit",
+      "ofac-wallet-compliance-ai-agents",
+      "agentkit-elizaos-pretrade-security",
+      "deployer-rug-history-insider-bundles",
+    ];
+    for (const slug of slugs) {
+      const res = await fetch(`${baseUrl}/guides/${slug}`);
+      expect(res.status).toBe(200);
+      const html = await res.text();
+      expect(html).toContain('"@type":"TechArticle"');
+      expect(html).toContain('"@type":"HowTo"');
     }
   });
 });

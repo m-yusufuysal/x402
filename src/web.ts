@@ -164,7 +164,7 @@ export const FEATURED_BASE_TOKENS: FeaturedBaseToken[] = [
   },
 ];
 
-function escapeHtml(input: string): string {
+export function escapeHtml(input: string): string {
   return input
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
@@ -173,7 +173,7 @@ function escapeHtml(input: string): string {
     .replaceAll("'", "&#39;");
 }
 
-function renderShell(params: {
+export function renderShell(params: {
   title: string;
   description: string;
   canonicalUrl: string;
@@ -520,12 +520,11 @@ function renderShell(params: {
       <a class="brand" href="/"><span class="brand-mark">BG</span>BASE<span>GUARD</span> // x402</a>
       <div class="nav-links">
         <a href="/directory">/directory</a>
-        <a href="/docs">/docs</a>
+        <a href="/guides">/guides</a>
+        <a href="/benchmarks">/benchmarks</a>
+        <a href="/install">/install</a>
         <a href="/trust">/trust</a>
         <a href="/llms.txt">/llms.txt</a>
-        <a href="/openapi.json">/openapi.json</a>
-        <a href="/.well-known/agent-card.json">/erc-8004</a>
-        <a href="/api/v1/bazaar.json">/bazaar</a>
       </div>
     </nav>
     ${params.bodyHtml}
