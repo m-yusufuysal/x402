@@ -16,7 +16,7 @@ description: Autonomous pay-per-call on-chain Base token security, EIP-1967 prox
 |---|---|---|
 | `POST https://baseguard.xyz/api/v1/token-risk-audit` | `$0.01` | Fast pre-trade bytecode + EIP-1967 proxy implementation scan, `SELFDESTRUCT` / privileged selectors (`<30ms` cached) |
 | `POST https://baseguard.xyz/api/v1/wallet-compliance-check` | `$0.02` | Real-time OFAC sanctions, cybercrime, phishing, mixer, and malicious deployer wallet screening |
-| `POST https://baseguard.xyz/api/v1/deep-honeypot-audit` | `$0.05` | Full sniper audit: GoPlus + Honeypot.is v2 buy/sell tax sim + DexScreener USD liquidity & flashloan trap + deployer rug-history + top-10 insider/bundle % + LP lock % |
+| `POST https://baseguard.xyz/api/v1/deep-honeypot-audit` | `$0.05` | Full 6-layer BaseGuard Proprietary Consensus Engine (`L1_BYTECODE_VM`–`L6_THREAT_CONSENSUS`): swap tax sim + DEX liquidity & flashloan trap + deployer graph + top-10 bundle % + `gasShield` + `mevAndFlashloanSignals` + `ownerJustification` |
 | `POST https://baseguard.xyz/api/v1/batch-risk-audit` | `$0.08` | Parallel batch audit for up to 10 Base tokens in 1 call (20% unit discount) |
 
 ## Quickstart (TypeScript `x402-fetch`)

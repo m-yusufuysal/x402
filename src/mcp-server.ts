@@ -2,9 +2,16 @@
 import "dotenv/config";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { createSigner, decodeXPaymentResponse, wrapFetchWithPayment } from "x402-fetch";
 import { z } from "zod";
 import { DEEP_ENDPOINT_PATH, PAID_ENDPOINT_PATH } from "./schemas.js";
+
+let x402FetchPromise: Promise<typeof import("x402-fetch")> | null = null;
+function loadX402Fetch() {
+  if (!x402FetchPromise) {
+    x402FetchPromise = import("x402-fetch");
+  }
+  return x402FetchPromise;
+}
 
 export interface McpOracleOptions {
   apiBaseUrl?: string;
@@ -164,6 +171,8 @@ export function createMcpOracleServer(options: McpOracleOptions = {}) {
           };
         }
 
+        const { createSigner, decodeXPaymentResponse, wrapFetchWithPayment } =
+          await loadX402Fetch();
         const signer = await createSigner(x402Network, buyerPrivateKey);
         const fetchWithPay = wrapFetchWithPayment(fetch, signer);
 
@@ -257,6 +266,8 @@ export function createMcpOracleServer(options: McpOracleOptions = {}) {
           };
         }
 
+        const { createSigner, decodeXPaymentResponse, wrapFetchWithPayment } =
+          await loadX402Fetch();
         const signer = await createSigner(x402Network, buyerPrivateKey);
         const fetchWithPay = wrapFetchWithPayment(fetch, signer);
         const res = await fetchWithPay(targetUrl, {

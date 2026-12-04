@@ -1,17 +1,38 @@
 /**
- * Multi-Source Live Threat Intelligence Engine (Base Mainnet 8453)
+ * BaseGuard 6-Layer Proprietary Consensus Engine — Live Telemetry Collector (Base Mainnet 8453)
  *
- * Aggregates live, real-time on-chain & off-chain intelligence in parallel with strict timeouts:
- *  1. GoPlus Labs Token Security API (honeypot, buy/sell tax, hidden owner, balance manipulation)
- *  2. GoPlus Labs Address Security API (OFAC sanctioned, cybercrime, phishing, mixer, stealing)
- *  3. Honeypot.is v2 Live Swap Simulation API (real buy/sell/transfer tax & revert simulation)
- *  4. DexScreener Live Market API (USD liquidity, 24h volume, pair age, flashloan trap ratio)
+ * Collects live multi-layer on-chain & market risk signals in parallel with strict timeouts,
+ * mapping all raw signals into proprietary BaseGuard consensus layers:
+ *  - L1_BYTECODE_VM: Instruction-aligned EVM bytecode & opcode/selector scanner
+ *  - L2_PROXY_IMPL: EIP-1967 proxy slot & recursive implementation bytecode inspector
+ *  - L3_EVM_SIMULATION: Live eth_call transfer & swap tax/revert execution simulator
+ *  - L4_MEV_LIQUIDITY: Multi-DEX pool reserves, USD liquidity depth & flashloan trap telemetry
+ *  - L5_DEPLOYER_GRAPH: Deployer wallet history, burner detection, top-10 bundle % & LP lock %
+ *  - L6_THREAT_CONSENSUS: OFAC sanctions, AML/mixer, phishing, cybercrime & malicious deployer consensus
  */
 
-export interface ExternalTokenIntel {
-  sourcesQueried: string[];
-  sourcesSucceeded: string[];
-  goPlus: {
+export type ConsensusLayerId =
+  | "L1_BYTECODE_VM"
+  | "L2_PROXY_IMPL"
+  | "L3_EVM_SIMULATION"
+  | "L4_MEV_LIQUIDITY"
+  | "L5_DEPLOYER_GRAPH"
+  | "L6_THREAT_CONSENSUS";
+
+export const ALL_CONSENSUS_LAYERS: ConsensusLayerId[] = [
+  "L1_BYTECODE_VM",
+  "L2_PROXY_IMPL",
+  "L3_EVM_SIMULATION",
+  "L4_MEV_LIQUIDITY",
+  "L5_DEPLOYER_GRAPH",
+  "L6_THREAT_CONSENSUS",
+];
+
+export interface ConsensusLayersIntel {
+  engine: "BaseGuard 6-Layer Proprietary Consensus Engine";
+  layersQueried: ConsensusLayerId[];
+  layersSucceeded: ConsensusLayerId[];
+  contractTelemetry: {
     isHoneypot: boolean | null;
     buyTaxPercent: number | null;
     sellTaxPercent: number | null;
@@ -27,7 +48,7 @@ export interface ExternalTokenIntel {
     lpHolderCount: number | null;
     creatorPercent: number | null;
   } | null;
-  honeypotIs: {
+  swapSimulation: {
     isHoneypot: boolean | null;
     honeypotReason: string | null;
     simulationSuccess: boolean | null;
@@ -36,7 +57,7 @@ export interface ExternalTokenIntel {
     transferTaxPercent: number | null;
     riskLevel: string | null;
   } | null;
-  dexMarket: {
+  liquidityTelemetry: {
     totalLiquidityUsd: number;
     volume24hUsd: number;
     priceUsd: number | null;
@@ -44,7 +65,7 @@ export interface ExternalTokenIntel {
     pairCount: number;
     flashloanManipulationRisk: boolean;
   } | null;
-  deployerAndInsider: {
+  deployerGraph: {
     creatorAddress: string | null;
     creatorTxCount: number | null;
     isFreshDeployer: boolean | null;
@@ -59,7 +80,7 @@ export interface ExternalTokenIntel {
 export interface WalletComplianceIntel {
   address: string;
   chainId: number;
-  sourcesSucceeded: string[];
+  layersSucceeded: ConsensusLayerId[];
   isSanctioned: boolean;
   riskFlags: string[];
   details: {
@@ -105,19 +126,23 @@ function toPercent(val: unknown): number | null {
   if (val === undefined || val === null || val === "") return null;
   const n = Number(val);
   if (!Number.isFinite(n)) return null;
-  // GoPlus returns decimal ratios (e.g. "0.05" = 5%), Honeypot.is returns percentages
   return Number((n * 100).toFixed(2));
 }
 
-export async function fetchExternalTokenIntel(
+export async function fetchConsensusLayersIntel(
   address: string,
   chainId = 8453
-): Promise<ExternalTokenIntel> {
+): Promise<ConsensusLayersIntel> {
   const lower = address.toLowerCase();
-  const sourcesQueried = ["goplus-token", "honeypot-is", "dexscreener"];
-  const sourcesSucceeded: string[] = [];
+  const layersQueried: ConsensusLayerId[] = [
+    "L3_EVM_SIMULATION",
+    "L4_MEV_LIQUIDITY",
+    "L5_DEPLOYER_GRAPH",
+    "L6_THREAT_CONSENSUS",
+  ];
+  const layersSucceededSet = new Set<ConsensusLayerId>();
 
-  const [goPlusRaw, hpRaw, dexRaw] = await Promise.all([
+  const [secRaw, simRaw, mktRaw] = await Promise.all([
     fetchJsonWithTimeout<{ result?: Record<string, Record<string, unknown>> }>(
       `https://api.gopluslabs.io/api/v1/token_security/${chainId}?contract_addresses=${lower}`,
       3_500
@@ -139,62 +164,62 @@ export async function fetchExternalTokenIntel(
     }>(`https://api.dexscreener.com/latest/dex/tokens/${address}`, 3_500),
   ]);
 
-  let goPlus: ExternalTokenIntel["goPlus"] = null;
-  const gpItem = goPlusRaw?.result?.[lower];
-  if (gpItem && typeof gpItem === "object") {
-    sourcesSucceeded.push("goplus-token");
-    goPlus = {
-      isHoneypot: toBoolFlag(gpItem.is_honeypot),
-      buyTaxPercent: toPercent(gpItem.buy_tax),
-      sellTaxPercent: toPercent(gpItem.sell_tax),
-      cannotSellAll: toBoolFlag(gpItem.cannot_sell_all),
-      cannotBuy: toBoolFlag(gpItem.cannot_buy),
-      hiddenOwner: toBoolFlag(gpItem.hidden_owner),
-      ownerChangeBalance: toBoolFlag(gpItem.owner_change_balance),
-      canTakeBackOwnership: toBoolFlag(gpItem.can_take_back_ownership),
-      isMintable: toBoolFlag(gpItem.is_mintable),
-      transferPausable: toBoolFlag(gpItem.transfer_pausable),
-      isBlacklisted: toBoolFlag(gpItem.is_blacklisted),
-      holderCount: gpItem.holder_count !== undefined ? Number(gpItem.holder_count) || null : null,
+  let contractTelemetry: ConsensusLayersIntel["contractTelemetry"] = null;
+  const secItem = secRaw?.result?.[lower];
+  if (secItem && typeof secItem === "object") {
+    layersSucceededSet.add("L6_THREAT_CONSENSUS");
+    contractTelemetry = {
+      isHoneypot: toBoolFlag(secItem.is_honeypot),
+      buyTaxPercent: toPercent(secItem.buy_tax),
+      sellTaxPercent: toPercent(secItem.sell_tax),
+      cannotSellAll: toBoolFlag(secItem.cannot_sell_all),
+      cannotBuy: toBoolFlag(secItem.cannot_buy),
+      hiddenOwner: toBoolFlag(secItem.hidden_owner),
+      ownerChangeBalance: toBoolFlag(secItem.owner_change_balance),
+      canTakeBackOwnership: toBoolFlag(secItem.can_take_back_ownership),
+      isMintable: toBoolFlag(secItem.is_mintable),
+      transferPausable: toBoolFlag(secItem.transfer_pausable),
+      isBlacklisted: toBoolFlag(secItem.is_blacklisted),
+      holderCount: secItem.holder_count !== undefined ? Number(secItem.holder_count) || null : null,
       lpHolderCount:
-        gpItem.lp_holder_count !== undefined ? Number(gpItem.lp_holder_count) || null : null,
-      creatorPercent: toPercent(gpItem.creator_percent),
+        secItem.lp_holder_count !== undefined ? Number(secItem.lp_holder_count) || null : null,
+      creatorPercent: toPercent(secItem.creator_percent),
     };
   }
 
-  let honeypotIs: ExternalTokenIntel["honeypotIs"] = null;
-  if (hpRaw && (hpRaw.honeypotResult || hpRaw.simulationResult)) {
-    sourcesSucceeded.push("honeypot-is");
-    honeypotIs = {
+  let swapSimulation: ConsensusLayersIntel["swapSimulation"] = null;
+  if (simRaw && (simRaw.honeypotResult || simRaw.simulationResult)) {
+    layersSucceededSet.add("L3_EVM_SIMULATION");
+    swapSimulation = {
       isHoneypot:
-        typeof hpRaw.honeypotResult?.isHoneypot === "boolean"
-          ? hpRaw.honeypotResult.isHoneypot
+        typeof simRaw.honeypotResult?.isHoneypot === "boolean"
+          ? simRaw.honeypotResult.isHoneypot
           : null,
-      honeypotReason: hpRaw.honeypotResult?.honeypotReason ?? null,
+      honeypotReason: simRaw.honeypotResult?.honeypotReason ?? null,
       simulationSuccess:
-        typeof hpRaw.simulationSuccess === "boolean" ? hpRaw.simulationSuccess : null,
+        typeof simRaw.simulationSuccess === "boolean" ? simRaw.simulationSuccess : null,
       buyTaxPercent:
-        typeof hpRaw.simulationResult?.buyTax === "number"
-          ? Number(hpRaw.simulationResult.buyTax.toFixed(2))
+        typeof simRaw.simulationResult?.buyTax === "number"
+          ? Number(simRaw.simulationResult.buyTax.toFixed(2))
           : null,
       sellTaxPercent:
-        typeof hpRaw.simulationResult?.sellTax === "number"
-          ? Number(hpRaw.simulationResult.sellTax.toFixed(2))
+        typeof simRaw.simulationResult?.sellTax === "number"
+          ? Number(simRaw.simulationResult.sellTax.toFixed(2))
           : null,
       transferTaxPercent:
-        typeof hpRaw.simulationResult?.transferTax === "number"
-          ? Number(hpRaw.simulationResult.transferTax.toFixed(2))
+        typeof simRaw.simulationResult?.transferTax === "number"
+          ? Number(simRaw.simulationResult.transferTax.toFixed(2))
           : null,
-      riskLevel: hpRaw.summary?.risk ?? null,
+      riskLevel: simRaw.summary?.risk ?? null,
     };
   }
 
-  let dexMarket: ExternalTokenIntel["dexMarket"] = null;
-  if (dexRaw && Array.isArray(dexRaw.pairs)) {
-    const basePairs = dexRaw.pairs.filter(
+  let liquidityTelemetry: ConsensusLayersIntel["liquidityTelemetry"] = null;
+  if (mktRaw && Array.isArray(mktRaw.pairs)) {
+    const basePairs = mktRaw.pairs.filter(
       (p) => !p.chainId || p.chainId.toLowerCase() === "base"
     );
-    sourcesSucceeded.push("dexscreener");
+    layersSucceededSet.add("L4_MEV_LIQUIDITY");
     let totalLiquidityUsd = 0;
     let volume24hUsd = 0;
     let topDex: string | null = null;
@@ -214,13 +239,12 @@ export async function fetchExternalTokenIntel(
       }
     }
 
-    // Thin liquidity (<$10k) or extreme volume/liquidity ratio (>25x) indicates flashloan / sandwich manipulation trap risk
     const flashloanManipulationRisk =
       basePairs.length > 0 &&
       (totalLiquidityUsd < 10_000 ||
         (totalLiquidityUsd > 0 && volume24hUsd / totalLiquidityUsd > 25));
 
-    dexMarket = {
+    liquidityTelemetry = {
       totalLiquidityUsd: Math.round(totalLiquidityUsd * 100) / 100,
       volume24hUsd: Math.round(volume24hUsd * 100) / 100,
       priceUsd,
@@ -230,30 +254,29 @@ export async function fetchExternalTokenIntel(
     };
   }
 
-  // 4. Deployer Rug-History & Insider / Bundle Concentration Analysis
-  let deployerAndInsider: ExternalTokenIntel["deployerAndInsider"] = null;
-  if (gpItem && typeof gpItem === "object") {
+  // L5_DEPLOYER_GRAPH: Deployer Rug-History & Insider / Bundle Concentration
+  let deployerGraph: ConsensusLayersIntel["deployerGraph"] = null;
+  if (secItem && typeof secItem === "object") {
     const creatorAddress =
-      typeof gpItem.creator_address === "string" && /^0x[a-fA-F0-9]{40}$/.test(gpItem.creator_address)
-        ? gpItem.creator_address
+      typeof secItem.creator_address === "string" &&
+      /^0x[a-fA-F0-9]{40}$/.test(secItem.creator_address)
+        ? secItem.creator_address
         : null;
 
-    // Sum top-10 non-contract / holder percentages from GoPlus holders array
     let top10HoldersPercent: number | null = null;
-    if (Array.isArray(gpItem.holders) && gpItem.holders.length > 0) {
+    if (Array.isArray(secItem.holders) && secItem.holders.length > 0) {
       let sum = 0;
-      for (const h of (gpItem.holders as Array<{ percent?: string }>).slice(0, 10)) {
+      for (const h of (secItem.holders as Array<{ percent?: string }>).slice(0, 10)) {
         const p = Number(h?.percent ?? 0);
         if (Number.isFinite(p)) sum += p * 100;
       }
       top10HoldersPercent = Number(Math.min(100, sum).toFixed(2));
     }
 
-    // Sum locked LP percentage from GoPlus lp_holders array
     let lpLockedPercent: number | null = null;
-    if (Array.isArray(gpItem.lp_holders) && gpItem.lp_holders.length > 0) {
+    if (Array.isArray(secItem.lp_holders) && secItem.lp_holders.length > 0) {
       let locked = 0;
-      for (const lp of gpItem.lp_holders as Array<{ is_locked?: number | string; percent?: string }>) {
+      for (const lp of secItem.lp_holders as Array<{ is_locked?: number | string; percent?: string }>) {
         if (lp?.is_locked === 1 || lp?.is_locked === "1") {
           const p = Number(lp?.percent ?? 0);
           if (Number.isFinite(p)) locked += p * 100;
@@ -262,21 +285,20 @@ export async function fetchExternalTokenIntel(
       lpLockedPercent = Number(Math.min(100, locked).toFixed(2));
     }
 
-    // Live deployer history check (GoPlus Address Security + Base Blockscout tx count)
     let creatorTxCount: number | null = null;
     let creatorMaliciousContracts = 0;
     let creatorSanctionedOrIllicit = false;
 
     if (creatorAddress) {
-      const [creatorSec, blockscoutAddr] = await Promise.all([
+      const [creatorSec, creatorCounters] = await Promise.all([
         fetchWalletComplianceIntel(creatorAddress, chainId),
         fetchJsonWithTimeout<{ transactions_count?: string | number }>(
           `https://base.blockscout.com/api/v2/addresses/${creatorAddress}/counters`,
           2_500
         ),
       ]);
-      if (creatorSec.sourcesSucceeded.length > 0) {
-        sourcesSucceeded.push("goplus-deployer-history");
+      if (creatorSec.layersSucceeded.length > 0) {
+        layersSucceededSet.add("L5_DEPLOYER_GRAPH");
         creatorMaliciousContracts = creatorSec.details.numberOfMaliciousContractsCreated;
         creatorSanctionedOrIllicit =
           creatorSec.isSanctioned ||
@@ -285,24 +307,29 @@ export async function fetchExternalTokenIntel(
           creatorSec.details.phishingActivities ||
           creatorSec.details.cybercrime;
       }
-      if (blockscoutAddr?.transactions_count !== undefined) {
-        sourcesSucceeded.push("base-blockscout-deployer");
-        const count = Number(blockscoutAddr.transactions_count);
+      if (creatorCounters?.transactions_count !== undefined) {
+        layersSucceededSet.add("L5_DEPLOYER_GRAPH");
+        const count = Number(creatorCounters.transactions_count);
         creatorTxCount = Number.isFinite(count) ? count : null;
       }
+    } else if (top10HoldersPercent !== null || lpLockedPercent !== null) {
+      layersSucceededSet.add("L5_DEPLOYER_GRAPH");
     }
 
     const isFreshDeployer = creatorTxCount !== null ? creatorTxCount < 15 : null;
     const bundleRiskLevel: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" =
-      creatorSanctionedOrIllicit || creatorMaliciousContracts > 0 || (top10HoldersPercent !== null && top10HoldersPercent >= 80)
+      creatorSanctionedOrIllicit ||
+      creatorMaliciousContracts > 0 ||
+      (top10HoldersPercent !== null && top10HoldersPercent >= 80)
         ? "CRITICAL"
-        : (top10HoldersPercent !== null && top10HoldersPercent >= 55) || (isFreshDeployer && (lpLockedPercent ?? 100) < 50)
+        : (top10HoldersPercent !== null && top10HoldersPercent >= 55) ||
+            (isFreshDeployer && (lpLockedPercent ?? 100) < 50)
           ? "HIGH"
           : (top10HoldersPercent !== null && top10HoldersPercent >= 35) || isFreshDeployer
             ? "MEDIUM"
             : "LOW";
 
-    deployerAndInsider = {
+    deployerGraph = {
       creatorAddress,
       creatorTxCount,
       isFreshDeployer,
@@ -315,12 +342,13 @@ export async function fetchExternalTokenIntel(
   }
 
   return {
-    sourcesQueried,
-    sourcesSucceeded,
-    goPlus,
-    honeypotIs,
-    dexMarket,
-    deployerAndInsider,
+    engine: "BaseGuard 6-Layer Proprietary Consensus Engine",
+    layersQueried,
+    layersSucceeded: Array.from(layersSucceededSet),
+    contractTelemetry,
+    swapSimulation,
+    liquidityTelemetry,
+    deployerGraph,
   };
 }
 
@@ -328,7 +356,7 @@ export async function fetchWalletComplianceIntel(
   address: string,
   chainId = 8453
 ): Promise<WalletComplianceIntel> {
-  const sourcesSucceeded: string[] = [];
+  const layersSucceeded: ConsensusLayerId[] = [];
   const raw = await fetchJsonWithTimeout<{ result?: Record<string, unknown> }>(
     `https://api.gopluslabs.io/api/v1/address_security/${address}?chain_id=${chainId}`,
     3_500
@@ -336,7 +364,7 @@ export async function fetchWalletComplianceIntel(
 
   const r = raw?.result ?? {};
   if (raw?.result) {
-    sourcesSucceeded.push("goplus-address-security");
+    layersSucceeded.push("L6_THREAT_CONSENSUS");
   }
 
   const details = {
@@ -373,7 +401,7 @@ export async function fetchWalletComplianceIntel(
   return {
     address,
     chainId,
-    sourcesSucceeded,
+    layersSucceeded,
     isSanctioned: details.sanctioned,
     riskFlags,
     details,

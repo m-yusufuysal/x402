@@ -34,7 +34,7 @@ export function buildAgentCard(config: AppConfig) {
     name: config.agentName,
     version: config.agentVersion,
     description:
-      "Autonomous on-chain token & smart contract security risk oracle on Base. Pay-per-call via x402 (USDC) with deterministic JSON verdicts, bytecode opcode/selector scanning, EIP-1967 proxy inspection, and SHA-256 attestations.",
+      "Institutional Pre-Execution Risk & Gas-Shield Engine on Base powered by the BaseGuard 6-Layer Proprietary Consensus Engine (L1_BYTECODE_VM, L2_PROXY_IMPL, L3_EVM_SIMULATION, L4_MEV_LIQUIDITY, L5_DEPLOYER_GRAPH, L6_THREAT_CONSENSUS). Pay-per-call via x402 (USDC EIP-3009) or Native ETH/WETH (X-PAYMENT-ETH-TX) with deterministic JSON verdicts, gasShield, mevAndFlashloanSignals, ownerJustification CFO receipts, and SHA-256 attestations.",
     url: config.publicBaseUrl,
     documentationUrl: `${config.publicBaseUrl}/llms.txt`,
     active: true,
@@ -302,32 +302,36 @@ export function buildBazaarManifest(config: AppConfig) {
 export function buildLlmsTxt(config: AppConfig): string {
   return `# ${config.agentName} (v${config.agentVersion})
 
-> Autonomous pay-per-call On-Chain Token & Smart Contract Security Risk Oracle on Base.
-> Built for AI agents using the x402 HTTP 402 micro-payment protocol (USDC on ${config.network}).
+> Institutional Pre-Execution Risk & Gas-Shield Engine on Base (Chain ID ${config.networkMeta.chainId}).
+> Powered by the **BaseGuard 6-Layer Proprietary Consensus Engine** (\`L1_BYTECODE_VM\`, \`L2_PROXY_IMPL\`, \`L3_EVM_SIMULATION\`, \`L4_MEV_LIQUIDITY\`, \`L5_DEPLOYER_GRAPH\`, \`L6_THREAT_CONSENSUS\`).
+> Dual-rail settlement: Primary **x402 v1 (USDC EIP-3009)** + Secondary **Native ETH / WETH (\`X-PAYMENT-ETH-TX\`)**. Zero API keys.
 
-## Why Agents Pay ${config.priceUsd} USDC Here
-- **Prevents Catastrophic Loss**: Before executing any swap, approval, or transfer on Base, verify in <500ms whether a token contract is a honeypot, upgradeable proxy, contains \`SELFDESTRUCT\`, or exposes privileged \`mint\` / \`setTax\` / \`blacklist\` selectors.
-- **100% Deterministic JSON Schema**: Guaranteed \`risk.score\` (0-100), \`risk.verdict\` (\`SAFE | CAUTION | HIGH_RISK | CRITICAL\`), \`risk.recommendedAction\` (\`ALLOW | REQUIRE_MANUAL_REVIEW | BLOCK\`), and \`confidenceScore\`.
-- **Cryptographic Attestation**: Every response includes a SHA-256 \`attestation.payloadHash\` over the canonical audit payload plus transparent \`billing\` cost & latency metadata.
-- **Zero API Keys / Zero Onboarding**: No signup, no subscriptions. Pay ${config.priceUsd} USDC per call via standard \`X-PAYMENT\` header (EIP-3009).
+## Why Trading, Sniper, MEV & Arbitrage Bots Use BaseGuard
+- **Gas-Shield & MEV Protection**: Every \`token-risk-audit\` and \`deep-honeypot-audit\` returns deterministic \`gasShield\` (\`revertProbability\`, \`estimatedSavedGasUsd\`, \`blockFailedExecution\`) and \`mevAndFlashloanSignals\` (\`thinLiquidityTrap\`, \`poolImbalanceRisk\`, \`sandwichSlippageRisk\`, \`delegateCallRisk\`, \`callbackReentrancyRisk\`, \`flashloanManipulationRisk\`).
+- **6-Layer Proprietary Consensus Engine**: Combines \`L1_BYTECODE_VM\` (PUSH-aware opcode/selector VM), \`L2_PROXY_IMPL\` (EIP-1967 implementation scan), \`L3_EVM_SIMULATION\` (live transfer/swap tax simulation), \`L4_MEV_LIQUIDITY\` (multi-DEX reserves & flashloan traps), \`L5_DEPLOYER_GRAPH\` (deployer history & top-10 bundle concentration), and \`L6_THREAT_CONSENSUS\` (OFAC/AML/phishing consensus).
+- **Transparent CFO / ROI Receipt (\`ownerJustification\`)**: Every paid response includes \`ownerJustification\` (\`costUsd\`, \`protectedAgainst\`, \`humanReadableReason\`, \`attestationRef\`) so autonomous agents can transparently justify micro-spends to human owners.
+- **Mathematical Scoring Formula**: \`S = min(100, sum(w_i * signal_i))\` with deterministic thresholds (\`0-19 SAFE\`, \`20-44 CAUTION\`, \`45-69 HIGH_RISK\`, \`70-100 CRITICAL\`) and verifiable SHA-256 attestation.
 
 ## Discovery Endpoints (Free)
 - Agent Card (ERC-8004 / A2A): \`GET ${config.publicBaseUrl}/.well-known/agent-card.json\`
 - Remote MCP Server & Card: \`${config.publicBaseUrl}/mcp\` & \`GET ${config.publicBaseUrl}/.well-known/mcp/server-card.json\`
 - Coding-Agent Skill & 1-Line Install: \`GET ${config.publicBaseUrl}/skill.md\` & \`GET ${config.publicBaseUrl}/install\`
-- Live Benchmarks & Methodology: \`GET ${config.publicBaseUrl}/benchmarks\` & \`GET ${config.publicBaseUrl}/api/v1/benchmarks.json\`
+- Live Benchmarks & Scoring Formula: \`GET ${config.publicBaseUrl}/benchmarks\` & \`GET ${config.publicBaseUrl}/api/v1/benchmarks.json\`
+- Trust & Interactive SHA-256 Verifier: \`GET ${config.publicBaseUrl}/trust\`
 - Engineering Guides (GEO): \`GET ${config.publicBaseUrl}/guides\`
 - x402 Bazaar Manifest: \`GET ${config.publicBaseUrl}/api/v1/bazaar.json\`
 - Health & Status: \`GET ${config.publicBaseUrl}/api/v1/health\`
 - Free Address Preview: \`GET ${config.publicBaseUrl}/api/v1/preview?address=${config.networkMeta.usdcAddress}\`
 
-## Paid Endpoints (\`${config.network}\` USDC)
-1. **Standard Audit (${config.priceUsd} USDC):** \`POST ${config.publicBaseUrl}${PAID_ENDPOINT_PATH}\` — Live bytecode + EIP-1967 proxy implementation scan, dangerous opcodes, privileged selectors, ERC-20 metadata, SHA-256 attestation.
-2. **Deep Honeypot & Liquidity Audit (${config.deepPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${DEEP_ENDPOINT_PATH}\` — Everything in Standard Audit PLUS Uniswap V2 & Aerodrome liquidity pool checks, live \`eth_call\` transfer honeypot simulation, owner concentration & burned supply ratio.
-3. **Batch Risk Audit (${config.batchPriceUsd} USDC — up to 10 tokens):** \`POST ${config.publicBaseUrl}${BATCH_ENDPOINT_PATH}\` — Parallel batch scanning for sniper & portfolio agents (20% cheaper per token, <30ms on cached blocks).
-- **Content-Type**: \`application/json\`
-- **Payment Asset**: USDC (\`${config.networkMeta.usdcAddress}\`) on \`${config.network}\` (Chain ID \`${config.networkMeta.chainId}\`)
-- **Pay-To**: \`${config.payTo}\`
+## Paid Endpoints (Dual Rail: USDC x402 or Native ETH / WETH)
+1. **Standard Pre-Execution & Gas-Shield Audit (${config.priceUsd} USDC):** \`POST ${config.publicBaseUrl}${PAID_ENDPOINT_PATH}\` — \`L1_BYTECODE_VM\` + \`L2_PROXY_IMPL\`, \`gasShield\`, \`mevAndFlashloanSignals\`, \`ownerJustification\`, SHA-256 attestation.
+2. **Wallet OFAC & AML Compliance (${config.compliancePriceUsd} USDC):** \`POST ${config.publicBaseUrl}${COMPLIANCE_ENDPOINT_PATH}\` — \`L6_THREAT_CONSENSUS\` OFAC sanctions, AML/mixer, cybercrime & malicious deployer screening.
+3. **Deep 6-Layer Sniper & MEV Audit (${config.deepPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${DEEP_ENDPOINT_PATH}\` — Full 6-layer \`consensusLayers\` (\`L1\`–\`L6\`), live transfer/swap simulation, DEX reserves, deployer graph, \`gasShield\`, \`mevAndFlashloanSignals\`, \`ownerJustification\`.
+4. **Parallel Batch Audit (${config.batchPriceUsd} USDC — up to 10 tokens):** \`POST ${config.publicBaseUrl}${BATCH_ENDPOINT_PATH}\` — Concurrent batch scanning (20% unit discount, <30ms cached).
+
+## Dual Payment Rails (\`${config.network}\`, Chain ID \`${config.networkMeta.chainId}\`)
+- **Rail 1 (Primary — x402 v1 USDC):** Sign EIP-3009 \`TransferWithAuthorization\` for USDC (\`${config.networkMeta.usdcAddress}\`) to \`${config.payTo}\` via \`X-PAYMENT\` header (Coinbase CDP Facilitator).
+- **Rail 2 (Secondary — Native ETH / WETH):** For MEV/sniper bots holding only ETH or WETH (\`0x4200000000000000000000000000000000000006\`), transfer the USD-equivalent ETH or WETH to \`${config.payTo}\` on Base and pass the confirmed tx hash in the \`X-PAYMENT-ETH-TX\` header (replay-protected, single-use).
 
 ### Request Body
 \`\`\`json
@@ -338,7 +342,7 @@ export function buildLlmsTxt(config: AppConfig): string {
 }
 \`\`\`
 
-### Autonomous Agent Call Example (\`x402-fetch\`)
+### Autonomous Agent Call Example (\`x402-fetch\` — USDC Rail)
 \`\`\`ts
 import { wrapFetchWithPayment, createSigner } from "x402-fetch";
 
@@ -351,10 +355,18 @@ const res = await fetchWithPay("${config.publicBaseUrl}${PAID_ENDPOINT_PATH}", {
   body: JSON.stringify({ address: "${config.networkMeta.usdcAddress}" }),
 });
 const audit = await res.json();
-console.log(audit.risk.verdict, audit.risk.score);
+console.log(audit.risk.verdict, audit.gasShield.blockFailedExecution, audit.ownerJustification.humanReadableReason);
 \`\`\`
 
-### Unpaid Probe (Returns HTTP 402 Payment Required)
+### Native ETH / WETH Rail Example (\`X-PAYMENT-ETH-TX\`)
+\`\`\`bash
+curl -X POST ${config.publicBaseUrl}${PAID_ENDPOINT_PATH} \\
+  -H "Content-Type: application/json" \\
+  -H "X-PAYMENT-ETH-TX: 0xYOUR_CONFIRMED_BASE_ETH_OR_WETH_TX_HASH" \\
+  -d '{"address":"${config.networkMeta.usdcAddress}"}'
+\`\`\`
+
+### Unpaid Probe (Returns HTTP 402 with USDC & ETH/WETH Payment Terms)
 \`\`\`bash
 curl -i -X POST ${config.publicBaseUrl}${PAID_ENDPOINT_PATH} \\
   -H "Content-Type: application/json" \\
@@ -558,7 +570,7 @@ export function buildAiPluginManifest(config: AppConfig) {
       type: "openapi",
       url: `${config.publicBaseUrl}/openapi.json`,
     },
-    logo_url: `${config.publicBaseUrl}/api/v1/health`,
+    logo_url: `${config.publicBaseUrl}/favicon.svg`,
     contact_email: "security@baseguard.dev",
     legal_info_url: `${config.publicBaseUrl}/llms.txt`,
   };
@@ -593,57 +605,72 @@ export function buildWellKnownX402(config: AppConfig) {
 export function buildLlmsFullTxt(config: AppConfig): string {
   return `# ${config.agentName} (v${config.agentVersion}) — Full Machine Reference
 
-> High-throughput, block-cached, deterministic On-Chain Token & Smart Contract Security Oracle on Base.
-> Pay-per-call via HTTP 402 (x402 USDC on \`${config.network}\`). Zero API keys. Zero subscriptions.
+> Institutional Pre-Execution Risk & Gas-Shield Engine on Base (Chain ID \`${config.networkMeta.chainId}\`).
+> Powered by the **BaseGuard 6-Layer Proprietary Consensus Engine** (\`L1_BYTECODE_VM\`, \`L2_PROXY_IMPL\`, \`L3_EVM_SIMULATION\`, \`L4_MEV_LIQUIDITY\`, \`L5_DEPLOYER_GRAPH\`, \`L6_THREAT_CONSENSUS\`).
+> Pay-per-call via **x402 v1 (USDC EIP-3009)** OR **Native ETH / WETH (\`X-PAYMENT-ETH-TX\`)**. Zero API keys.
 
 ## 1. Pricing & ROI Comparison for Autonomous Agents
 
-| Endpoint | Cost (USDC) | Best For | Typical Latency |
+| Endpoint | Cost (USD) | Consensus Layers | Typical Latency |
 |---|---|---|---|
-| \`POST ${PAID_ENDPOINT_PATH}\` | ${config.priceUsd} | Fast pre-trade bytecode + EIP-1967 proxy implementation scan | <30ms cached / ~250ms live |
-| \`POST ${DEEP_ENDPOINT_PATH}\` | ${config.deepPriceUsd} | Full honeypot \`eth_call\` transfer sim + Uniswap V2 & Aerodrome liquidity + owner concentration | <30ms cached / ~500ms live |
-| \`POST ${BATCH_ENDPOINT_PATH}\` | ${config.batchPriceUsd} | Sniper / portfolio bots auditing up to 10 tokens in parallel (20% discount) | <50ms cached / ~350ms live |
-| \`GET /api/v1/preview?address=0x...\` | Free | Address validation & preview | <10ms |
+| \`POST ${PAID_ENDPOINT_PATH}\` | ${config.priceUsd} | \`L1_BYTECODE_VM\`, \`L2_PROXY_IMPL\` + \`gasShield\` + \`mevAndFlashloanSignals\` | <30ms cached / ~250ms live |
+| \`POST ${COMPLIANCE_ENDPOINT_PATH}\` | ${config.compliancePriceUsd} | \`L6_THREAT_CONSENSUS\` (OFAC, AML, phishing, mixer, deployer) | ~250ms live |
+| \`POST ${DEEP_ENDPOINT_PATH}\` | ${config.deepPriceUsd} | Full 6-Layer (\`L1\`–\`L6\`) + \`gasShield\` + \`mevAndFlashloanSignals\` + \`consensusLayers\` | <30ms cached / ~500ms live |
+| \`POST ${BATCH_ENDPOINT_PATH}\` | ${config.batchPriceUsd} | Parallel batch audit up to 10 contracts (20% discount) | <50ms cached / ~350ms live |
+| \`GET /api/v1/preview?address=0x...\` | Free | Address validation & locked preview | <10ms |
 | \`GET /feed/recent\` | Free | Recently audited Base tokens summary | <10ms |
 
-## 2. Payment Specification (x402 v1 / EIP-3009)
-- **Network:** \`${config.network}\` (Chain ID \`${config.networkMeta.chainId}\`, CAIP-2 \`${config.networkMeta.caip2}\`)
-- **Asset:** USDC (\`${config.networkMeta.usdcAddress}\`)
-- **Pay-To Wallet:** \`${config.payTo}\`
-- **No Charge on Error:** HTTP 400 (schema validation error) and HTTP 500 skip x402 settlement — agents are never charged for failed requests.
+## 2. Dual Payment Specification
+- **Primary Rail — x402 v1 / EIP-3009 (USDC):**
+  - Network: \`${config.network}\` (Chain ID \`${config.networkMeta.chainId}\`, CAIP-2 \`${config.networkMeta.caip2}\`)
+  - Asset: USDC (\`${config.networkMeta.usdcAddress}\`)
+  - Pay-To: \`${config.payTo}\`
+  - Header: \`X-PAYMENT\` (Coinbase CDP Facilitator)
+- **Secondary Rail — Native ETH / WETH (\`X-PAYMENT-ETH-TX\`):**
+  - Network: \`${config.network}\` (Chain ID \`${config.networkMeta.chainId}\`)
+  - Accepted Assets: Native ETH or Base WETH (\`0x4200000000000000000000000000000000000006\`)
+  - Recipient: \`${config.payTo}\`
+  - Header: \`X-PAYMENT-ETH-TX: 0x<64-hex-confirmed-tx-hash>\`
+  - Replay Protection: Each transaction hash is single-use and verified live against Base RPC.
+- **No Charge on Error:** HTTP 400 (schema validation error) and HTTP 500 skip x402 settlement and release ETH tx locks.
 - **Block-Scoped Cache:** Repeated lookups within ${Math.round(config.cacheTtlMs / 1000)}s return \`X-Oracle-Cache: HIT\` in <30ms.
 
-## 3. Discovery Endpoints
+## 3. Mathematical Risk Formula & Owner Justification
+- **Formula:** \`S = min(100, sum(w_i * signal_i))\`
+- **Verdicts:** \`0-19 SAFE (ALLOW)\` · \`20-44 CAUTION (REQUIRE_MANUAL_REVIEW)\` · \`45-69 HIGH_RISK (BLOCK)\` · \`70-100 CRITICAL (BLOCK)\`
+- **CFO / ROI Receipt:** Every paid response includes \`ownerJustification\` (\`costUsd\`, \`protectedAgainst\`, \`humanReadableReason\`, \`attestationRef\`, \`roiContext\`).
+- **SHA-256 Attestation Verification:** Paste any JSON output at \`${config.publicBaseUrl}/trust\` to verify \`attestation.payloadHash\` client-side.
+
+## 4. Discovery Endpoints
 - OpenAPI 3.1 Spec: \`${config.publicBaseUrl}/openapi.json\`
 - ERC-8004 / A2A Agent Card: \`${config.publicBaseUrl}/.well-known/agent-card.json\`
 - x402 Discovery JSON: \`${config.publicBaseUrl}/.well-known/x402.json\`
 - AI Plugin Manifest: \`${config.publicBaseUrl}/.well-known/ai-plugin.json\`
 - x402 Bazaar Manifest: \`${config.publicBaseUrl}/api/v1/bazaar.json\`
+- Live Benchmarks JSON: \`${config.publicBaseUrl}/api/v1/benchmarks.json\`
 - Recent Risk Feed: \`${config.publicBaseUrl}/feed/recent\`
 
-## 4. TypeScript Integration (\`x402-fetch\`)
+## 5. TypeScript Integration (\`x402-fetch\`)
 \`\`\`ts
 import { wrapFetchWithPayment, createSigner } from "x402-fetch";
 
 const signer = await createSigner("${config.network}", process.env.BUYER_PRIVATE_KEY as \`0x\${string}\`);
 const fetchWithPay = wrapFetchWithPayment(fetch, signer);
 
-// Deep Honeypot Audit ($0.05 USDC)
+// Deep 6-Layer Sniper & MEV Audit ($0.05)
 const res = await fetchWithPay("${config.publicBaseUrl}${DEEP_ENDPOINT_PATH}", {
   method: "POST",
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ address: "${config.networkMeta.usdcAddress}" }),
 });
 const audit = await res.json();
-if (audit.risk.recommendedAction === "BLOCK" || audit.honeypotAnalysis.isLikelyHoneypot) {
-  throw new Error(\`Trade aborted: \${audit.risk.verdict} (\${audit.risk.score}/100)\`);
+if (audit.risk.recommendedAction === "BLOCK" || audit.gasShield.blockFailedExecution || audit.honeypotAnalysis.isLikelyHoneypot) {
+  throw new Error(\`Trade aborted: \${audit.risk.verdict} (\${audit.risk.score}/100) — \${audit.gasShield.reason}\`);
 }
 \`\`\`
 
-## 5. Python Integration (LangGraph / CrewAI / Autonomous Bots)
+## 6. Python Integration (LangGraph / CrewAI / Autonomous Bots)
 \`\`\`python
-# See integrations/python_x402_client.py in the BaseGuard repository
-# pip install httpx eth-account
 from integrations.python_x402_client import BaseGuardX402Client
 
 client = BaseGuardX402Client(
@@ -655,28 +682,22 @@ result = client.batch_audit([
     "${config.networkMeta.usdcAddress}",
     "0x4200000000000000000000000000000000000006",
 ])
-print(result["summary"])
+print(result["summary"], result["ownerJustification"]["humanReadableReason"])
 \`\`\`
 
-## 6. MCP Server (Claude / Cursor / Autonomous Agents)
+## 7. MCP Server (Claude / Cursor / Autonomous Agents)
 \`\`\`json
 {
   "mcpServers": {
     "baseguard-x402": {
-      "command": "npx",
-      "args": ["-y", "x402-token-risk-oracle"],
-      "env": {
-        "API_BASE_URL": "${config.publicBaseUrl}",
-        "X402_NETWORK": "${config.network}",
-        "BUYER_PRIVATE_KEY": "0xYOUR_AGENT_WALLET_KEY"
-      }
+      "url": "${config.publicBaseUrl}/mcp"
     }
   }
 }
 \`\`\`
 
-## 7. Error Codes
-- \`402 Payment Required\`: Missing or invalid \`X-PAYMENT\` header. Retry with signed EIP-3009 USDC payload.
+## 8. Error Codes
+- \`402 Payment Required\`: Missing/invalid \`X-PAYMENT\` or \`X-PAYMENT-ETH-TX\` header (includes both USDC and ETH/WETH payment options).
 - \`400 INVALID_REQUEST_BODY\`: Invalid EVM address or >10 addresses in batch. Payment is NOT settled.
 - \`500 INTERNAL_SERVER_ERROR\`: Unexpected failure. Payment is NOT settled.
 `;

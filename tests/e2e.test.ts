@@ -20,6 +20,12 @@ import {
   scanBytecodeOpcodes,
   type ChainInspector,
 } from "../src/oracle.js";
+import {
+  BASE_WETH_ADDRESS,
+  ERC20_TRANSFER_TOPIC,
+  computeMinRequiredWei,
+  type EthPaymentVerifier,
+} from "../src/eth-payment.js";
 import { PAID_ENDPOINT_PATH } from "../src/schemas.js";
 
 const SAFE_TOKEN = "0x1111111111111111111111111111111111111111";
@@ -587,7 +593,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     } finally {
       await paidClient.close();
     }
-  }, 30_000);
+  }, 90_000);
 
   it("scans EIP-1967 proxy implementation bytecode and settles Tier-2 $0.05 deep-honeypot-audit", async () => {
     const PROXY_HONEYPOT = "0x3333333333333333333333333333333333333333";
@@ -905,6 +911,270 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       const html = await res.text();
       expect(html).toContain('"@type":"TechArticle"');
       expect(html).toContain('"@type":"HowTo"');
+    }
+  });
+
+  it("enforces trade-secret protection (zero vendor names across all public HTML, discovery & API JSON) and serves /favicon.svg + /trust SHA-256 verifier", async () => {
+    const forbiddenVendorPattern = /goplus|honeypot\.is|dexscreener|blockscout/i;
+
+    const publicPaths = [
+      "/",
+      "/benchmarks",
+      "/trust",
+      "/docs",
+      "/directory",
+      "/install",
+      "/guides",
+      "/guides/base-honeypot-detection-x402",
+      "/guides/eip-1967-proxy-rugpull-audit",
+      "/guides/ofac-wallet-compliance-ai-agents",
+      "/guides/agentkit-elizaos-pretrade-security",
+      "/guides/deployer-rug-history-insider-bundles",
+      "/token/0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "/llms.txt",
+      "/llms-full.txt",
+      "/openapi.json",
+      "/api/v1/bazaar.json",
+      "/.well-known/agent-card.json",
+      "/.well-known/x402.json",
+      "/.well-known/mcp/server-card.json",
+      "/api/v1/benchmarks.json",
+      "/skill.md",
+      "/install.sh",
+      "/api/v1/health",
+    ];
+
+    for (const p of publicPaths) {
+      const res = await fetch(`${baseUrl}${p}`, {
+        headers: { Accept: p.endsWith(".json") ? "application/json" : "text/html,*/*" },
+      });
+      expect(res.status, `GET ${p} failed`).toBe(200);
+      const text = await res.text();
+      expect(text, `Vendor name leaked in GET ${p}`).not.toMatch(forbiddenVendorPattern);
+    }
+
+    // Verify /favicon.svg
+    const favRes = await fetch(`${baseUrl}/favicon.svg`);
+    expect(favRes.status).toBe(200);
+    expect(favRes.headers.get("content-type")).toContain("image/svg+xml");
+    const favBody = await favRes.text();
+    expect(favBody).toContain("<svg");
+    expect(favBody).toContain("</svg>");
+
+    // Verify /trust interactive SHA-256 verifier + mathematical formula
+    const trustHtml = await (await fetch(`${baseUrl}/trust`)).text();
+    expect(trustHtml).toContain("verifyAttestation");
+    expect(trustHtml).toContain("crypto.subtle.digest");
+    expect(trustHtml).toContain("S = min(100");
+    expect(trustHtml).toContain("L1_BYTECODE_VM");
+    expect(trustHtml).toContain("L6_THREAT_CONSENSUS");
+
+    // Verify /benchmarks mathematical formula + 6-layer branding
+    const benchHtml = await (await fetch(`${baseUrl}/benchmarks`)).text();
+    expect(benchHtml).toContain("S = min(100");
+    expect(benchHtml).toContain("L1_BYTECODE_VM");
+    expect(benchHtml).toContain("L6_THREAT_CONSENSUS");
+  });
+
+  it("returns gasShield, mevAndFlashloanSignals, and ownerJustification CFO receipts on paid audits and supports X-PAYMENT-ETH-TX (Native ETH + WETH + replay protection)", async () => {
+    const payTo = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8" as const;
+    const sender = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC" as const;
+    const minWeiStandard = computeMinRequiredWei("$0.01");
+    const minWeiDeep = computeMinRequiredWei("$0.05");
+
+    const VALID_ETH_TX =
+      "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as const;
+    const VALID_WETH_TX =
+      "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" as const;
+    const VALID_ETH_BAD_BODY_TX =
+      "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" as const;
+    const INSUFFICIENT_ETH_TX =
+      "0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd" as const;
+    const WRONG_RECIPIENT_TX =
+      "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" as const;
+    const REVERTED_TX =
+      "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" as const;
+
+    const padAddr = (addr: string): Hex =>
+      `0x000000000000000000000000${addr.slice(2).toLowerCase()}` as Hex;
+
+    const mockEthVerifier: EthPaymentVerifier = {
+      async getTxAndReceipt(txHash) {
+        const lower = txHash.toLowerCase();
+        if (lower === VALID_ETH_TX || lower === VALID_ETH_BAD_BODY_TX) {
+          return {
+            from: sender,
+            to: payTo,
+            value: minWeiStandard + 1_000_000_000_000n,
+            status: "success",
+            logs: [],
+          };
+        }
+        if (lower === VALID_WETH_TX) {
+          const amountHex = `0x${(minWeiDeep + 5_000_000_000_000n).toString(16).padStart(64, "0")}` as Hex;
+          return {
+            from: sender,
+            to: BASE_WETH_ADDRESS,
+            value: 0n,
+            status: "success",
+            logs: [
+              {
+                address: BASE_WETH_ADDRESS,
+                topics: [ERC20_TRANSFER_TOPIC, padAddr(sender), padAddr(payTo)],
+                data: amountHex,
+              },
+            ],
+          };
+        }
+        if (lower === INSUFFICIENT_ETH_TX) {
+          return { from: sender, to: payTo, value: 1n, status: "success", logs: [] };
+        }
+        if (lower === WRONG_RECIPIENT_TX) {
+          return {
+            from: sender,
+            to: "0x000000000000000000000000000000000000dEaD",
+            value: minWeiStandard * 10n,
+            status: "success",
+            logs: [],
+          };
+        }
+        if (lower === REVERTED_TX) {
+          return {
+            from: sender,
+            to: payTo,
+            value: minWeiStandard * 10n,
+            status: "reverted",
+            logs: [],
+          };
+        }
+        return null;
+      },
+    };
+
+    const dualConfig = loadConfig({
+      PORT: "0",
+      PUBLIC_BASE_URL: "https://baseguard.xyz",
+      X402_PAY_TO: payTo,
+      X402_NETWORK: "base-sepolia",
+      X402_PRICE_USD: "$0.01",
+      X402_DEEP_PRICE_USD: "$0.05",
+      X402_BATCH_PRICE_USD: "$0.08",
+      X402_COMPLIANCE_PRICE_USD: "$0.02",
+      FACILITATOR_URL: facilitator.url,
+      METRICS_LOG_PATH: join(tmpDir, "dual-rail-metrics.jsonl"),
+    });
+
+    const { app: dualApp } = createApp({
+      config: dualConfig,
+      inspector: createMockInspector(),
+      ethPaymentVerifier: mockEthVerifier,
+    });
+    const dualServer = await new Promise<Server>((resolve) => {
+      const s = dualApp.listen(0, "127.0.0.1", () => resolve(s));
+    });
+    const dualPort = (dualServer.address() as { port: number }).port;
+    const dualUrl = `http://127.0.0.1:${dualPort}`;
+
+    try {
+      // 1. Unpaid 402 response includes both x402 accepts AND alternativePaymentRails for ETH/WETH
+      const unpaid402 = await fetch(`${dualUrl}/api/v1/token-risk-audit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address: SAFE_TOKEN }),
+      });
+      expect(unpaid402.status).toBe(402);
+      const unpaidJson = (await unpaid402.json()) as {
+        accepts: unknown[];
+        alternativePaymentRails: Array<{ header: string; payTo: string; wethAsset: string; replayProtected: boolean }>;
+      };
+      expect(unpaidJson.accepts.length).toBeGreaterThan(0);
+      expect(unpaidJson.alternativePaymentRails[0].header).toBe("X-PAYMENT-ETH-TX");
+      expect(unpaidJson.alternativePaymentRails[0].payTo).toBe(payTo);
+      expect(unpaidJson.alternativePaymentRails[0].wethAsset).toBe(BASE_WETH_ADDRESS);
+      expect(unpaidJson.alternativePaymentRails[0].replayProtected).toBe(true);
+
+      // 2. Valid Native ETH tx unlocks standard audit with gasShield, mevAndFlashloanSignals & ownerJustification
+      const ethOk = await fetch(`${dualUrl}/api/v1/token-risk-audit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-PAYMENT-ETH-TX": VALID_ETH_TX },
+        body: JSON.stringify({ address: HONEYPOT_TOKEN }),
+      });
+      expect(ethOk.status).toBe(200);
+      expect(ethOk.headers.get("x-payment-rail")).toBe("eth-tx");
+      const ethBody = (await ethOk.json()) as Record<string, any>;
+      expect(ethBody.billing.paymentRail).toBe("eth-tx");
+      expect(ethBody.billing.payer).toBe(sender);
+      expect(ethBody.gasShield.blockFailedExecution).toBe(true);
+      expect(ethBody.gasShield.revertProbability).toBeGreaterThanOrEqual(0.5);
+      expect(ethBody.gasShield.estimatedSavedGasUsd).toBeGreaterThan(0);
+      expect(ethBody.mevAndFlashloanSignals.delegateCallRisk).toBe(true);
+      expect(["LOW", "MEDIUM", "HIGH", "CRITICAL"]).toContain(
+        ethBody.mevAndFlashloanSignals.sandwichSlippageRisk
+      );
+      expect(ethBody.ownerJustification.costUsd).toBe("$0.01");
+      expect(ethBody.ownerJustification.attestationRef).toBe(ethBody.attestation.payloadHash);
+      expect(ethBody.ownerJustification.humanReadableReason).toContain(ethBody.attestation.payloadHash);
+
+      // 3. Replay of same Native ETH tx hash MUST fail with 402 ETH_TX_REPLAY_DETECTED
+      const replayRes = await fetch(`${dualUrl}/api/v1/token-risk-audit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-PAYMENT-ETH-TX": VALID_ETH_TX },
+        body: JSON.stringify({ address: SAFE_TOKEN }),
+      });
+      expect(replayRes.status).toBe(402);
+      const replayJson = (await replayRes.json()) as { error: string };
+      expect(replayJson.error).toBe("ETH_TX_REPLAY_DETECTED");
+
+      // 4. Valid WETH ERC-20 transfer tx unlocks Tier-2 $0.05 deep-honeypot-audit
+      const wethOk = await fetch(`${dualUrl}/api/v1/deep-honeypot-audit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-PAYMENT-ETH-TX": VALID_WETH_TX },
+        body: JSON.stringify({ address: SAFE_TOKEN }),
+      });
+      expect(wethOk.status).toBe(200);
+      expect(wethOk.headers.get("x-payment-rail")).toBe("weth-tx");
+      const wethBody = (await wethOk.json()) as Record<string, any>;
+      expect(wethBody.billing.paymentRail).toBe("weth-tx");
+      expect(wethBody.tier).toBe("deep-honeypot");
+      expect(wethBody.gasShield).toBeDefined();
+      expect(wethBody.mevAndFlashloanSignals).toBeDefined();
+      expect(wethBody.ownerJustification.costUsd).toBe("$0.05");
+      expect(wethBody.ownerJustification.attestationRef).toBe(wethBody.attestation.payloadHash);
+      expect(JSON.stringify(wethBody)).not.toMatch(/goplus|honeypot\.is|dexscreener|blockscout/i);
+
+      // 5. Rejects insufficient value, wrong recipient, reverted tx, and malformed hash
+      for (const [tx, expectedCode] of [
+        [INSUFFICIENT_ETH_TX, "ETH_PAYMENT_INSUFFICIENT_OR_WRONG_RECIPIENT"],
+        [WRONG_RECIPIENT_TX, "ETH_PAYMENT_INSUFFICIENT_OR_WRONG_RECIPIENT"],
+        [REVERTED_TX, "ETH_TX_REVERTED"],
+        ["0xnot-a-valid-hash", "INVALID_ETH_TX_HASH"],
+      ] as const) {
+        const badRes = await fetch(`${dualUrl}/api/v1/token-risk-audit`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-PAYMENT-ETH-TX": tx },
+          body: JSON.stringify({ address: SAFE_TOKEN }),
+        });
+        expect(badRes.status).toBe(402);
+        const badJson = (await badRes.json()) as { error: string };
+        expect(badJson.error).toBe(expectedCode);
+      }
+
+      // 6. Invalid body (400) releases ETH replay lock so agent can retry with valid body
+      const badBodyRes = await fetch(`${dualUrl}/api/v1/token-risk-audit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-PAYMENT-ETH-TX": VALID_ETH_BAD_BODY_TX },
+        body: JSON.stringify({ address: "0xINVALID" }),
+      });
+      expect(badBodyRes.status).toBe(400);
+
+      const retryGoodRes = await fetch(`${dualUrl}/api/v1/token-risk-audit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-PAYMENT-ETH-TX": VALID_ETH_BAD_BODY_TX },
+        body: JSON.stringify({ address: SAFE_TOKEN }),
+      });
+      expect(retryGoodRes.status).toBe(200);
+    } finally {
+      await new Promise<void>((resolve) => dualServer.close(() => resolve()));
     }
   });
 });

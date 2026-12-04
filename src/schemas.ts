@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { PaymentMiddlewareConfig } from "x402/types";
+import type { ConsensusLayerId, ConsensusLayersIntel, WalletComplianceIntel } from "./threat-intel.js";
 
 export const EvmAddressSchema = z
   .string()
@@ -27,6 +28,7 @@ export type BatchRiskAuditRequest = z.infer<typeof BatchRiskAuditRequestSchema>;
 
 export type RiskSeverity = "INFO" | "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
 export type RiskVerdict = "SAFE" | "CAUTION" | "HIGH_RISK" | "CRITICAL";
+export type SignalRiskLevel = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
 
 export interface RiskFinding {
   id: string;
@@ -66,6 +68,41 @@ export interface HoneypotAnalysis {
   burnedSupplyPercent: number | null;
 }
 
+export interface GasShieldSignal {
+  revertProbability: number; // 0.01 to 0.99
+  estimatedSavedGasUsd: number;
+  blockFailedExecution: boolean;
+  reason: string;
+}
+
+export interface MevAndFlashloanSignals {
+  thinLiquidityTrap: boolean;
+  poolImbalanceRisk: SignalRiskLevel;
+  sandwichSlippageRisk: SignalRiskLevel;
+  delegateCallRisk: boolean;
+  callbackReentrancyRisk: boolean;
+  flashloanManipulationRisk: boolean;
+  recommendedMaxSlippageBps: number;
+}
+
+export interface OwnerJustification {
+  costUsd: string;
+  protectedAgainst: string[];
+  humanReadableReason: string;
+  attestationRef: string;
+  roiContext: string;
+}
+
+export interface BillingMetadata {
+  protocol: "x402";
+  paymentRail?: "x402-usdc" | "eth-tx" | "weth-tx";
+  network: string;
+  costUsd: string;
+  latencyMs: number;
+  payer: string | null;
+  cacheHit?: boolean;
+}
+
 export interface TokenRiskAuditResult {
   schemaVersion: "1.0.0";
   deterministic: true;
@@ -101,6 +138,8 @@ export interface TokenRiskAuditResult {
     bytecodeSizeBytes: number;
     bytecodeHash: string | null;
   };
+  gasShield: GasShieldSignal;
+  mevAndFlashloanSignals: MevAndFlashloanSignals;
   findings: RiskFinding[];
   attestation: {
     algorithm: "sha256";
@@ -108,20 +147,14 @@ export interface TokenRiskAuditResult {
     auditedAt: string;
     blockNumber: string | null;
   };
-  billing: {
-    protocol: "x402";
-    network: string;
-    costUsd: string;
-    latencyMs: number;
-    payer: string | null;
-    cacheHit?: boolean;
-  };
+  ownerJustification: OwnerJustification;
+  billing: BillingMetadata;
 }
 
 export interface DeepHoneypotAuditResult extends TokenRiskAuditResult {
   tier: "deep-honeypot";
   honeypotAnalysis: HoneypotAnalysis;
-  externalIntel?: import("./threat-intel.js").ExternalTokenIntel;
+  consensusLayers?: ConsensusLayersIntel;
 }
 
 export interface WalletComplianceResult {
@@ -139,8 +172,8 @@ export interface WalletComplianceResult {
     recommendedAction: "ALLOW" | "REQUIRE_MANUAL_REVIEW" | "BLOCK";
     isSanctioned: boolean;
     riskFlags: string[];
-    details: import("./threat-intel.js").WalletComplianceIntel["details"];
-    sourcesSucceeded: string[];
+    details: WalletComplianceIntel["details"];
+    consensusLayersSucceeded: ConsensusLayerId[];
   };
   findings: RiskFinding[];
   attestation: {
@@ -148,13 +181,8 @@ export interface WalletComplianceResult {
     payloadHash: string;
     auditedAt: string;
   };
-  billing: {
-    protocol: "x402";
-    network: string;
-    costUsd: string;
-    latencyMs: number;
-    payer: string | null;
-  };
+  ownerJustification: OwnerJustification;
+  billing: BillingMetadata;
 }
 
 export interface BatchRiskAuditResult {
@@ -176,27 +204,23 @@ export interface BatchRiskAuditResult {
     payloadHash: string;
     auditedAt: string;
   };
-  billing: {
-    protocol: "x402";
-    network: string;
-    costUsd: string;
-    latencyMs: number;
-    payer: string | null;
-  };
+  ownerJustification: OwnerJustification;
+  billing: BillingMetadata;
 }
 
 export const PAID_ENDPOINT_PATH = "/api/v1/token-risk-audit";
 export const DEEP_ENDPOINT_PATH = "/api/v1/deep-honeypot-audit";
 export const BATCH_ENDPOINT_PATH = "/api/v1/batch-risk-audit";
 export const COMPLIANCE_ENDPOINT_PATH = "/api/v1/wallet-compliance-check";
+
 export const COMPLIANCE_ENDPOINT_DESCRIPTION =
-  "Real-time OFAC sanctions, cybercrime, money-laundering, phishing, mixer, and malicious-contract-deployer screening for any EVM wallet address on Base ($0.02 USDC via x402). Prevents AI agents from interacting with sanctioned or compromised counterparties.";
+  "Real-time OFAC sanctions, cybercrime, money-laundering, phishing, mixer, and malicious-contract-deployer screening via BaseGuard L6_THREAT_CONSENSUS on Base ($0.02 USDC via x402 or Native ETH/WETH via X-PAYMENT-ETH-TX). Returns SHA-256 attestation and ownerJustification CFO receipt.";
 export const PAID_ENDPOINT_DESCRIPTION =
-  "Deterministic pre-execution on-chain token & smart contract security risk audit on Base. Inspects live EVM bytecode (including EIP-1967 proxy implementation bytecode), dangerous opcodes (SELFDESTRUCT/DELEGATECALL), privileged selectors (mint/pause/blacklist/tax), and ERC-20 metadata to return a guaranteed JSON risk verdict (0-100) with SHA-256 attestation before an AI agent executes a swap or transfer.";
+  "Deterministic pre-execution risk & gas-shield audit on Base ($0.01 USDC via x402 or ETH/WETH via X-PAYMENT-ETH-TX). Runs L1_BYTECODE_VM + L2_PROXY_IMPL (EIP-1967 implementation scan, SELFDESTRUCT/DELEGATECALL, privileged selectors, gasShield revert probability, mevAndFlashloanSignals) with SHA-256 attestation and ownerJustification receipt.";
 export const DEEP_ENDPOINT_DESCRIPTION =
-  "Deep pre-trade sniper & security audit on Base ($0.05 USDC). Combines live EVM bytecode + EIP-1967 proxy implementation scan, Uniswap V2 & Aerodrome pool reserves, eth_call transfer honeypot simulation, GoPlus Labs + Honeypot.is v2 buy/sell tax simulation, DexScreener USD liquidity & flashloan trap detection, AND deployer rug-pull history + top-10 insider/bundle concentration + LP lock % with SHA-256 attestation.";
+  "Institutional 6-layer pre-trade sniper, MEV & flashloan audit on Base ($0.05 USDC via x402 or ETH/WETH via X-PAYMENT-ETH-TX). Runs BaseGuard 6-Layer Proprietary Consensus Engine (L1_BYTECODE_VM, L2_PROXY_IMPL, L3_EVM_SIMULATION, L4_MEV_LIQUIDITY, L5_DEPLOYER_GRAPH, L6_THREAT_CONSENSUS) returning gasShield, mevAndFlashloanSignals, consensusLayers, SHA-256 attestation, and ownerJustification receipt.";
 export const BATCH_ENDPOINT_DESCRIPTION =
-  "High-throughput parallel batch risk audit for up to 10 Base tokens/contracts in a single x402 call ($0.08 USDC — 20% discount vs individual calls). Built for sniper, portfolio, and scanning AI agents needing <100ms cached parallel verdicts with SHA-256 attestation.";
+  "High-throughput parallel batch pre-execution risk & gas-shield audit for up to 10 Base contracts in one x402 call ($0.08 USDC — 20% discount vs individual calls, or ETH/WETH via X-PAYMENT-ETH-TX). Built for sniper, MEV, and arbitrage bots needing <30ms cached verdicts with SHA-256 attestation.";
 
 export const BATCH_ENDPOINT_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["inputSchema"]> = {
   bodyType: "json",
@@ -247,6 +271,51 @@ export const PAID_ENDPOINT_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["in
   },
 };
 
+const OWNER_JUSTIFICATION_SCHEMA = {
+  type: "object",
+  required: ["costUsd", "protectedAgainst", "humanReadableReason", "attestationRef", "roiContext"],
+  properties: {
+    costUsd: { type: "string" },
+    protectedAgainst: { type: "array", items: { type: "string" } },
+    humanReadableReason: { type: "string" },
+    attestationRef: { type: "string" },
+    roiContext: { type: "string" },
+  },
+};
+
+const GAS_SHIELD_SCHEMA = {
+  type: "object",
+  required: ["revertProbability", "estimatedSavedGasUsd", "blockFailedExecution", "reason"],
+  properties: {
+    revertProbability: { type: "number", minimum: 0, maximum: 1 },
+    estimatedSavedGasUsd: { type: "number", minimum: 0 },
+    blockFailedExecution: { type: "boolean" },
+    reason: { type: "string" },
+  },
+};
+
+const MEV_FLASHLOAN_SCHEMA = {
+  type: "object",
+  required: [
+    "thinLiquidityTrap",
+    "poolImbalanceRisk",
+    "sandwichSlippageRisk",
+    "delegateCallRisk",
+    "callbackReentrancyRisk",
+    "flashloanManipulationRisk",
+    "recommendedMaxSlippageBps",
+  ],
+  properties: {
+    thinLiquidityTrap: { type: "boolean" },
+    poolImbalanceRisk: { type: "string", enum: ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+    sandwichSlippageRisk: { type: "string", enum: ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+    delegateCallRisk: { type: "boolean" },
+    callbackReentrancyRisk: { type: "boolean" },
+    flashloanManipulationRisk: { type: "boolean" },
+    recommendedMaxSlippageBps: { type: "number" },
+  },
+};
+
 export const PAID_ENDPOINT_OUTPUT_SCHEMA: Record<string, unknown> = {
   type: "object",
   required: [
@@ -256,8 +325,11 @@ export const PAID_ENDPOINT_OUTPUT_SCHEMA: Record<string, unknown> = {
     "risk",
     "tokenMetadata",
     "securitySignals",
+    "gasShield",
+    "mevAndFlashloanSignals",
     "findings",
     "attestation",
+    "ownerJustification",
     "billing",
   ],
   properties: {
@@ -307,6 +379,8 @@ export const PAID_ENDPOINT_OUTPUT_SCHEMA: Record<string, unknown> = {
         bytecodeHash: { type: ["string", "null"] },
       },
     },
+    gasShield: GAS_SHIELD_SCHEMA,
+    mevAndFlashloanSignals: MEV_FLASHLOAN_SCHEMA,
     findings: {
       type: "array",
       items: {
@@ -330,10 +404,12 @@ export const PAID_ENDPOINT_OUTPUT_SCHEMA: Record<string, unknown> = {
         blockNumber: { type: ["string", "null"] },
       },
     },
+    ownerJustification: OWNER_JUSTIFICATION_SCHEMA,
     billing: {
       type: "object",
       properties: {
         protocol: { type: "string", const: "x402" },
+        paymentRail: { type: "string", enum: ["x402-usdc", "eth-tx", "weth-tx"] },
         network: { type: "string" },
         costUsd: { type: "string" },
         latencyMs: { type: "number" },
@@ -368,12 +444,34 @@ export const DEEP_ENDPOINT_OUTPUT_SCHEMA: Record<string, unknown> = {
         burnedSupplyPercent: { type: ["number", "null"] },
       },
     },
+    consensusLayers: {
+      type: "object",
+      properties: {
+        engine: { type: "string" },
+        layersQueried: { type: "array", items: { type: "string" } },
+        layersSucceeded: { type: "array", items: { type: "string" } },
+        contractTelemetry: { type: ["object", "null"] },
+        swapSimulation: { type: ["object", "null"] },
+        liquidityTelemetry: { type: ["object", "null"] },
+        deployerGraph: { type: ["object", "null"] },
+      },
+    },
   },
 };
 
 export const BATCH_ENDPOINT_OUTPUT_SCHEMA: Record<string, unknown> = {
   type: "object",
-  required: ["schemaVersion", "deterministic", "tier", "chain", "summary", "results", "attestation", "billing"],
+  required: [
+    "schemaVersion",
+    "deterministic",
+    "tier",
+    "chain",
+    "summary",
+    "results",
+    "attestation",
+    "ownerJustification",
+    "billing",
+  ],
   properties: {
     schemaVersion: { type: "string", enum: ["1.0.0"] },
     deterministic: { type: "boolean", const: true },
@@ -399,10 +497,12 @@ export const BATCH_ENDPOINT_OUTPUT_SCHEMA: Record<string, unknown> = {
         auditedAt: { type: "string", format: "date-time" },
       },
     },
+    ownerJustification: OWNER_JUSTIFICATION_SCHEMA,
     billing: {
       type: "object",
       properties: {
         protocol: { type: "string", const: "x402" },
+        paymentRail: { type: "string", enum: ["x402-usdc", "eth-tx", "weth-tx"] },
         network: { type: "string" },
         costUsd: { type: "string" },
         latencyMs: { type: "number" },

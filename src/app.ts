@@ -57,9 +57,20 @@ import {
   renderInstallHtml,
 } from "./guides.js";
 import {
+  BASE_WETH_ADDRESS,
+  EthTxReplayGuard,
+  computeMinRequiredWei,
+  createViemEthPaymentVerifier,
+  formatRecommendedEthAmount,
+  verifyEthOrWethPayment,
+  type EthPaymentSuccess,
+  type EthPaymentVerifier,
+} from "./eth-payment.js";
+import {
   FEATURED_BASE_TOKENS,
   renderDirectoryHtml,
   renderDocsHtml,
+  renderFaviconSvg,
   renderLandingHtml,
   renderTokenAuditPageHtml,
   renderTrustHtml,
@@ -70,6 +81,8 @@ export interface CreateAppOptions {
   inspector?: ChainInspector;
   metrics?: MetricsTracker;
   cache?: OracleCache;
+  ethPaymentVerifier?: EthPaymentVerifier;
+  ethReplayGuard?: EthTxReplayGuard;
 }
 
 export function createApp(options: CreateAppOptions): {
@@ -84,6 +97,13 @@ export function createApp(options: CreateAppOptions): {
       { [config.network]: config.rpcUrl },
       config.fallbackRpcUrls.length > 0 ? { [config.network]: config.fallbackRpcUrls } : undefined
     );
+  const ethPaymentVerifier =
+    options.ethPaymentVerifier ??
+    createViemEthPaymentVerifier(
+      { [config.network]: config.rpcUrl },
+      config.fallbackRpcUrls.length > 0 ? { [config.network]: config.fallbackRpcUrls } : undefined
+    );
+  const ethReplayGuard = options.ethReplayGuard ?? new EthTxReplayGuard();
   const metrics = options.metrics ?? new MetricsTracker(config.metricsLogPath);
   const cache = options.cache ?? new OracleCache(config.cacheTtlMs);
   const recentFeed = new RecentFeedStore(50);
@@ -99,11 +119,11 @@ export function createApp(options: CreateAppOptions): {
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     res.setHeader(
       "Access-Control-Allow-Headers",
-      "Content-Type, Authorization, X-PAYMENT, PAYMENT-SIGNATURE"
+      "Content-Type, Authorization, X-PAYMENT, PAYMENT-SIGNATURE, X-PAYMENT-ETH-TX"
     );
     res.setHeader(
       "Access-Control-Expose-Headers",
-      "X-PAYMENT-RESPONSE, PAYMENT-RESPONSE, X-Agent-Card, X-LLMs-Txt, X-x402-Bazaar, X-OpenAPI-Spec, X-Oracle-Latency-Ms, X-Oracle-Cache"
+      "X-PAYMENT-RESPONSE, PAYMENT-RESPONSE, X-PAYMENT-RAIL, X-Agent-Card, X-LLMs-Txt, X-x402-Bazaar, X-OpenAPI-Spec, X-Oracle-Latency-Ms, X-Oracle-Cache"
     );
     res.setHeader("X-Agent-Card", `${config.publicBaseUrl}/.well-known/agent-card.json`);
     res.setHeader("X-LLMs-Txt", `${config.publicBaseUrl}/llms.txt`);
@@ -142,8 +162,8 @@ export function createApp(options: CreateAppOptions): {
         : isCompliancePaid
           ? config.compliancePriceAtomicUsdc
           : config.priceAtomicUsdc;
-    const xPaymentHeader = req.header("X-PAYMENT");
-    const headerPayer = extractPayerFromXPaymentHeader(xPaymentHeader);
+    const xPaymentHeader = req.header("X-PAYMENT") || req.header("X-PAYMENT-ETH-TX");
+    const headerPayer = extractPayerFromXPaymentHeader(req.header("X-PAYMENT"));
 
     res.on("finish", () => {
       const latencyMs = Date.now() - start;
@@ -203,6 +223,12 @@ export function createApp(options: CreateAppOptions): {
   // ---------------------------------------------------------------------------
   // Discovery Layer (ERC-8004, A2A, llms.txt, x402 Bazaar)
   // ---------------------------------------------------------------------------
+  app.get("/favicon.svg", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    res.send(renderFaviconSvg());
+  });
+
   app.get("/.well-known/agent-card.json", (_req: Request, res: Response) => {
     res.setHeader("Cache-Control", "public, max-age=300");
     res.json(buildAgentCard(config));
@@ -807,70 +833,180 @@ ${entries}
   });
 
   // ---------------------------------------------------------------------------
-  // x402 Payment Middleware (protects PAID_ENDPOINT_PATH & DEEP_ENDPOINT_PATH)
+  // Dual-Rail Payment Middleware:
+  //  1) Primary Rail: x402 v1 (Base USDC EIP-3009 via Coinbase CDP Facilitator)
+  //  2) Secondary Rail: X-PAYMENT-ETH-TX (Base Native ETH / WETH direct tx verification + replay guard)
   // ---------------------------------------------------------------------------
-  app.use(
-    paymentMiddleware(
-      config.payTo,
-      {
-        [`POST ${PAID_ENDPOINT_PATH}`]: {
-          price: config.priceUsd,
-          network: config.network,
-          config: {
-            description: PAID_ENDPOINT_DESCRIPTION,
-            mimeType: "application/json",
-            maxTimeoutSeconds: 60,
-            discoverable: true,
-            inputSchema: PAID_ENDPOINT_INPUT_SCHEMA,
-            outputSchema: PAID_ENDPOINT_OUTPUT_SCHEMA,
-            resource: `${config.publicBaseUrl}${PAID_ENDPOINT_PATH}` as `${string}://${string}`,
-          },
-        },
-        [`POST ${DEEP_ENDPOINT_PATH}`]: {
-          price: config.deepPriceUsd,
-          network: config.network,
-          config: {
-            description: DEEP_ENDPOINT_DESCRIPTION,
-            mimeType: "application/json",
-            maxTimeoutSeconds: 60,
-            discoverable: true,
-            inputSchema: PAID_ENDPOINT_INPUT_SCHEMA,
-            outputSchema: DEEP_ENDPOINT_OUTPUT_SCHEMA,
-            resource: `${config.publicBaseUrl}${DEEP_ENDPOINT_PATH}` as `${string}://${string}`,
-          },
-        },
-        [`POST ${BATCH_ENDPOINT_PATH}`]: {
-          price: config.batchPriceUsd,
-          network: config.network,
-          config: {
-            description: BATCH_ENDPOINT_DESCRIPTION,
-            mimeType: "application/json",
-            maxTimeoutSeconds: 60,
-            discoverable: true,
-            inputSchema: BATCH_ENDPOINT_INPUT_SCHEMA,
-            outputSchema: BATCH_ENDPOINT_OUTPUT_SCHEMA,
-            resource: `${config.publicBaseUrl}${BATCH_ENDPOINT_PATH}` as `${string}://${string}`,
-          },
-        },
-        [`POST ${COMPLIANCE_ENDPOINT_PATH}`]: {
-          price: config.compliancePriceUsd,
-          network: config.network,
-          config: {
-            description: COMPLIANCE_ENDPOINT_DESCRIPTION,
-            mimeType: "application/json",
-            maxTimeoutSeconds: 60,
-            discoverable: true,
-            inputSchema: PAID_ENDPOINT_INPUT_SCHEMA,
-            resource: `${config.publicBaseUrl}${COMPLIANCE_ENDPOINT_PATH}` as `${string}://${string}`,
-          },
+  const paidRoutePriceMap: Record<string, string> = {
+    [PAID_ENDPOINT_PATH]: config.priceUsd,
+    [DEEP_ENDPOINT_PATH]: config.deepPriceUsd,
+    [BATCH_ENDPOINT_PATH]: config.batchPriceUsd,
+    [COMPLIANCE_ENDPOINT_PATH]: config.compliancePriceUsd,
+  };
+
+  function buildAlternativeEthRailInfo(priceUsd: string) {
+    return {
+      rail: "base-eth-or-weth-tx",
+      header: "X-PAYMENT-ETH-TX",
+      description:
+        "For trading/MEV bots holding only Native ETH or WETH on Base: send the required ETH or WETH to payTo and pass the confirmed Base transaction hash in the X-PAYMENT-ETH-TX header (replay-protected, single-use).",
+      network: config.network,
+      chainId: config.networkMeta.chainId,
+      payTo: config.payTo,
+      wethAsset: BASE_WETH_ADDRESS,
+      minAmountWei: computeMinRequiredWei(priceUsd).toString(),
+      recommendedAmountEth: formatRecommendedEthAmount(priceUsd),
+      replayProtected: true,
+    };
+  }
+
+  const x402Middleware = paymentMiddleware(
+    config.payTo,
+    {
+      [`POST ${PAID_ENDPOINT_PATH}`]: {
+        price: config.priceUsd,
+        network: config.network,
+        config: {
+          description: PAID_ENDPOINT_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: PAID_ENDPOINT_INPUT_SCHEMA,
+          outputSchema: PAID_ENDPOINT_OUTPUT_SCHEMA,
+          resource: `${config.publicBaseUrl}${PAID_ENDPOINT_PATH}` as `${string}://${string}`,
         },
       },
-      config.facilitatorConfig
-    )
+      [`POST ${DEEP_ENDPOINT_PATH}`]: {
+        price: config.deepPriceUsd,
+        network: config.network,
+        config: {
+          description: DEEP_ENDPOINT_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: PAID_ENDPOINT_INPUT_SCHEMA,
+          outputSchema: DEEP_ENDPOINT_OUTPUT_SCHEMA,
+          resource: `${config.publicBaseUrl}${DEEP_ENDPOINT_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${BATCH_ENDPOINT_PATH}`]: {
+        price: config.batchPriceUsd,
+        network: config.network,
+        config: {
+          description: BATCH_ENDPOINT_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: BATCH_ENDPOINT_INPUT_SCHEMA,
+          outputSchema: BATCH_ENDPOINT_OUTPUT_SCHEMA,
+          resource: `${config.publicBaseUrl}${BATCH_ENDPOINT_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${COMPLIANCE_ENDPOINT_PATH}`]: {
+        price: config.compliancePriceUsd,
+        network: config.network,
+        config: {
+          description: COMPLIANCE_ENDPOINT_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: PAID_ENDPOINT_INPUT_SCHEMA,
+          resource: `${config.publicBaseUrl}${COMPLIANCE_ENDPOINT_PATH}` as `${string}://${string}`,
+        },
+      },
+    },
+    config.facilitatorConfig
   );
 
+  app.use(async (req: Request, res: Response, next: NextFunction) => {
+    const normalizedPath = req.path.replace(/\/+$/, "").toLowerCase();
+    const tierPriceUsd =
+      req.method.toUpperCase() === "POST" ? paidRoutePriceMap[normalizedPath] : undefined;
+
+    if (!tierPriceUsd) {
+      next();
+      return;
+    }
+
+    const ethTxHeader = req.header("X-PAYMENT-ETH-TX");
+    if (ethTxHeader) {
+      const verification = await verifyEthOrWethPayment({
+        txHashRaw: ethTxHeader,
+        payTo: config.payTo,
+        priceUsd: tierPriceUsd,
+        network: config.network,
+        verifier: ethPaymentVerifier,
+        replayGuard: ethReplayGuard,
+      });
+
+      if (!verification.ok) {
+        res.status(402).json({
+          x402Version: 1,
+          error: verification.code,
+          message: verification.message,
+          alternativePaymentRails: [buildAlternativeEthRailInfo(tierPriceUsd)],
+        });
+        return;
+      }
+
+      res.locals.ethSettlement = verification;
+      res.setHeader("X-PAYMENT-RAIL", verification.paymentRail);
+      res.setHeader(
+        "X-PAYMENT-RESPONSE",
+        Buffer.from(
+          JSON.stringify({
+            success: true,
+            transaction: verification.txHash,
+            network: config.network,
+            payer: verification.payer,
+            asset: verification.asset,
+            paymentRail: verification.paymentRail,
+          })
+        ).toString("base64")
+      );
+
+      // Release replay lock if handler rejects with 400/500 (never penalize invalid body)
+      res.on("finish", () => {
+        if (res.statusCode >= 400) {
+          ethReplayGuard.release(verification.txHash);
+        }
+      });
+
+      next();
+      return;
+    }
+
+    // Enrich x402 402 responses with alternativePaymentRails without breaking x402 v1 schema
+    const originalJson = res.json.bind(res);
+    res.json = ((body: unknown) => {
+      if (res.statusCode === 402 && body && typeof body === "object" && !Array.isArray(body)) {
+        return originalJson({
+          ...(body as Record<string, unknown>),
+          alternativePaymentRails: [buildAlternativeEthRailInfo(tierPriceUsd)],
+        });
+      }
+      return originalJson(body);
+    }) as Response["json"];
+
+    return x402Middleware(req, res, next);
+  });
+
+  function resolvePaymentContext(req: Request, res: Response): {
+    payer: string | null;
+    paymentRail: "x402-usdc" | "eth-tx" | "weth-tx";
+  } {
+    const ethSettlement = res.locals.ethSettlement as EthPaymentSuccess | undefined;
+    if (ethSettlement) {
+      return { payer: ethSettlement.payer, paymentRail: ethSettlement.paymentRail };
+    }
+    return {
+      payer: extractPayerFromXPaymentHeader(req.header("X-PAYMENT")),
+      paymentRail: "x402-usdc",
+    };
+  }
+
   // ---------------------------------------------------------------------------
-  // Paid Endpoint: POST /api/v1/token-risk-audit ($0.01 USDC)
+  // Paid Endpoint: POST /api/v1/token-risk-audit ($0.01 USDC or ETH/WETH)
   // ---------------------------------------------------------------------------
   app.post(PAID_ENDPOINT_PATH, async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -885,13 +1021,14 @@ ${entries}
         return;
       }
 
-      const payer = extractPayerFromXPaymentHeader(req.header("X-PAYMENT"));
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
       const targetNetwork = parsed.data.chain ?? config.network;
 
       const result = await auditContractRisk({
         address: parsed.data.address,
         network: targetNetwork,
         paymentNetwork: config.network,
+        paymentRail,
         includeBytecodeMetrics: parsed.data.includeBytecodeMetrics,
         priceUsd: config.priceUsd,
         payer,
@@ -932,13 +1069,14 @@ ${entries}
         return;
       }
 
-      const payer = extractPayerFromXPaymentHeader(req.header("X-PAYMENT"));
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
       const targetNetwork = parsed.data.chain ?? config.network;
 
       const result = await auditDeepHoneypotRisk({
         address: parsed.data.address,
         network: targetNetwork,
         paymentNetwork: config.network,
+        paymentRail,
         includeBytecodeMetrics: parsed.data.includeBytecodeMetrics,
         priceUsd: config.deepPriceUsd,
         payer,
@@ -979,13 +1117,14 @@ ${entries}
         return;
       }
 
-      const payer = extractPayerFromXPaymentHeader(req.header("X-PAYMENT"));
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
       const targetNetwork = parsed.data.chain ?? config.network;
 
       const result = await auditBatchContractRisk({
         addresses: parsed.data.addresses,
         network: targetNetwork,
         paymentNetwork: config.network,
+        paymentRail,
         includeBytecodeMetrics: parsed.data.includeBytecodeMetrics,
         priceUsd: config.batchPriceUsd,
         payer,
@@ -1031,13 +1170,14 @@ ${entries}
         return;
       }
 
-      const payer = extractPayerFromXPaymentHeader(req.header("X-PAYMENT"));
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
       const targetNetwork = parsed.data.chain ?? config.network;
 
       const result = await auditWalletCompliance({
         address: parsed.data.address,
         network: targetNetwork,
         paymentNetwork: config.network,
+        paymentRail,
         priceUsd: config.compliancePriceUsd,
         payer,
       });
