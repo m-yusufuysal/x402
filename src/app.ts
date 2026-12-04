@@ -392,7 +392,8 @@ ${entries}
   });
 
   app.get("/guides/:slug", (req: Request, res: Response) => {
-    const guide = findGeoGuide(req.params.slug);
+    const slug = Array.isArray(req.params.slug) ? req.params.slug[0] : req.params.slug;
+    const guide = findGeoGuide(slug);
     if (!guide) {
       res.status(404).send("Guide not found. Visit /guides for all technical guides.");
       return;
