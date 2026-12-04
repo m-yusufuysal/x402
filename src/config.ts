@@ -57,6 +57,8 @@ export interface AppConfig {
   deepPriceAtomicUsdc: number;
   batchPriceUsd: string;
   batchPriceAtomicUsdc: number;
+  compliancePriceUsd: string;
+  compliancePriceAtomicUsdc: number;
   facilitatorMode: "cdp" | "custom-url";
   facilitatorConfig: FacilitatorConfig;
   rpcUrl: string;
@@ -105,6 +107,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const deepPriceAtomicUsdc = parseUsdToMicroUsdc(deepPriceUsd);
   const batchPriceUsd = env.X402_BATCH_PRICE_USD || "$0.08";
   const batchPriceAtomicUsdc = parseUsdToMicroUsdc(batchPriceUsd);
+  const compliancePriceUsd = env.X402_COMPLIANCE_PRICE_USD || "$0.02";
+  const compliancePriceAtomicUsdc = parseUsdToMicroUsdc(compliancePriceUsd);
 
   const cdpApiKeyId = env.CDP_API_KEY_ID?.trim();
   const cdpApiKeySecret = env.CDP_API_KEY_SECRET?.trim();
@@ -165,6 +169,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     deepPriceAtomicUsdc,
     batchPriceUsd,
     batchPriceAtomicUsdc,
+    compliancePriceUsd,
+    compliancePriceAtomicUsdc,
     facilitatorMode,
     facilitatorConfig,
     rpcUrl,

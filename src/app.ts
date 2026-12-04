@@ -244,6 +244,239 @@ export function createApp(options: CreateAppOptions): {
     });
   });
 
+  app.get("/baseguard-indexnow-key-2026.txt", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.send("baseguard-indexnow-key-2026");
+  });
+
+  // Remote HTTP JSON-RPC 2.0 MCP Endpoint (zero-install discovery for Claude, Cursor, Windsurf & AI agents)
+  app.get("/mcp", (_req: Request, res: Response) => {
+    res.json({
+      protocol: "mcp",
+      transport: "http-jsonrpc",
+      endpoint: `${config.publicBaseUrl}/mcp`,
+      serverInfo: { name: "baseguard-x402-oracle", version: config.agentVersion },
+      tools: [
+        "get_oracle_status",
+        "preview_token_audit",
+        "audit_token_risk",
+        "deep_honeypot_audit",
+        "batch_risk_audit",
+      ],
+      paymentProtocol: "x402",
+      docs: `${config.publicBaseUrl}/llms.txt`,
+    });
+  });
+
+  app.post("/mcp", async (req: Request, res: Response) => {
+    const rpc = req.body as {
+      jsonrpc?: string;
+      id?: string | number | null;
+      method?: string;
+      params?: { name?: string; arguments?: Record<string, unknown> };
+    };
+    const id = rpc?.id ?? null;
+
+    if (rpc?.method === "initialize") {
+      res.json({
+        jsonrpc: "2.0",
+        id,
+        result: {
+          protocolVersion: "2025-03-26",
+          capabilities: { tools: {} },
+          serverInfo: { name: "baseguard-x402-oracle", version: config.agentVersion },
+        },
+      });
+      return;
+    }
+
+    if (rpc?.method === "tools/list") {
+      res.json({
+        jsonrpc: "2.0",
+        id,
+        result: {
+          tools: [
+            {
+              name: "get_oracle_status",
+              description: "Free live status, Base network, USDC pricing, and cache metrics.",
+              inputSchema: { type: "object", properties: {} },
+            },
+            {
+              name: "preview_token_audit",
+              description: "Free live contract/proxy teaser + x402 payment unlock instructions.",
+              inputSchema: {
+                type: "object",
+                required: ["address"],
+                properties: { address: { type: "string" } },
+              },
+            },
+            {
+              name: "audit_token_risk",
+              description: `Standard bytecode + EIP-1967 proxy implementation audit (${config.priceUsd} USDC via x402 POST ${config.publicBaseUrl}${PAID_ENDPOINT_PATH}).`,
+              inputSchema: {
+                type: "object",
+                required: ["address"],
+                properties: {
+                  address: { type: "string" },
+                  chain: { type: "string", enum: ["base", "base-sepolia"] },
+                },
+              },
+            },
+            {
+              name: "deep_honeypot_audit",
+              description: `Deep honeypot eth_call transfer simulation + Uniswap V2 & Aerodrome liquidity audit (${config.deepPriceUsd} USDC via x402 POST ${config.publicBaseUrl}${DEEP_ENDPOINT_PATH}).`,
+              inputSchema: {
+                type: "object",
+                required: ["address"],
+                properties: {
+                  address: { type: "string" },
+                  chain: { type: "string", enum: ["base", "base-sepolia"] },
+                },
+              },
+            },
+            {
+              name: "batch_risk_audit",
+              description: `Parallel batch risk audit for up to 10 Base tokens (${config.batchPriceUsd} USDC via x402 POST ${config.publicBaseUrl}${BATCH_ENDPOINT_PATH}).`,
+              inputSchema: {
+                type: "object",
+                required: ["addresses"],
+                properties: {
+                  addresses: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 10 },
+                },
+              },
+            },
+          ],
+        },
+      });
+      return;
+    }
+
+    if (rpc?.method === "tools/call") {
+      const toolName = rpc.params?.name;
+      const args = rpc.params?.arguments ?? {};
+      if (toolName === "get_oracle_status") {
+        res.json({
+          jsonrpc: "2.0",
+          id,
+          result: {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  {
+                    status: "ok",
+                    network: config.network,
+                    payTo: config.payTo,
+                    pricing: {
+                      standard: config.priceUsd,
+                      deepHoneypot: config.deepPriceUsd,
+                      batch10: config.batchPriceUsd,
+                    },
+                  },
+                  null,
+                  2
+                ),
+              },
+            ],
+          },
+        });
+        return;
+      }
+
+      if (toolName === "preview_token_audit" && typeof args.address === "string") {
+        const parsed = EvmAddressSchema.safeParse(args.address);
+        if (!parsed.success) {
+          res.json({
+            jsonrpc: "2.0",
+            id,
+            result: { isError: true, content: [{ type: "text", text: "Invalid EVM address" }] },
+          });
+          return;
+        }
+        res.json({
+          jsonrpc: "2.0",
+          id,
+          result: {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  {
+                    address: parsed.data,
+                    unlockStandardAudit: {
+                      method: "POST",
+                      url: `${config.publicBaseUrl}${PAID_ENDPOINT_PATH}`,
+                      priceUsd: config.priceUsd,
+                    },
+                    unlockDeepHoneypot: {
+                      method: "POST",
+                      url: `${config.publicBaseUrl}${DEEP_ENDPOINT_PATH}`,
+                      priceUsd: config.deepPriceUsd,
+                    },
+                  },
+                  null,
+                  2
+                ),
+              },
+            ],
+          },
+        });
+        return;
+      }
+
+      if (
+        toolName === "audit_token_risk" ||
+        toolName === "deep_honeypot_audit" ||
+        toolName === "batch_risk_audit"
+      ) {
+        const endpoint =
+          toolName === "batch_risk_audit"
+            ? BATCH_ENDPOINT_PATH
+            : toolName === "deep_honeypot_audit"
+              ? DEEP_ENDPOINT_PATH
+              : PAID_ENDPOINT_PATH;
+        const price =
+          toolName === "batch_risk_audit"
+            ? config.batchPriceUsd
+            : toolName === "deep_honeypot_audit"
+              ? config.deepPriceUsd
+              : config.priceUsd;
+        res.json({
+          jsonrpc: "2.0",
+          id,
+          result: {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  {
+                    status: 402,
+                    protocol: "x402",
+                    message: `Paid tool requires x402 USDC settlement (${price} on ${config.network}). Call POST ${config.publicBaseUrl}${endpoint} with X-PAYMENT header (or use local stdio MCP with BUYER_PRIVATE_KEY).`,
+                    paymentUrl: `${config.publicBaseUrl}${endpoint}`,
+                    priceUsd: price,
+                    network: config.network,
+                    payTo: config.payTo,
+                    asset: config.networkMeta.usdcAddress,
+                  },
+                  null,
+                  2
+                ),
+              },
+            ],
+          },
+        });
+        return;
+      }
+    }
+
+    res.status(400).json({
+      jsonrpc: "2.0",
+      id,
+      error: { code: -32601, message: "Unsupported MCP method or tool" },
+    });
+  });
+
   app.get("/api/v1/bazaar.json", (_req: Request, res: Response) => {
     res.setHeader("Cache-Control", "public, max-age=300");
     res.json(buildBazaarManifest(config));

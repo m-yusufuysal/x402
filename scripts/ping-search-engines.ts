@@ -1,0 +1,51 @@
+/**
+ * IndexNow Search Engine Ping Script (Bing + ChatGPT Search + Perplexity + Yandex)
+ *
+ * Submits all BaseGuard URLs (/, /directory, /docs, /llms.txt, /llms-full.txt,
+ * /openapi.json, /.well-known/x402.json, and all 25+ /token/0x... pages)
+ * directly to api.indexnow.org for immediate crawling & AI search indexing.
+ */
+import { FEATURED_BASE_TOKENS } from "../src/web.js";
+
+const HOST = "baseguard.xyz";
+const KEY = "baseguard-indexnow-key-2026";
+const BASE_URL = `https://${HOST}`;
+
+async function main() {
+  const urlList = [
+    `${BASE_URL}/`,
+    `${BASE_URL}/directory`,
+    `${BASE_URL}/docs`,
+    `${BASE_URL}/llms.txt`,
+    `${BASE_URL}/llms-full.txt`,
+    `${BASE_URL}/openapi.json`,
+    `${BASE_URL}/.well-known/agent-card.json`,
+    `${BASE_URL}/.well-known/x402.json`,
+    `${BASE_URL}/.well-known/ai-plugin.json`,
+    `${BASE_URL}/api/v1/bazaar.json`,
+    `${BASE_URL}/feed/recent`,
+    `${BASE_URL}/mcp`,
+    ...FEATURED_BASE_TOKENS.map((t) => `${BASE_URL}/token/${t.address}`),
+  ];
+
+  console.log(`📡 Submitting ${urlList.length} URLs for ${HOST} to IndexNow (Bing / ChatGPT Search / Perplexity)...`);
+  const res = await fetch("https://api.indexnow.org/indexnow", {
+    method: "POST",
+    headers: { "Content-Type": "application/json; charset=utf-8" },
+    body: JSON.stringify({
+      host: HOST,
+      key: KEY,
+      keyLocation: `${BASE_URL}/${KEY}.txt`,
+      urlList,
+    }),
+  });
+
+  console.log(`✅ IndexNow HTTP ${res.status} ${res.statusText}`);
+  const body = await res.text();
+  if (body) console.log("Response:", body);
+}
+
+main().catch((err) => {
+  console.error("IndexNow ping failed:", err);
+  process.exit(1);
+});

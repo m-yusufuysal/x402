@@ -78,6 +78,90 @@ export const FEATURED_BASE_TOKENS: FeaturedBaseToken[] = [
     address: "0xA88594D404727625A9437C3f886C7643872296AE",
     category: "DeFi Lending",
   },
+  {
+    symbol: "AIXBT",
+    name: "aixbt by Virtuals",
+    address: "0x4F9Fd6Be4a90f2620860d680c0d4d5Fb53d1A825",
+    category: "AI Agents",
+  },
+  {
+    symbol: "CLANKER",
+    name: "tokenbot (Clanker)",
+    address: "0x1bc0c42215582d5A085795f4baDbac3ff36d1Bcb",
+    category: "AI Launchpad",
+  },
+  {
+    symbol: "MORPHO",
+    name: "Morpho Token",
+    address: "0xBAa5CC21fd487B8Fcc2F632f3F4E8D37262a0842",
+    category: "DeFi Lending",
+  },
+  {
+    symbol: "DAI",
+    name: "Dai Stablecoin",
+    address: "0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb",
+    category: "Stablecoin",
+  },
+  {
+    symbol: "EURC",
+    name: "Euro Coin",
+    address: "0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42",
+    category: "Stablecoin",
+  },
+  {
+    symbol: "USDbC",
+    name: "USD Base Coin",
+    address: "0xd9aAEc86B65D86f6A7B5B1b0c42FFA531710b6CA",
+    category: "Stablecoin",
+  },
+  {
+    symbol: "wstETH",
+    name: "Wrapped stETH",
+    address: "0xc1CBa3fCea344f92D9239c08C0568f6F2F0ee452",
+    category: "LST",
+  },
+  {
+    symbol: "rETH",
+    name: "Rocket Pool ETH",
+    address: "0xB6fe221Fe9EeF5aBa221c348bA20A1Bf5e73624c",
+    category: "LST",
+  },
+  {
+    symbol: "MIGGLES",
+    name: "Mister Miggles",
+    address: "0xB1a03EdA10342529bBF8EB700a06C60441fEf25d",
+    category: "Memecoin",
+  },
+  {
+    symbol: "KEYCAT",
+    name: "Keyboard Cat",
+    address: "0x9a26F5433671751C3276a065f57e5a02D2817973",
+    category: "Memecoin",
+  },
+  {
+    symbol: "SKI",
+    name: "Ski Mask Dog",
+    address: "0x768BE13e1680b5ebE0024C42c896E3dB59ec0149",
+    category: "Memecoin",
+  },
+  {
+    symbol: "HIGHER",
+    name: "Higher",
+    address: "0x0578d8A44db98B23BF096A382e016e29a5Ce0ffe",
+    category: "SocialFi",
+  },
+  {
+    symbol: "EXTRA",
+    name: "Extra Finance",
+    address: "0x2dAD3a13ef0C6366220f989157009e501e7938F8",
+    category: "DeFi Yield",
+  },
+  {
+    symbol: "SEAM",
+    name: "Seamless Protocol",
+    address: "0x1C7a460413dD4e964f96D8dFC56E7223cE88CD85",
+    category: "DeFi Lending",
+  },
 ];
 
 function escapeHtml(input: string): string {

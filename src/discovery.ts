@@ -65,9 +65,10 @@ export function buildAgentCard(config: AppConfig) {
       },
       {
         name: "MCP",
-        endpoint: "stdio://x402-token-risk-oracle",
+        endpoint: `${config.publicBaseUrl}/mcp`,
+        transport: "streamable-http",
         version: "1.0",
-        note: "Run via `npx tsx src/mcp-server.ts` or `node dist/mcp-server.js`",
+        note: "Direct remote MCP JSON-RPC endpoint (or local stdio via `npx x402-token-risk-oracle`)",
       },
       {
         name: "x402-bazaar",

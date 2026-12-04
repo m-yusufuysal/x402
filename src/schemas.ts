@@ -31,7 +31,16 @@ export type RiskVerdict = "SAFE" | "CAUTION" | "HIGH_RISK" | "CRITICAL";
 export interface RiskFinding {
   id: string;
   severity: RiskSeverity;
-  category: "PROXY" | "PRIVILEGE" | "OPCODE" | "ERC20" | "ACCOUNT_TYPE" | "LIQUIDITY" | "HONEYPOT";
+  category:
+    | "PROXY"
+    | "PRIVILEGE"
+    | "OPCODE"
+    | "ERC20"
+    | "ACCOUNT_TYPE"
+    | "LIQUIDITY"
+    | "HONEYPOT"
+    | "COMPLIANCE"
+    | "FLASHLOAN_TRAP";
   title: string;
   detail: string;
   scoreImpact: number;
@@ -112,6 +121,40 @@ export interface TokenRiskAuditResult {
 export interface DeepHoneypotAuditResult extends TokenRiskAuditResult {
   tier: "deep-honeypot";
   honeypotAnalysis: HoneypotAnalysis;
+  externalIntel?: import("./threat-intel.js").ExternalTokenIntel;
+}
+
+export interface WalletComplianceResult {
+  schemaVersion: "1.0.0";
+  deterministic: true;
+  tier: "wallet-compliance";
+  target: {
+    address: string;
+    chain: "base-sepolia" | "base";
+    chainId: number;
+  };
+  compliance: {
+    score: number;
+    verdict: RiskVerdict;
+    recommendedAction: "ALLOW" | "REQUIRE_MANUAL_REVIEW" | "BLOCK";
+    isSanctioned: boolean;
+    riskFlags: string[];
+    details: import("./threat-intel.js").WalletComplianceIntel["details"];
+    sourcesSucceeded: string[];
+  };
+  findings: RiskFinding[];
+  attestation: {
+    algorithm: "sha256";
+    payloadHash: string;
+    auditedAt: string;
+  };
+  billing: {
+    protocol: "x402";
+    network: string;
+    costUsd: string;
+    latencyMs: number;
+    payer: string | null;
+  };
 }
 
 export interface BatchRiskAuditResult {
@@ -145,6 +188,9 @@ export interface BatchRiskAuditResult {
 export const PAID_ENDPOINT_PATH = "/api/v1/token-risk-audit";
 export const DEEP_ENDPOINT_PATH = "/api/v1/deep-honeypot-audit";
 export const BATCH_ENDPOINT_PATH = "/api/v1/batch-risk-audit";
+export const COMPLIANCE_ENDPOINT_PATH = "/api/v1/wallet-compliance-check";
+export const COMPLIANCE_ENDPOINT_DESCRIPTION =
+  "Real-time OFAC sanctions, cybercrime, money-laundering, phishing, mixer, and malicious-contract-deployer screening for any EVM wallet address on Base ($0.02 USDC via x402). Prevents AI agents from interacting with sanctioned or compromised counterparties.";
 export const PAID_ENDPOINT_DESCRIPTION =
   "Deterministic pre-execution on-chain token & smart contract security risk audit on Base. Inspects live EVM bytecode (including EIP-1967 proxy implementation bytecode), dangerous opcodes (SELFDESTRUCT/DELEGATECALL), privileged selectors (mint/pause/blacklist/tax), and ERC-20 metadata to return a guaranteed JSON risk verdict (0-100) with SHA-256 attestation before an AI agent executes a swap or transfer.";
 export const DEEP_ENDPOINT_DESCRIPTION =
