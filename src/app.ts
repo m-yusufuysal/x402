@@ -23,6 +23,7 @@ import {
   auditBatchContractRisk,
   auditContractRisk,
   auditDeepHoneypotRisk,
+  auditWalletCompliance,
   createViemChainInspector,
   type ChainInspector,
 } from "./oracle.js";
@@ -32,6 +33,8 @@ import {
   BATCH_ENDPOINT_OUTPUT_SCHEMA,
   BATCH_ENDPOINT_PATH,
   BatchRiskAuditRequestSchema,
+  COMPLIANCE_ENDPOINT_DESCRIPTION,
+  COMPLIANCE_ENDPOINT_PATH,
   DEEP_ENDPOINT_DESCRIPTION,
   DEEP_ENDPOINT_OUTPUT_SCHEMA,
   DEEP_ENDPOINT_PATH,
@@ -111,12 +114,16 @@ export function createApp(options: CreateAppOptions): {
       normalizedPath === DEEP_ENDPOINT_PATH && req.method.toUpperCase() === "POST";
     const isBatchPaid =
       normalizedPath === BATCH_ENDPOINT_PATH && req.method.toUpperCase() === "POST";
-    const isPaidEndpoint = isStandardPaid || isDeepPaid || isBatchPaid;
+    const isCompliancePaid =
+      normalizedPath === COMPLIANCE_ENDPOINT_PATH && req.method.toUpperCase() === "POST";
+    const isPaidEndpoint = isStandardPaid || isDeepPaid || isBatchPaid || isCompliancePaid;
     const paidAmountMicroUsdc = isBatchPaid
       ? config.batchPriceAtomicUsdc
       : isDeepPaid
         ? config.deepPriceAtomicUsdc
-        : config.priceAtomicUsdc;
+        : isCompliancePaid
+          ? config.compliancePriceAtomicUsdc
+          : config.priceAtomicUsdc;
     const xPaymentHeader = req.header("X-PAYMENT");
     const headerPayer = extractPayerFromXPaymentHeader(xPaymentHeader);
 
@@ -698,6 +705,18 @@ export function createApp(options: CreateAppOptions): {
             resource: `${config.publicBaseUrl}${BATCH_ENDPOINT_PATH}` as `${string}://${string}`,
           },
         },
+        [`POST ${COMPLIANCE_ENDPOINT_PATH}`]: {
+          price: config.compliancePriceUsd,
+          network: config.network,
+          config: {
+            description: COMPLIANCE_ENDPOINT_DESCRIPTION,
+            mimeType: "application/json",
+            maxTimeoutSeconds: 60,
+            discoverable: true,
+            inputSchema: PAID_ENDPOINT_INPUT_SCHEMA,
+            resource: `${config.publicBaseUrl}${COMPLIANCE_ENDPOINT_PATH}` as `${string}://${string}`,
+          },
+        },
       },
       config.facilitatorConfig
     )
@@ -844,6 +863,39 @@ export function createApp(options: CreateAppOptions): {
         "X-Oracle-Cache",
         result.summary.cacheHits === result.summary.totalAudited ? "HIT" : "PARTIAL_OR_MISS"
       );
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tier-4 Paid Endpoint: POST /api/v1/wallet-compliance-check ($0.02 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(COMPLIANCE_ENDPOINT_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = TokenRiskAuditRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Compliance request body failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+
+      const payer = extractPayerFromXPaymentHeader(req.header("X-PAYMENT"));
+      const targetNetwork = parsed.data.chain ?? config.network;
+
+      const result = await auditWalletCompliance({
+        address: parsed.data.address,
+        network: targetNetwork,
+        paymentNetwork: config.network,
+        priceUsd: config.compliancePriceUsd,
+        payer,
+      });
+
+      res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
       res.status(200).json(result);
     } catch (err) {
       next(err);

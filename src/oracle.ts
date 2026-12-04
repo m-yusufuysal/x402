@@ -22,7 +22,13 @@ import type {
   RiskFinding,
   RiskVerdict,
   TokenRiskAuditResult,
+  WalletComplianceResult,
 } from "./schemas.js";
+import {
+  fetchExternalTokenIntel,
+  fetchWalletComplianceIntel,
+  type ExternalTokenIntel,
+} from "./threat-intel.js";
 
 // Standard EIP-1967 storage slots
 const EIP1967_IMPLEMENTATION_SLOT: Hex =
@@ -849,26 +855,32 @@ export async function auditDeepHoneypotRisk(params: {
   const cachedDeep = params.cache?.deepSnapshots.get(cacheKey);
   const cacheHit = Boolean(baseAudit.billing.cacheHit && cachedDeep);
 
-  let deepSnap: DeepOnChainSnapshot;
-  if (cachedDeep) {
-    deepSnap = cachedDeep;
-  } else if (params.inspector.inspectDeep) {
-    const cachedBase = params.cache?.snapshots.get(cacheKey);
-    const baseSnapshot =
-      cachedBase ?? (await params.inspector.inspect(checksummed, params.network));
-    deepSnap = await params.inspector.inspectDeep(checksummed, params.network, baseSnapshot);
-    if (deepSnap.transferSimulationStatus !== "UNAVAILABLE") {
-      params.cache?.deepSnapshots.set(cacheKey, deepSnap);
-    }
-  } else {
-    deepSnap = {
-      liquidityPools: [],
-      ownerBalanceRaw: null,
-      burnedBalanceRaw: null,
-      transferSimulationStatus: "UNAVAILABLE",
-      transferRevertReason: null,
-    };
-  }
+  const [deepSnap, externalIntel] = await Promise.all([
+    (async (): Promise<DeepOnChainSnapshot> => {
+      if (cachedDeep) return cachedDeep;
+      if (!params.inspector.inspectDeep) {
+        return {
+          liquidityPools: [],
+          ownerBalanceRaw: null,
+          burnedBalanceRaw: null,
+          transferSimulationStatus: "UNAVAILABLE",
+          transferRevertReason: null,
+        };
+      }
+      const cachedBase = params.cache?.snapshots.get(cacheKey);
+      const baseSnapshot =
+        cachedBase ?? (await params.inspector.inspect(checksummed, params.network));
+      const fresh = await params.inspector.inspectDeep(checksummed, params.network, baseSnapshot);
+      if (fresh.transferSimulationStatus !== "UNAVAILABLE") {
+        params.cache?.deepSnapshots.set(cacheKey, fresh);
+      }
+      return fresh;
+    })(),
+    // Query live multi-source threat intel (GoPlus + Honeypot.is + DexScreener) on Base Mainnet
+    params.network === "base"
+      ? fetchExternalTokenIntel(checksummed, 8453)
+      : Promise.resolve(undefined as ExternalTokenIntel | undefined),
+  ]);
 
   const findings = [...baseAudit.findings];
   let score = baseAudit.risk.score;
@@ -923,6 +935,69 @@ export async function auditDeepHoneypotRisk(params: {
     });
   }
 
+  // Merge live multi-source threat intel findings (GoPlus + Honeypot.is + DexScreener)
+  if (externalIntel) {
+    if (externalIntel.goPlus?.isHoneypot || externalIntel.honeypotIs?.isHoneypot) {
+      isLikelyHoneypot = true;
+      score += 55;
+      findings.push({
+        id: "EXTERNAL_CONFIRMED_HONEYPOT",
+        severity: "CRITICAL",
+        category: "HONEYPOT",
+        title: "Confirmed honeypot by live swap simulation / GoPlus threat intel",
+        detail:
+          externalIntel.honeypotIs?.honeypotReason ||
+          "Live external swap simulation flagged this token as unsellable (honeypot).",
+        scoreImpact: 55,
+      });
+    }
+
+    const maxSellTax = Math.max(
+      externalIntel.goPlus?.sellTaxPercent ?? 0,
+      externalIntel.honeypotIs?.sellTaxPercent ?? 0
+    );
+    const maxBuyTax = Math.max(
+      externalIntel.goPlus?.buyTaxPercent ?? 0,
+      externalIntel.honeypotIs?.buyTaxPercent ?? 0
+    );
+    if (maxSellTax >= 10 || maxBuyTax >= 10) {
+      const impact = maxSellTax >= 30 ? 35 : 18;
+      score += impact;
+      findings.push({
+        id: "HIGH_SWAP_TAX",
+        severity: maxSellTax >= 30 ? "CRITICAL" : "HIGH",
+        category: "HONEYPOT",
+        title: `High swap tax detected (buy ${maxBuyTax}%, sell ${maxSellTax}%)`,
+        detail: "Excessive buy/sell tax destroys trade execution value and signals potential honeypot.",
+        scoreImpact: impact,
+      });
+    }
+
+    if (externalIntel.goPlus?.ownerChangeBalance || externalIntel.goPlus?.cannotSellAll) {
+      score += 30;
+      findings.push({
+        id: "OWNER_BALANCE_OR_SELL_TRAP",
+        severity: "CRITICAL",
+        category: "HONEYPOT",
+        title: "Owner balance manipulation or cannotSellAll restriction detected",
+        detail: "GoPlus Labs flagged owner_change_balance or cannot_sell_all trap behavior.",
+        scoreImpact: 30,
+      });
+    }
+
+    if (externalIntel.dexMarket?.flashloanManipulationRisk) {
+      score += 18;
+      findings.push({
+        id: "FLASHLOAN_LIQUIDITY_TRAP",
+        severity: "HIGH",
+        category: "FLASHLOAN_TRAP",
+        title: `Thin liquidity / flashloan manipulation trap risk ($${externalIntel.dexMarket.totalLiquidityUsd} USD liq)`,
+        detail: `DexScreener reports $${externalIntel.dexMarket.totalLiquidityUsd} liquidity vs $${externalIntel.dexMarket.volume24hUsd} 24h volume across ${externalIntel.dexMarket.pairCount} Base pairs.`,
+        scoreImpact: 18,
+      });
+    }
+  }
+
   score = Math.min(100, Math.max(0, score));
   const { verdict, recommendedAction } = classifyVerdict(score);
 
@@ -948,6 +1023,7 @@ export async function auditDeepHoneypotRisk(params: {
     tokenMetadata: baseAudit.tokenMetadata,
     securitySignals: baseAudit.securitySignals,
     honeypotAnalysis,
+    ...(externalIntel ? { externalIntel } : {}),
     findings,
   };
 
@@ -1038,6 +1114,111 @@ export async function auditBatchContractRisk(params: {
       cacheHits,
     },
     results,
+  };
+
+  const payloadHash = `0x${createHash("sha256")
+    .update(JSON.stringify(corePayload))
+    .digest("hex")}`;
+
+  return {
+    schemaVersion: "1.0.0",
+    deterministic: true,
+    ...corePayload,
+    attestation: {
+      algorithm: "sha256",
+      payloadHash,
+      auditedAt: new Date().toISOString(),
+    },
+    billing: {
+      protocol: "x402",
+      network: params.paymentNetwork ?? params.network,
+      costUsd: params.priceUsd,
+      latencyMs: Date.now() - startedAt,
+      payer: params.payer,
+    },
+  };
+}
+
+export async function auditWalletCompliance(params: {
+  address: string;
+  network: SupportedBaseNetwork;
+  paymentNetwork?: SupportedBaseNetwork;
+  priceUsd: string;
+  payer: string | null;
+}): Promise<WalletComplianceResult> {
+  const startedAt = Date.now();
+  const checksummed = getAddress(params.address);
+  const netMeta = BASE_NETWORKS[params.network];
+  const intel = await fetchWalletComplianceIntel(checksummed, netMeta.chainId);
+
+  const findings: RiskFinding[] = [];
+  let score = 0;
+
+  if (intel.details.sanctioned) {
+    score += 100;
+    findings.push({
+      id: "OFAC_SANCTIONED_WALLET",
+      severity: "CRITICAL",
+      category: "COMPLIANCE",
+      title: "OFAC / Sanctioned wallet address detected",
+      detail: "Counterparty address is flagged on sanctions lists; block all transactions immediately.",
+      scoreImpact: 100,
+    });
+  }
+  if (intel.details.stealingAttack || intel.details.phishingActivities || intel.details.cybercrime) {
+    score += 75;
+    findings.push({
+      id: "ILLICIT_ATTACKER_WALLET",
+      severity: "CRITICAL",
+      category: "COMPLIANCE",
+      title: "Wallet linked to phishing, cybercrime, or stealing attacks",
+      detail: `Active threat flags: ${intel.riskFlags.join(", ")}`,
+      scoreImpact: 75,
+    });
+  }
+  if (intel.details.moneyLaundering || intel.details.mixer || intel.details.darkwebTransactions) {
+    score += 55;
+    findings.push({
+      id: "AML_MIXER_EXPOSURE",
+      severity: "HIGH",
+      category: "COMPLIANCE",
+      title: "Money laundering, mixer, or darkweb exposure detected",
+      detail: `Active AML flags: ${intel.riskFlags.join(", ")}`,
+      scoreImpact: 55,
+    });
+  }
+  if (intel.details.honeypotRelatedAddress || intel.details.numberOfMaliciousContractsCreated > 0) {
+    score += 60;
+    findings.push({
+      id: "MALICIOUS_DEPLOYER_WALLET",
+      severity: "HIGH",
+      category: "COMPLIANCE",
+      title: "Wallet linked to honeypot or malicious contract deployments",
+      detail: `Malicious contracts deployed: ${intel.details.numberOfMaliciousContractsCreated}`,
+      scoreImpact: 60,
+    });
+  }
+
+  score = Math.min(100, Math.max(0, score));
+  const { verdict, recommendedAction } = classifyVerdict(score);
+
+  const corePayload = {
+    tier: "wallet-compliance" as const,
+    target: {
+      address: checksummed,
+      chain: params.network,
+      chainId: netMeta.chainId,
+    },
+    compliance: {
+      score,
+      verdict,
+      recommendedAction,
+      isSanctioned: intel.isSanctioned,
+      riskFlags: intel.riskFlags,
+      details: intel.details,
+      sourcesSucceeded: intel.sourcesSucceeded,
+    },
+    findings,
   };
 
   const payloadHash = `0x${createHash("sha256")
