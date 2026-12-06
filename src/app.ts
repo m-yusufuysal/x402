@@ -196,7 +196,7 @@ export function createApp(options: CreateAppOptions): {
     );
     res.setHeader(
       "Access-Control-Expose-Headers",
-      "X-PAYMENT-RESPONSE, PAYMENT-RESPONSE, X-PAYMENT-RAIL, X-Idempotency-Replayed, Idempotency-Key, x-markdown-tokens, Content-Signal, X-RateLimit-Limit, X-RateLimit-Remaining, Retry-After, X-Agent-Card, X-LLMs-Txt, X-x402-Bazaar, X-OpenAPI-Spec, X-Oracle-Latency-Ms, X-Oracle-Cache"
+      "PAYMENT-REQUIRED, X-PAYMENT-RESPONSE, PAYMENT-RESPONSE, X-PAYMENT-RAIL, X-Idempotency-Replayed, Idempotency-Key, x-markdown-tokens, Content-Signal, X-RateLimit-Limit, X-RateLimit-Remaining, Retry-After, X-Agent-Card, X-LLMs-Txt, X-x402-Bazaar, X-OpenAPI-Spec, X-Oracle-Latency-Ms, X-Oracle-Cache"
     );
     res.setHeader("X-Agent-Card", `${config.publicBaseUrl}/.well-known/agent-card.json`);
     res.setHeader("X-LLMs-Txt", `${config.publicBaseUrl}/llms.txt`);
@@ -1492,12 +1492,76 @@ ${entries}
       return;
     }
 
-    // Enrich x402 402 responses with alternativePaymentRails without breaking x402 v1 schema
+    // Bridge x402 v2 PAYMENT-SIGNATURE header -> v1 X-PAYMENT for seamless dual-protocol settlement
+    const v2PaymentSig = req.header("PAYMENT-SIGNATURE");
+    if (v2PaymentSig && !req.header("X-PAYMENT")) {
+      try {
+        const decoded = JSON.parse(Buffer.from(v2PaymentSig, "base64").toString("utf8")) as {
+          x402Version?: number;
+          accepted?: { scheme?: string; network?: string };
+          payload?: unknown;
+        };
+        if (decoded && decoded.x402Version === 2 && decoded.payload) {
+          const caipNet = decoded.accepted?.network || config.networkMeta.caip2;
+          const mappedNetwork =
+            caipNet === "eip155:8453"
+              ? "base"
+              : caipNet === "eip155:84532"
+                ? "base-sepolia"
+                : config.network;
+          const v1Payload = {
+            x402Version: 1,
+            scheme: decoded.accepted?.scheme || "exact",
+            network: mappedNetwork,
+            payload: decoded.payload,
+          };
+          req.headers["x-payment"] = Buffer.from(JSON.stringify(v1Payload)).toString("base64");
+        }
+      } catch {
+        // Malformed header will be rejected with 402 by x402Middleware
+      }
+    }
+
+    // Emit canonical x402 v2 PAYMENT-REQUIRED base64 header alongside v1 body + alternativePaymentRails
     const originalJson = res.json.bind(res);
     res.json = ((body: unknown) => {
       if (res.statusCode === 402 && body && typeof body === "object" && !Array.isArray(body)) {
+        const b = body as Record<string, unknown>;
+        const acceptsArr = Array.isArray(b.accepts)
+          ? (b.accepts as Array<Record<string, unknown>>)
+          : [];
+        if (acceptsArr.length > 0) {
+          const first = acceptsArr[0];
+          const v2PaymentRequired = {
+            x402Version: 2,
+            error:
+              typeof b.error === "string" && b.error.trim().length > 0
+                ? b.error
+                : "PAYMENT-SIGNATURE header is required",
+            resource: {
+              url: String(first.resource || `${config.publicBaseUrl}${normalizedPath}`),
+              description: String(first.description || ""),
+              mimeType: String(first.mimeType || "application/json"),
+              serviceName: config.agentName,
+              iconUrl: `${config.publicBaseUrl}/favicon.svg`,
+            },
+            accepts: acceptsArr.map((a) => ({
+              scheme: String(a.scheme || "exact"),
+              network: config.networkMeta.caip2,
+              amount: String(a.maxAmountRequired ?? ""),
+              asset: String(a.asset ?? config.networkMeta.usdcAddress),
+              payTo: String(a.payTo ?? config.payTo),
+              maxTimeoutSeconds: Number(a.maxTimeoutSeconds ?? 60),
+              extra: (a.extra as Record<string, unknown>) ?? { name: "USD Coin", version: "2" },
+            })),
+          };
+          res.setHeader(
+            "PAYMENT-REQUIRED",
+            Buffer.from(JSON.stringify(v2PaymentRequired)).toString("base64")
+          );
+        }
         return originalJson({
-          ...(body as Record<string, unknown>),
+          ...b,
           alternativePaymentRails: [buildAlternativeEthRailInfo(tierPriceUsd)],
         });
       }

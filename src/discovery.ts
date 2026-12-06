@@ -552,6 +552,8 @@ export function buildOpenApiSpec(config: AppConfig) {
       description:
         "Institutional Pre-Execution Risk & Gas-Shield Engine on Base powered by the BaseGuard 6-Layer Proprietary Consensus Engine (L1_BYTECODE_VM..L6_THREAT_CONSENSUS). Dual-rail settlement via x402 v1 (USDC EIP-3009) or Native ETH/WETH (X-PAYMENT-ETH-TX) with zero API keys, ownerJustification CFO receipts, and deterministic SHA-256 attestations.",
       contact: {
+        name: "BaseGuard Security",
+        email: "security@baseguard.xyz",
         url: `${config.publicBaseUrl}/llms.txt`,
       },
     },
@@ -578,6 +580,7 @@ export function buildOpenApiSpec(config: AppConfig) {
         get: {
           operationId: "getHealth",
           summary: "Free oracle health, pricing, cache stats, and reliability status",
+          security: [],
           responses: { "200": { description: "Healthy oracle status JSON" } },
         },
       },
@@ -585,6 +588,7 @@ export function buildOpenApiSpec(config: AppConfig) {
         get: {
           operationId: "previewTokenAudit",
           summary: "Free EVM address validation and locked security preview",
+          security: [],
           parameters: [
             {
               name: "address",
@@ -603,6 +607,7 @@ export function buildOpenApiSpec(config: AppConfig) {
         get: {
           operationId: "getRecentRiskFeed",
           summary: "Free live summary feed of recently audited Base tokens",
+          security: [],
           responses: { "200": { description: "Recent token risk summaries" } },
         },
       },
