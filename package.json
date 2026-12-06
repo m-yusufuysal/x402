@@ -1,6 +1,6 @@
 {
   "name": "x402-token-risk-oracle",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Autonomous AI-agent pay-per-call on-chain token & smart contract risk oracle powered by x402 (USDC on Base), Bazaar discovery, ERC-8004 agent card, and MCP.",
   "type": "module",
   "main": "dist/server.js",

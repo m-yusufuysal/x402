@@ -8,7 +8,9 @@ import {
   COMPLIANCE_ENDPOINT_PATH,
   DEEP_ENDPOINT_PATH,
   LAUNCH_RADAR_PATH,
+  LIVE_TOKEN_PRICE_PATH,
   PAID_ENDPOINT_PATH,
+  PREDICTION_ODDS_PATH,
   QUICK_VET_PATH,
   TX_FIREWALL_PATH,
   URL_PHISHING_PATH,
@@ -791,7 +793,7 @@ export function renderLandingHtml(
 
   const bodyHtml = `
     <section class="hero">
-      <span class="tag">12-ENDPOINT AUTONOMOUS AGENT COMMERCE SUITE // $0.002–$0.08 // BASE MAINNET 8453</span>
+      <span class="tag">14-ENDPOINT AUTONOMOUS AGENT COMMERCE SUITE // $0.002–$0.08 // BASE MAINNET 8453</span>
       <h1>The Pay-Per-Call Engine Every <em>Autonomous Agent Trusts.</em></h1>
       <p class="lead">
         12 production microservices on Base Mainnet starting at <strong>$0.002 USDC</strong> —
@@ -804,7 +806,7 @@ export function renderLandingHtml(
       </p>
 
       <div class="trust-badges">
-        <span class="trust-badge"><b>●</b> 12 Paid x402 v2 Services</span>
+        <span class="trust-badge"><b>●</b> 14 Paid x402 v2 Services</span>
         <span class="trust-badge"><b>✓</b> Micro-Priced from $0.002</span>
         <span class="trust-badge"><b>✓</b> Free Real Samples (/api/v1/samples)</span>
         <span class="trust-badge"><b>✓</b> x402scan + Official MCP Registry</span>
@@ -997,6 +999,20 @@ export function renderLandingHtml(
           <h3>Base Launch Safety Radar</h3>
           <p class="muted"><code>POST ${LAUNCH_RADAR_PATH}</code></p>
           <p class="muted">Live liquidity-filtered Base new token launches with automatic flashloan-trap screening and safety verdicts — built for sniper and trading agents.</p>
+        </div>
+        <div class="card card-featured">
+          <span class="tag tag-gold">13 // HIGH-FREQUENCY PRICE FEED</span>
+          <div class="price">$0.002 <small>USDC or ETH/WETH</small></div>
+          <h3>Live Base Token Price &amp; Pool</h3>
+          <p class="muted"><code>POST ${LIVE_TOKEN_PRICE_PATH}</code></p>
+          <p class="muted">Real-time Base token USD price, 24h change, 24h volume, total liquidity, and deepest DEX pool quote — built for trading &amp; portfolio agents.</p>
+        </div>
+        <div class="card card-featured">
+          <span class="tag tag-gold">14 // LIVE FORECASTING ODDS</span>
+          <div class="price">$0.003 <small>USDC or ETH/WETH</small></div>
+          <h3>Prediction Market Odds</h3>
+          <p class="muted"><code>POST ${PREDICTION_ODDS_PATH}</code></p>
+          <p class="muted">Live active prediction market implied yes/no probabilities, 24h volume, and topic search for news, forecasting, and autonomous trading agents.</p>
         </div>
       </div>
     </section>

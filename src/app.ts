@@ -53,10 +53,16 @@ import {
   LAUNCH_RADAR_INPUT_SCHEMA,
   LAUNCH_RADAR_PATH,
   LaunchRadarRequestSchema,
+  LIVE_TOKEN_PRICE_DESCRIPTION,
+  LIVE_TOKEN_PRICE_PATH,
   PAID_ENDPOINT_DESCRIPTION,
   PAID_ENDPOINT_INPUT_SCHEMA,
   PAID_ENDPOINT_OUTPUT_SCHEMA,
   PAID_ENDPOINT_PATH,
+  PREDICTION_ODDS_DESCRIPTION,
+  PREDICTION_ODDS_INPUT_SCHEMA,
+  PREDICTION_ODDS_PATH,
+  PredictionOddsRequestSchema,
   QUICK_VET_DESCRIPTION,
   QUICK_VET_PATH,
   TX_FIREWALL_DESCRIPTION,
@@ -82,6 +88,8 @@ import {
   runBaseGasOracle,
   runCleanExtract,
   runLaunchRadar,
+  runLiveTokenPrice,
+  runPredictionMarketOdds,
   runQuickVet,
   runTxFirewall,
   runUrlPhishingCheck,
@@ -248,6 +256,8 @@ export function createApp(options: CreateAppOptions): {
     [QUICK_VET_PATH]: 3_000,
     [BASE_GAS_ORACLE_PATH]: 2_000,
     [URL_PHISHING_PATH]: 5_000,
+    [LIVE_TOKEN_PRICE_PATH]: 2_000,
+    [PREDICTION_ODDS_PATH]: 3_000,
   };
 
   // Memory-Bounded Per-IP Token-Bucket Rate Limiter (Anti-DDoS & RPC Quota Protection)
@@ -477,6 +487,16 @@ export function createApp(options: CreateAppOptions): {
       path: URL_PHISHING_PATH,
       priceUsd: "$0.005",
       exampleBody: { url: config.publicBaseUrl },
+    },
+    {
+      path: LIVE_TOKEN_PRICE_PATH,
+      priceUsd: "$0.002",
+      exampleBody: { address: config.networkMeta.usdcAddress, chain: config.network },
+    },
+    {
+      path: PREDICTION_ODDS_PATH,
+      priceUsd: "$0.003",
+      exampleBody: { query: "bitcoin", limit: 5 },
     },
   ];
   for (const ep of paidGetDescriptors) {
@@ -721,6 +741,8 @@ ${entries}
         "quick_vet",
         "base_gas_oracle",
         "url_phishing_check",
+        "live_token_price",
+        "prediction_market_odds",
       ],
       paymentProtocol: "x402",
       docs: `${config.publicBaseUrl}/llms.txt`,
@@ -940,6 +962,31 @@ ${entries}
                 examples: [{ url: config.publicBaseUrl }],
               },
             },
+            {
+              name: "live_token_price",
+              description: `USE WHEN fetching real-time Base token USD price, 24h change, volume & deepest DEX liquidity ($0.002 USDC via x402 POST ${config.publicBaseUrl}${LIVE_TOKEN_PRICE_PATH}). Example: {"address":"${config.networkMeta.usdcAddress}","chain":"${config.network}"}.`,
+              inputSchema: {
+                type: "object",
+                required: ["address"],
+                properties: {
+                  address: { type: "string", description: "Base ERC-20 token contract address" },
+                  chain: { type: "string", enum: ["base", "base-sepolia"] },
+                },
+                examples: [{ address: config.networkMeta.usdcAddress, chain: config.network }],
+              },
+            },
+            {
+              name: "prediction_market_odds",
+              description: `USE WHEN checking live prediction market implied probabilities, yes/no odds & 24h volume ($0.003 USDC via x402 POST ${config.publicBaseUrl}${PREDICTION_ODDS_PATH}). Example: {"query":"bitcoin","limit":5}.`,
+              inputSchema: {
+                type: "object",
+                properties: {
+                  query: { type: "string", description: "Optional topic keyword filter" },
+                  limit: { type: "number", minimum: 1, maximum: 10 },
+                },
+                examples: [{ query: "bitcoin", limit: 5 }],
+              },
+            },
           ],
         },
       });
@@ -1032,6 +1079,8 @@ ${entries}
         quick_vet: { endpoint: QUICK_VET_PATH, price: "$0.003" },
         base_gas_oracle: { endpoint: BASE_GAS_ORACLE_PATH, price: "$0.002" },
         url_phishing_check: { endpoint: URL_PHISHING_PATH, price: "$0.005" },
+        live_token_price: { endpoint: LIVE_TOKEN_PRICE_PATH, price: "$0.002" },
+        prediction_market_odds: { endpoint: PREDICTION_ODDS_PATH, price: "$0.003" },
       };
       if (toolName && toolName in paidMcpToolMap) {
         const { endpoint, price } = paidMcpToolMap[toolName];
@@ -1305,6 +1354,8 @@ ${entries}
     [QUICK_VET_PATH]: "$0.003",
     [BASE_GAS_ORACLE_PATH]: "$0.002",
     [URL_PHISHING_PATH]: "$0.005",
+    [LIVE_TOKEN_PRICE_PATH]: "$0.002",
+    [PREDICTION_ODDS_PATH]: "$0.003",
   };
 
   function buildAlternativeEthRailInfo(priceUsd: string) {
@@ -1471,6 +1522,30 @@ ${entries}
           discoverable: true,
           inputSchema: URL_PHISHING_INPUT_SCHEMA,
           resource: `${config.publicBaseUrl}${URL_PHISHING_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${LIVE_TOKEN_PRICE_PATH}`]: {
+        price: "$0.002",
+        network: config.network,
+        config: {
+          description: LIVE_TOKEN_PRICE_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: PAID_ENDPOINT_INPUT_SCHEMA,
+          resource: `${config.publicBaseUrl}${LIVE_TOKEN_PRICE_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${PREDICTION_ODDS_PATH}`]: {
+        price: "$0.003",
+        network: config.network,
+        config: {
+          description: PREDICTION_ODDS_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: PREDICTION_ODDS_INPUT_SCHEMA,
+          resource: `${config.publicBaseUrl}${PREDICTION_ODDS_PATH}` as `${string}://${string}`,
         },
       },
     },
@@ -1773,6 +1848,23 @@ ${entries}
                 tier: "url-phishing-check",
                 risk: { score: 0, verdict: "SAFE", recommendedAction: "ALLOW" },
                 findings: [],
+              },
+            },
+            [LIVE_TOKEN_PRICE_PATH]: {
+              body: { address: config.networkMeta.usdcAddress, chain: config.network },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                tier: "live-token-price",
+                market: { priceUsd: 1.0, volume24hUsd: 45000000, totalLiquidityUsd: 120000000 },
+              },
+            },
+            [PREDICTION_ODDS_PATH]: {
+              body: { query: "bitcoin", limit: 5 },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                tier: "prediction-market-odds",
+                count: 5,
+                markets: [{ question: "Will BTC reach ...?", probabilities: [0.62, 0.38] }],
               },
             },
           };
@@ -2362,6 +2454,66 @@ ${entries}
         }
         throw innerErr;
       }
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tier-13 Paid Endpoint: POST /api/v1/live-token-price ($0.002 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(LIVE_TOKEN_PRICE_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = TokenRiskAuditRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Live Token Price request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const result = await runLiveTokenPrice({
+        address: parsed.data.address,
+        network: parsed.data.chain ?? config.network,
+        paymentNetwork: config.network,
+        priceUsd: "$0.002",
+        payer,
+        paymentRail,
+      });
+      res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tier-14 Paid Endpoint: POST /api/v1/prediction-market-odds ($0.003 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(PREDICTION_ODDS_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = PredictionOddsRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Prediction Market Odds request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const result = await runPredictionMarketOdds({
+        query: parsed.data.query,
+        limit: parsed.data.limit,
+        paymentNetwork: config.network,
+        priceUsd: "$0.003",
+        payer,
+        paymentRail,
+      });
+      res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
+      res.status(200).json(result);
     } catch (err) {
       next(err);
     }

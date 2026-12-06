@@ -77,6 +77,13 @@ export const UrlPhishingRequestSchema = z.object({
 
 export type UrlPhishingRequest = z.infer<typeof UrlPhishingRequestSchema>;
 
+export const PredictionOddsRequestSchema = z.object({
+  query: z.string().trim().min(1).max(120).optional(),
+  limit: z.number().int().min(1).max(10).optional().default(5),
+});
+
+export type PredictionOddsRequest = z.infer<typeof PredictionOddsRequestSchema>;
+
 export type RiskSeverity = "INFO" | "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
 export type RiskVerdict = "SAFE" | "CAUTION" | "HIGH_RISK" | "CRITICAL";
 export type SignalRiskLevel = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
@@ -271,6 +278,13 @@ export const WALLET_ALPHA_PATH = "/api/v1/wallet-alpha-profile";
 export const QUICK_VET_PATH = "/api/v1/quick-vet";
 export const BASE_GAS_ORACLE_PATH = "/api/v1/base-gas-oracle";
 export const URL_PHISHING_PATH = "/api/v1/url-phishing-check";
+export const LIVE_TOKEN_PRICE_PATH = "/api/v1/live-token-price";
+export const PREDICTION_ODDS_PATH = "/api/v1/prediction-market-odds";
+
+export const LIVE_TOKEN_PRICE_DESCRIPTION =
+  "Real-time Base token USD price, 24h change, 24h volume, and deepest DEX pool liquidity ($0.002 USDC via x402 or ETH/WETH). Built for high-frequency trading, portfolio, and arbitrage bots. Try free sample: GET https://baseguard.xyz/api/v1/samples.";
+export const PREDICTION_ODDS_DESCRIPTION =
+  "Live prediction market probabilities, yes/no implied odds, 24h volume, and liquidity search ($0.003 USDC via x402 or ETH/WETH). Built for news, forecasting, and autonomous trading agents with SHA-256 attestation.";
 
 export const QUICK_VET_DESCRIPTION =
   "Ultra-fast micro-priced Base token pre-trade gate ($0.003 USDC via x402 or ETH/WETH). Returns instant ALLOW/CAUTION/BLOCK verdict, 0-100 structural risk score, EIP-1967 proxy flag, and SHA-256 attestation. Try free real sample: GET https://baseguard.xyz/api/v1/samples.";
@@ -455,6 +469,24 @@ export const URL_PHISHING_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["inp
       required: true,
       description: "Public http(s) dApp or website URL to screen for phishing and wallet-drainer patterns.",
       example: "https://baseguard.xyz",
+    },
+  },
+};
+
+export const PREDICTION_ODDS_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["inputSchema"]> = {
+  bodyType: "json",
+  bodyFields: {
+    query: {
+      type: "string",
+      required: false,
+      description: "Optional keyword filter (e.g. 'bitcoin', 'ethereum', 'fed', 'election'). Omit for top active markets by 24h volume.",
+      example: "bitcoin",
+    },
+    limit: {
+      type: "number",
+      required: false,
+      description: "Maximum active markets to return (1-10, default: 5).",
+      example: 5,
     },
   },
 };

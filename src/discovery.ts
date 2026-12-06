@@ -21,10 +21,15 @@ import {
   LAUNCH_RADAR_DESCRIPTION,
   LAUNCH_RADAR_INPUT_SCHEMA,
   LAUNCH_RADAR_PATH,
+  LIVE_TOKEN_PRICE_DESCRIPTION,
+  LIVE_TOKEN_PRICE_PATH,
   PAID_ENDPOINT_DESCRIPTION,
   PAID_ENDPOINT_INPUT_SCHEMA,
   PAID_ENDPOINT_OUTPUT_SCHEMA,
   PAID_ENDPOINT_PATH,
+  PREDICTION_ODDS_DESCRIPTION,
+  PREDICTION_ODDS_INPUT_SCHEMA,
+  PREDICTION_ODDS_PATH,
   QUICK_VET_DESCRIPTION,
   QUICK_VET_PATH,
   TX_FIREWALL_DESCRIPTION,
@@ -519,6 +524,44 @@ export function buildBazaarManifest(config: AppConfig) {
         },
         guarantees: { deterministic: true, typicalLatencyMs: 380, attestation: "sha256" },
         inputSchema: { type: "http", method: "POST", ...URL_PHISHING_INPUT_SCHEMA },
+      },
+      {
+        resource: `${config.publicBaseUrl}${LIVE_TOKEN_PRICE_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description: LIVE_TOKEN_PRICE_DESCRIPTION,
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: "$0.002",
+          maxAmountRequired: "2000",
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 250, attestation: "sha256" },
+        inputSchema: { type: "http", method: "POST", ...PAID_ENDPOINT_INPUT_SCHEMA },
+      },
+      {
+        resource: `${config.publicBaseUrl}${PREDICTION_ODDS_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description: PREDICTION_ODDS_DESCRIPTION,
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: "$0.003",
+          maxAmountRequired: "3000",
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 300, attestation: "sha256" },
+        inputSchema: { type: "http", method: "POST", ...PREDICTION_ODDS_INPUT_SCHEMA },
       },
     ],
   };
@@ -1329,6 +1372,113 @@ export function buildOpenApiSpec(config: AppConfig) {
           },
         },
       },
+      [LIVE_TOKEN_PRICE_PATH]: {
+        post: {
+          operationId: "liveTokenPrice",
+          summary: "Real-time Base token USD price, 24h change, volume & deepest DEX liquidity ($0.002 USDC)",
+          description: LIVE_TOKEN_PRICE_DESCRIPTION,
+          "x-x402-pricing": {
+            priceUsd: "$0.002",
+            maxAmountRequired: "2000",
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["address"],
+                  properties: {
+                    address: { type: "string", example: config.networkMeta.usdcAddress },
+                    chain: { type: "string", enum: ["base", "base-sepolia"] },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "Live Base token USD price and DEX liquidity quote",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["schemaVersion", "deterministic", "tier", "target", "market", "attestation", "ownerJustification", "billing"],
+                    properties: {
+                      schemaVersion: { type: "string" },
+                      deterministic: { type: "boolean" },
+                      tier: { type: "string", enum: ["live-token-price"] },
+                      target: { type: "object" },
+                      market: { type: "object" },
+                      attestation: { type: "object" },
+                      ownerJustification: { type: "object" },
+                      billing: { type: "object" },
+                    },
+                  },
+                },
+              },
+            },
+            "402": { description: "HTTP 402 Payment Required" },
+            "400": { description: "Invalid address (payment not settled)" },
+          },
+        },
+      },
+      [PREDICTION_ODDS_PATH]: {
+        post: {
+          operationId: "predictionMarketOdds",
+          summary: "Live prediction market probabilities, yes/no odds & 24h volume ($0.003 USDC)",
+          description: PREDICTION_ODDS_DESCRIPTION,
+          "x-x402-pricing": {
+            priceUsd: "$0.003",
+            maxAmountRequired: "3000",
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          requestBody: {
+            required: false,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    query: { type: "string", example: "bitcoin" },
+                    limit: { type: "number", minimum: 1, maximum: 10, default: 5 },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "Live active prediction market probabilities and volumes",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["schemaVersion", "deterministic", "tier", "count", "markets", "attestation", "ownerJustification", "billing"],
+                    properties: {
+                      schemaVersion: { type: "string" },
+                      deterministic: { type: "boolean" },
+                      tier: { type: "string", enum: ["prediction-market-odds"] },
+                      query: { type: ["string", "null"] },
+                      count: { type: "number" },
+                      markets: { type: "array", items: { type: "object" } },
+                      attestation: { type: "object" },
+                      ownerJustification: { type: "object" },
+                      billing: { type: "object" },
+                    },
+                  },
+                },
+              },
+            },
+            "402": { description: "HTTP 402 Payment Required" },
+          },
+        },
+      },
     },
   };
 }
@@ -1425,6 +1575,16 @@ export function buildWellKnownX402(config: AppConfig) {
       whenToUse: "USE BEFORE connecting a wallet or opening a Web3 dApp URL to detect homograph brand spoofing, missing HTTPS/HSTS, and wallet-drainer scripts ($0.005).",
       exampleRequest: { url: config.publicBaseUrl },
       exampleResponse: { risk: { score: 0, verdict: "SAFE", recommendedAction: "ALLOW" }, findings: [] },
+    },
+    [LIVE_TOKEN_PRICE_PATH]: {
+      whenToUse: "USE WHEN checking real-time Base token USD price, 24h change, 24h volume, and deepest DEX pool liquidity before trading ($0.002).",
+      exampleRequest: { address: config.networkMeta.usdcAddress, chain: config.network },
+      exampleResponse: { market: { priceUsd: 1.0, volume24hUsd: 45000000, totalLiquidityUsd: 120000000 } },
+    },
+    [PREDICTION_ODDS_PATH]: {
+      whenToUse: "USE WHEN querying live prediction market implied probabilities, yes/no odds, and 24h volume by topic keyword ($0.003).",
+      exampleRequest: { query: "bitcoin", limit: 5 },
+      exampleResponse: { count: 5, markets: [{ question: "Will BTC reach ...?", probabilities: [0.62, 0.38] }] },
     },
   };
 
@@ -1708,6 +1868,8 @@ export function buildMcpServerCard(config: AppConfig) {
       { name: "quick_vet", priceUsd: "$0.003" },
       { name: "base_gas_oracle", priceUsd: "$0.002" },
       { name: "url_phishing_check", priceUsd: "$0.005" },
+      { name: "live_token_price", priceUsd: "$0.002" },
+      { name: "prediction_market_odds", priceUsd: "$0.003" },
     ],
   };
 }

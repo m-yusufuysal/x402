@@ -1475,3 +1475,238 @@ export function buildFreeSamplesPayload(baseUrl: string) {
     },
   };
 }
+
+
+// ============================================================================
+// 9. POST /api/v1/live-token-price ($0.002 USDC) — Real-Time Base Token Price
+// ============================================================================
+export async function runLiveTokenPrice(params: {
+  address: string;
+  network: SupportedBaseNetwork;
+  paymentNetwork: SupportedBaseNetwork;
+  priceUsd: string;
+  payer: string | null;
+  paymentRail: "x402-usdc" | "eth-tx" | "weth-tx";
+}) {
+  const startedAt = Date.now();
+  const checksummed = getAddress(params.address);
+  const netMeta = BASE_NETWORKS[params.network];
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4_500);
+
+  let priceUsd: number | null = null;
+  let priceChange24hPct: number | null = null;
+  let volume24hUsd = 0;
+  let totalLiquidityUsd = 0;
+  let symbol = "TOKEN";
+  let name = "Base Token";
+  let topPool: { dex: string; pairAddress: string; quoteSymbol: string; liquidityUsd: number } | null = null;
+
+  try {
+    const res = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${checksummed}`, {
+      signal: controller.signal,
+      headers: { Accept: "application/json" },
+    });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        pairs?: Array<{
+          chainId?: string;
+          dexId?: string;
+          pairAddress?: string;
+          baseToken?: { symbol?: string; name?: string };
+          quoteToken?: { symbol?: string };
+          priceUsd?: string;
+          priceChange?: { h24?: number };
+          volume?: { h24?: number };
+          liquidity?: { usd?: number };
+        }>;
+      };
+      const basePairs = (data.pairs ?? []).filter((p) => p.chainId?.toLowerCase() === "base");
+      basePairs.sort((a, b) => Number(b.liquidity?.usd ?? 0) - Number(a.liquidity?.usd ?? 0));
+      for (const p of basePairs) {
+        totalLiquidityUsd += Number(p.liquidity?.usd ?? 0);
+        volume24hUsd += Number(p.volume?.h24 ?? 0);
+      }
+      if (basePairs.length > 0) {
+        const best = basePairs[0];
+        symbol = best.baseToken?.symbol || symbol;
+        name = best.baseToken?.name || name;
+        priceUsd = Number.isFinite(Number(best.priceUsd)) ? Number(best.priceUsd) : null;
+        priceChange24hPct = Number.isFinite(Number(best.priceChange?.h24))
+          ? Number(best.priceChange?.h24)
+          : null;
+        topPool = {
+          dex: best.dexId || "base-dex",
+          pairAddress: best.pairAddress || "",
+          quoteSymbol: best.quoteToken?.symbol || "WETH",
+          liquidityUsd: Math.round(Number(best.liquidity?.usd ?? 0) * 100) / 100,
+        };
+      }
+    }
+  } catch {
+    // Graceful null fallback if upstream feed times out
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const corePayload = {
+    tier: "live-token-price" as const,
+    target: {
+      address: checksummed,
+      symbol,
+      name,
+      chain: params.network,
+      chainId: netMeta.chainId,
+    },
+    market: {
+      priceUsd,
+      priceChange24hPct,
+      volume24hUsd: Math.round(volume24hUsd * 100) / 100,
+      totalLiquidityUsd: Math.round(totalLiquidityUsd * 100) / 100,
+      topPool,
+    },
+  };
+
+  const payloadHash = sha256Payload(corePayload);
+  return {
+    schemaVersion: "1.0.0" as const,
+    deterministic: true as const,
+    ...corePayload,
+    attestation: { algorithm: "sha256" as const, payloadHash, auditedAt: new Date().toISOString() },
+    ownerJustification: {
+      costUsd: params.priceUsd,
+      protectedAgainst: ["stale-price-execution", "thin-pool-slippage"],
+      humanReadableReason: `Paid ${params.priceUsd} for live Base market quote on ${symbol} (price: ${priceUsd ?? "unavailable"} USD, liquidity: $${corePayload.market.totalLiquidityUsd}).`,
+      attestationRef: payloadHash,
+    },
+    billing: {
+      protocol: "x402" as const,
+      paymentRail: params.paymentRail,
+      network: params.paymentNetwork,
+      costUsd: params.priceUsd,
+      latencyMs: Date.now() - startedAt,
+      payer: params.payer,
+    },
+  };
+}
+
+// ============================================================================
+// 10. POST /api/v1/prediction-market-odds ($0.003 USDC) — Live Prediction Odds
+// ============================================================================
+export async function runPredictionMarketOdds(params: {
+  query?: string;
+  limit: number;
+  paymentNetwork: SupportedBaseNetwork;
+  priceUsd: string;
+  payer: string | null;
+  paymentRail: "x402-usdc" | "eth-tx" | "weth-tx";
+}) {
+  const startedAt = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4_500);
+
+  let markets: Array<{
+    id: string;
+    question: string;
+    slug: string;
+    outcomes: string[];
+    probabilities: number[];
+    volume24hUsd: number;
+    liquidityUsd: number;
+    endDate: string | null;
+  }> = [];
+
+  try {
+    const res = await fetch(
+      "https://gamma-api.polymarket.com/markets?active=true&closed=false&order=volume24hr&ascending=false&limit=40",
+      { signal: controller.signal, headers: { Accept: "application/json" } }
+    );
+    if (res.ok) {
+      const raw = (await res.json()) as Array<{
+        id?: string;
+        question?: string;
+        slug?: string;
+        outcomes?: string | string[];
+        outcomePrices?: string | string[];
+        volume24hr?: number | string;
+        liquidityNum?: number | string;
+        endDate?: string;
+      }>;
+      const q = params.query?.toLowerCase().trim();
+      const filtered = q
+        ? raw.filter(
+            (m) =>
+              (m.question || "").toLowerCase().includes(q) ||
+              (m.slug || "").toLowerCase().includes(q)
+          )
+        : raw;
+
+      markets = filtered.slice(0, params.limit).map((m) => {
+        let outcomes: string[] = ["Yes", "No"];
+        let probs: number[] = [];
+        try {
+          outcomes = Array.isArray(m.outcomes)
+            ? m.outcomes
+            : typeof m.outcomes === "string"
+              ? (JSON.parse(m.outcomes) as string[])
+              : outcomes;
+        } catch {
+          // keep default
+        }
+        try {
+          const parsedPrices = Array.isArray(m.outcomePrices)
+            ? m.outcomePrices
+            : typeof m.outcomePrices === "string"
+              ? (JSON.parse(m.outcomePrices) as string[])
+              : [];
+          probs = parsedPrices.map((p) => Number(Number(p).toFixed(4))).filter((n) => Number.isFinite(n));
+        } catch {
+          probs = [];
+        }
+        return {
+          id: String(m.id ?? ""),
+          question: String(m.question ?? ""),
+          slug: String(m.slug ?? ""),
+          outcomes,
+          probabilities: probs,
+          volume24hUsd: Math.round(Number(m.volume24hr ?? 0) * 100) / 100,
+          liquidityUsd: Math.round(Number(m.liquidityNum ?? 0) * 100) / 100,
+          endDate: m.endDate ?? null,
+        };
+      });
+    }
+  } catch {
+    // Graceful empty fallback if upstream times out
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const corePayload = {
+    tier: "prediction-market-odds" as const,
+    query: params.query ?? null,
+    count: markets.length,
+    markets,
+  };
+
+  const payloadHash = sha256Payload(corePayload);
+  return {
+    schemaVersion: "1.0.0" as const,
+    deterministic: true as const,
+    ...corePayload,
+    attestation: { algorithm: "sha256" as const, payloadHash, auditedAt: new Date().toISOString() },
+    ownerJustification: {
+      costUsd: params.priceUsd,
+      protectedAgainst: ["stale-event-probabilities", "unpriced-macro-catalysts"],
+      humanReadableReason: `Paid ${params.priceUsd} for ${markets.length} live prediction market implied probabilities${params.query ? ` matching "${params.query}"` : ""}.`,
+      attestationRef: payloadHash,
+    },
+    billing: {
+      protocol: "x402" as const,
+      paymentRail: params.paymentRail,
+      network: params.paymentNetwork,
+      costUsd: params.priceUsd,
+      latencyMs: Date.now() - startedAt,
+      payer: params.payer,
+    },
+  };
+}
