@@ -29,7 +29,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
-    "prepare": "npm run build",
+    "prepack": "npm run build",
     "start": "node dist/server.js",
     "mcp": "tsx src/mcp-server.ts",
     "mcp:dist": "node dist/mcp-server.js",

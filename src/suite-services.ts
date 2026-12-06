@@ -1300,14 +1300,16 @@ export async function runUrlPhishingCheck(params: {
   let hasCsp = false;
   let finalUrlStr = safeUrl.toString();
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4_500);
   try {
-    const { response: res, finalUrl } = await safePublicFetch(safeUrl.toString(), {
+    const { res, finalUrl } = await safePublicFetch(safeUrl.toString(), {
       method: "GET",
+      signal: controller.signal,
       headers: {
         Accept: "text/html,application/xhtml+xml,text/plain",
         "User-Agent": "BaseGuard-PhishingShield/1.3",
       },
-      timeoutMs: 4_500,
     });
     reachable = true;
     httpStatus = res.status;
@@ -1329,6 +1331,8 @@ export async function runUrlPhishingCheck(params: {
     reachable = false;
     score += 15;
     findings.push("UNREACHABLE_OR_TIMEOUT");
+  } finally {
+    clearTimeout(timer);
   }
 
   score = Math.min(100, score);
