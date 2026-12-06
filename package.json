@@ -1,10 +1,11 @@
 {
   "name": "x402-token-risk-oracle",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Autonomous AI-agent pay-per-call on-chain token & smart contract risk oracle powered by x402 (USDC on Base), Bazaar discovery, ERC-8004 agent card, and MCP.",
   "type": "module",
   "main": "dist/server.js",
   "bin": {
+    "baseguard-mcp": "./dist/mcp-server.js",
     "baseguard-x402-mcp": "./dist/mcp-server.js"
   },
   "files": [
@@ -28,6 +29,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
+    "prepare": "npm run build",
     "start": "node dist/server.js",
     "mcp": "tsx src/mcp-server.ts",
     "mcp:dist": "node dist/mcp-server.js",

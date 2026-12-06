@@ -30,6 +30,10 @@ import {
   type ChainInspector,
 } from "./oracle.js";
 import {
+  BASE_GAS_INPUT_SCHEMA,
+  BASE_GAS_ORACLE_DESCRIPTION,
+  BASE_GAS_ORACLE_PATH,
+  BaseGasOracleRequestSchema,
   BATCH_ENDPOINT_DESCRIPTION,
   BATCH_ENDPOINT_INPUT_SCHEMA,
   BATCH_ENDPOINT_OUTPUT_SCHEMA,
@@ -53,11 +57,17 @@ import {
   PAID_ENDPOINT_INPUT_SCHEMA,
   PAID_ENDPOINT_OUTPUT_SCHEMA,
   PAID_ENDPOINT_PATH,
+  QUICK_VET_DESCRIPTION,
+  QUICK_VET_PATH,
   TX_FIREWALL_DESCRIPTION,
   TX_FIREWALL_INPUT_SCHEMA,
   TX_FIREWALL_PATH,
   TxFirewallRequestSchema,
   TokenRiskAuditRequestSchema,
+  URL_PHISHING_DESCRIPTION,
+  URL_PHISHING_INPUT_SCHEMA,
+  URL_PHISHING_PATH,
+  UrlPhishingRequestSchema,
   WALLET_ALPHA_DESCRIPTION,
   WALLET_ALPHA_PATH,
   X402_TRUST_DESCRIPTION,
@@ -68,9 +78,13 @@ import {
 import {
   SsrfBlockedError,
   assertSafePublicUrlWithDns,
+  buildFreeSamplesPayload,
+  runBaseGasOracle,
   runCleanExtract,
   runLaunchRadar,
+  runQuickVet,
   runTxFirewall,
+  runUrlPhishingCheck,
   runWalletAlphaProfile,
   runX402TrustCheck,
   type DnsLookupFn,
@@ -228,9 +242,12 @@ export function createApp(options: CreateAppOptions): {
     [COMPLIANCE_ENDPOINT_PATH]: config.compliancePriceAtomicUsdc,
     [TX_FIREWALL_PATH]: 20_000,
     [LAUNCH_RADAR_PATH]: 50_000,
-    [X402_TRUST_PATH]: 10_000,
-    [CLEAN_EXTRACT_PATH]: 10_000,
+    [X402_TRUST_PATH]: 5_000,
+    [CLEAN_EXTRACT_PATH]: 5_000,
     [WALLET_ALPHA_PATH]: 30_000,
+    [QUICK_VET_PATH]: 3_000,
+    [BASE_GAS_ORACLE_PATH]: 2_000,
+    [URL_PHISHING_PATH]: 5_000,
   };
 
   // Memory-Bounded Per-IP Token-Bucket Rate Limiter (Anti-DDoS & RPC Quota Protection)
@@ -433,18 +450,33 @@ export function createApp(options: CreateAppOptions): {
     },
     {
       path: X402_TRUST_PATH,
-      priceUsd: "$0.01",
+      priceUsd: "$0.005",
       exampleBody: { url: `${config.publicBaseUrl}${PAID_ENDPOINT_PATH}`, method: "POST" },
     },
     {
       path: CLEAN_EXTRACT_PATH,
-      priceUsd: "$0.01",
+      priceUsd: "$0.005",
       exampleBody: { url: `${config.publicBaseUrl}/docs`, maxChars: 8000 },
     },
     {
       path: WALLET_ALPHA_PATH,
       priceUsd: "$0.03",
       exampleBody: { address: config.payTo, chain: config.network },
+    },
+    {
+      path: QUICK_VET_PATH,
+      priceUsd: "$0.003",
+      exampleBody: { address: config.networkMeta.usdcAddress, chain: config.network },
+    },
+    {
+      path: BASE_GAS_ORACLE_PATH,
+      priceUsd: "$0.002",
+      exampleBody: { chain: config.network },
+    },
+    {
+      path: URL_PHISHING_PATH,
+      priceUsd: "$0.005",
+      exampleBody: { url: config.publicBaseUrl },
     },
   ];
   for (const ep of paidGetDescriptors) {
@@ -686,6 +718,9 @@ ${entries}
         "x402_trust_check",
         "clean_extract",
         "wallet_alpha_profile",
+        "quick_vet",
+        "base_gas_oracle",
+        "url_phishing_check",
       ],
       paymentProtocol: "x402",
       docs: `${config.publicBaseUrl}/llms.txt`,
@@ -832,7 +867,7 @@ ${entries}
             },
             {
               name: "x402_trust_check",
-              description: `USE BEFORE paying a third-party x402 API ($0.01 USDC via x402 POST ${config.publicBaseUrl}${X402_TRUST_PATH}). Verifies HTTP 402 schema, liveness & payTo sanctions with DNS-rebinding SSRF defense. Example: {"url":"${config.publicBaseUrl}${PAID_ENDPOINT_PATH}","method":"POST"}.`,
+              description: `USE BEFORE paying a third-party x402 API ($0.005 USDC via x402 POST ${config.publicBaseUrl}${X402_TRUST_PATH}). Verifies HTTP 402 schema, liveness & payTo sanctions with DNS-rebinding SSRF defense. Example: {"url":"${config.publicBaseUrl}${PAID_ENDPOINT_PATH}","method":"POST"}.`,
               inputSchema: {
                 type: "object",
                 required: ["url"],
@@ -845,7 +880,7 @@ ${entries}
             },
             {
               name: "clean_extract",
-              description: `USE WHEN reading external web pages ($0.01 USDC via x402 POST ${config.publicBaseUrl}${CLEAN_EXTRACT_PATH}). Cuts LLM tokens ~80%, blocks DNS-rebinding/redirect SSRF, and returns promptInjectionSignals + safeDelimitedContent. Example: {"url":"${config.publicBaseUrl}/docs","maxChars":6000}.`,
+              description: `USE WHEN reading external web pages ($0.005 USDC via x402 POST ${config.publicBaseUrl}${CLEAN_EXTRACT_PATH}). Cuts LLM tokens ~80%, blocks DNS-rebinding/redirect SSRF, and returns promptInjectionSignals + safeDelimitedContent. Example: {"url":"${config.publicBaseUrl}/docs","maxChars":6000}.`,
               inputSchema: {
                 type: "object",
                 required: ["url"],
@@ -867,6 +902,42 @@ ${entries}
                   chain: { type: "string", enum: ["base", "base-sepolia"] },
                 },
                 examples: [{ address: config.payTo, chain: config.network }],
+              },
+            },
+            {
+              name: "quick_vet",
+              description: `USE FOR ultra-cheap pre-trade token screening ($0.003 USDC via x402 POST ${config.publicBaseUrl}${QUICK_VET_PATH}). Instant ALLOW/CAUTION/BLOCK verdict + proxy/blacklist flags. Free sample: GET ${config.publicBaseUrl}/api/v1/samples. Example: {"address":"${config.networkMeta.usdcAddress}","chain":"${config.network}"}.`,
+              inputSchema: {
+                type: "object",
+                required: ["address"],
+                properties: {
+                  address: { type: "string", description: "Base ERC-20 token contract address" },
+                  chain: { type: "string", enum: ["base", "base-sepolia"] },
+                },
+                examples: [{ address: config.networkMeta.usdcAddress, chain: config.network }],
+              },
+            },
+            {
+              name: "base_gas_oracle",
+              description: `USE BEFORE sending any Base transaction ($0.002 USDC via x402 POST ${config.publicBaseUrl}${BASE_GAS_ORACLE_PATH}). Live EIP-1559 baseFee, maxFeePerGas, congestion level & USD swap cost estimate. Example: {"chain":"${config.network}"}.`,
+              inputSchema: {
+                type: "object",
+                properties: {
+                  chain: { type: "string", enum: ["base", "base-sepolia"] },
+                },
+                examples: [{ chain: config.network }],
+              },
+            },
+            {
+              name: "url_phishing_check",
+              description: `USE BEFORE connecting a wallet or clicking a Web3 dApp URL ($0.005 USDC via x402 POST ${config.publicBaseUrl}${URL_PHISHING_PATH}). Screens HTTPS/HSTS/CSP, homograph brand spoofing & wallet-drainer scripts. Example: {"url":"${config.publicBaseUrl}"}.`,
+              inputSchema: {
+                type: "object",
+                required: ["url"],
+                properties: {
+                  url: { type: "string", description: "Public http(s) dApp URL to verify" },
+                },
+                examples: [{ url: config.publicBaseUrl }],
               },
             },
           ],
@@ -955,9 +1026,12 @@ ${entries}
         batch_risk_audit: { endpoint: BATCH_ENDPOINT_PATH, price: config.batchPriceUsd },
         tx_firewall: { endpoint: TX_FIREWALL_PATH, price: "$0.02" },
         launch_radar: { endpoint: LAUNCH_RADAR_PATH, price: "$0.05" },
-        x402_trust_check: { endpoint: X402_TRUST_PATH, price: "$0.01" },
-        clean_extract: { endpoint: CLEAN_EXTRACT_PATH, price: "$0.01" },
+        x402_trust_check: { endpoint: X402_TRUST_PATH, price: "$0.005" },
+        clean_extract: { endpoint: CLEAN_EXTRACT_PATH, price: "$0.005" },
         wallet_alpha_profile: { endpoint: WALLET_ALPHA_PATH, price: "$0.03" },
+        quick_vet: { endpoint: QUICK_VET_PATH, price: "$0.003" },
+        base_gas_oracle: { endpoint: BASE_GAS_ORACLE_PATH, price: "$0.002" },
+        url_phishing_check: { endpoint: URL_PHISHING_PATH, price: "$0.005" },
       };
       if (toolName && toolName in paidMcpToolMap) {
         const { endpoint, price } = paidMcpToolMap[toolName];
@@ -1207,9 +1281,15 @@ ${entries}
     });
   });
 
+  // Free unredacted real samples ("Try Before You Pay") for autonomous agents
+  app.get("/api/v1/samples", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.json(buildFreeSamplesPayload(config.publicBaseUrl));
+  });
+
   // ---------------------------------------------------------------------------
   // Dual-Rail Payment Middleware:
-  //  1) Primary Rail: x402 v1 (Base USDC EIP-3009 via Coinbase CDP Facilitator)
+  //  1) Primary Rail: x402 v2 & v1 (Base USDC EIP-3009 via Coinbase CDP Facilitator)
   //  2) Secondary Rail: X-PAYMENT-ETH-TX (Base Native ETH / WETH direct tx verification + replay guard)
   // ---------------------------------------------------------------------------
   const paidRoutePriceMap: Record<string, string> = {
@@ -1219,9 +1299,12 @@ ${entries}
     [COMPLIANCE_ENDPOINT_PATH]: config.compliancePriceUsd,
     [TX_FIREWALL_PATH]: "$0.02",
     [LAUNCH_RADAR_PATH]: "$0.05",
-    [X402_TRUST_PATH]: "$0.01",
-    [CLEAN_EXTRACT_PATH]: "$0.01",
+    [X402_TRUST_PATH]: "$0.005",
+    [CLEAN_EXTRACT_PATH]: "$0.005",
     [WALLET_ALPHA_PATH]: "$0.03",
+    [QUICK_VET_PATH]: "$0.003",
+    [BASE_GAS_ORACLE_PATH]: "$0.002",
+    [URL_PHISHING_PATH]: "$0.005",
   };
 
   function buildAlternativeEthRailInfo(priceUsd: string) {
@@ -1319,7 +1402,7 @@ ${entries}
         },
       },
       [`POST ${X402_TRUST_PATH}`]: {
-        price: "$0.01",
+        price: "$0.005",
         network: config.network,
         config: {
           description: X402_TRUST_DESCRIPTION,
@@ -1331,7 +1414,7 @@ ${entries}
         },
       },
       [`POST ${CLEAN_EXTRACT_PATH}`]: {
-        price: "$0.01",
+        price: "$0.005",
         network: config.network,
         config: {
           description: CLEAN_EXTRACT_DESCRIPTION,
@@ -1352,6 +1435,42 @@ ${entries}
           discoverable: true,
           inputSchema: PAID_ENDPOINT_INPUT_SCHEMA,
           resource: `${config.publicBaseUrl}${WALLET_ALPHA_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${QUICK_VET_PATH}`]: {
+        price: "$0.003",
+        network: config.network,
+        config: {
+          description: QUICK_VET_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: PAID_ENDPOINT_INPUT_SCHEMA,
+          resource: `${config.publicBaseUrl}${QUICK_VET_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${BASE_GAS_ORACLE_PATH}`]: {
+        price: "$0.002",
+        network: config.network,
+        config: {
+          description: BASE_GAS_ORACLE_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: BASE_GAS_INPUT_SCHEMA,
+          resource: `${config.publicBaseUrl}${BASE_GAS_ORACLE_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${URL_PHISHING_PATH}`]: {
+        price: "$0.005",
+        network: config.network,
+        config: {
+          description: URL_PHISHING_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: URL_PHISHING_INPUT_SCHEMA,
+          resource: `${config.publicBaseUrl}${URL_PHISHING_PATH}` as `${string}://${string}`,
         },
       },
     },
@@ -1627,6 +1746,33 @@ ${entries}
                 schemaVersion: "1.0.0",
                 tier: "wallet-alpha-profile",
                 profile: { walletTier: "ACTIVE_TRADER", isSanctioned: false },
+              },
+            },
+            [QUICK_VET_PATH]: {
+              body: { address: config.networkMeta.usdcAddress, chain: config.network },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                tier: "quick-vet",
+                risk: { score: 0, verdict: "SAFE", recommendedAction: "ALLOW" },
+                signals: { isUpgradeableProxy: false, flags: [] },
+              },
+            },
+            [BASE_GAS_ORACLE_PATH]: {
+              body: { chain: config.network },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                tier: "base-gas-oracle",
+                gas: { baseFeePerGasGwei: 0.01, congestionLevel: "LOW" },
+                estimatedTxCostUsd: { erc20Transfer65kGas: 0.0024, dexSwap185kGas: 0.0069 },
+              },
+            },
+            [URL_PHISHING_PATH]: {
+              body: { url: config.publicBaseUrl },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                tier: "url-phishing-check",
+                risk: { score: 0, verdict: "SAFE", recommendedAction: "ALLOW" },
+                findings: [],
               },
             },
           };
@@ -2115,6 +2261,107 @@ ${entries}
       });
       res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
       res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tier-10 Paid Endpoint: POST /api/v1/quick-vet ($0.003 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(QUICK_VET_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = TokenRiskAuditRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Quick-Vet request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const result = await runQuickVet({
+        address: parsed.data.address,
+        network: parsed.data.chain ?? config.network,
+        paymentNetwork: config.network,
+        priceUsd: "$0.003",
+        payer,
+        paymentRail,
+        rpcUrl: config.rpcUrl,
+      });
+      res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tier-11 Paid Endpoint: POST /api/v1/base-gas-oracle ($0.002 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(BASE_GAS_ORACLE_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = BaseGasOracleRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Base Gas Oracle request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const result = await runBaseGasOracle({
+        network: parsed.data.chain ?? config.network,
+        paymentNetwork: config.network,
+        priceUsd: "$0.002",
+        payer,
+        paymentRail,
+        rpcUrl: config.rpcUrl,
+      });
+      res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tier-12 Paid Endpoint: POST /api/v1/url-phishing-check ($0.005 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(URL_PHISHING_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = UrlPhishingRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "URL Phishing Check request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
+      try {
+        const result = await runUrlPhishingCheck({
+          url: parsed.data.url,
+          paymentNetwork: config.network,
+          priceUsd: "$0.005",
+          payer,
+          paymentRail,
+        });
+        res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
+        res.status(200).json(result);
+      } catch (innerErr) {
+        if (innerErr instanceof SsrfBlockedError) {
+          res.status(400).json({
+            error: "UNSAFE_URL",
+            message: innerErr.message,
+          });
+          return;
+        }
+        throw innerErr;
+      }
     } catch (err) {
       next(err);
     }

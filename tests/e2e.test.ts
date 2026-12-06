@@ -740,7 +740,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     const x402Res = await fetch(`${baseUrl}/.well-known/x402.json`);
     expect(x402Res.status).toBe(200);
     const x402Json = (await x402Res.json()) as { endpoints: unknown[] };
-    expect(x402Json.endpoints.length).toBe(9);
+    expect(x402Json.endpoints.length).toBe(12);
 
     const llmsFullRes = await fetch(`${baseUrl}/llms-full.txt`);
     expect(llmsFullRes.status).toBe(200);
@@ -1741,7 +1741,29 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     const mcpJson = (await mcpRes.json()) as {
       result: { tools: Array<{ name: string; description: string; inputSchema: { examples?: unknown[] } }> };
     };
-    expect(mcpJson.result.tools.length).toBe(11);
+    expect(mcpJson.result.tools.length).toBe(14);
+    const samplesRes = await fetch(`${baseUrl}/api/v1/samples`);
+    expect(samplesRes.status).toBe(200);
+    const samplesJson = (await samplesRes.json()) as { mode: string; samples: Record<string, unknown> };
+    expect(samplesJson.mode).toBe("FREE_UNREDACTED_SAMPLES");
+    expect(samplesJson.samples.quickVet).toBeDefined();
+    expect(samplesJson.samples.baseGasOracle).toBeDefined();
+    for (const p of ["/api/v1/quick-vet", "/api/v1/base-gas-oracle", "/api/v1/url-phishing-check"]) {
+      const r402 = await fetch(`${baseUrl}${p}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      expect(r402.status, `${p} must return 402`).toBe(402);
+      const pr = r402.headers.get("payment-required");
+      expect(pr, `${p} must emit PAYMENT-REQUIRED header`).toBeTruthy();
+      const decoded = JSON.parse(Buffer.from(pr!, "base64").toString("utf8")) as {
+        x402Version: number;
+        extensions?: { bazaar?: { info?: { input?: unknown } } };
+      };
+      expect(decoded.x402Version).toBe(2);
+      expect(decoded.extensions?.bazaar?.info?.input).toBeDefined();
+    }
     for (const tool of mcpJson.result.tools) {
       expect(tool.description.startsWith("USE "), `Tool ${tool.name} should start with action-triggering USE`).toBe(true);
       expect(Array.isArray(tool.inputSchema.examples) && tool.inputSchema.examples.length >= 1).toBe(true);
@@ -1757,7 +1779,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     expect(x402Json.idempotency.header).toBe("Idempotency-Key");
     expect(x402Json.idempotency.preventsDoubleCharge).toBe(true);
     expect(x402Json.markdownNegotiation.acceptHeader).toBe("text/markdown");
-    expect(x402Json.endpoints.length).toBe(9);
+    expect(x402Json.endpoints.length).toBe(12);
     for (const ep of x402Json.endpoints) {
       expect(ep.whenToUse?.startsWith("USE ")).toBe(true);
       expect(ep.exampleRequest).toBeDefined();

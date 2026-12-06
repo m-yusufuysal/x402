@@ -65,6 +65,18 @@ export const CleanExtractRequestSchema = z.object({
 
 export type CleanExtractRequest = z.infer<typeof CleanExtractRequestSchema>;
 
+export const BaseGasOracleRequestSchema = z.object({
+  chain: z.enum(["base-sepolia", "base"]).optional(),
+});
+
+export type BaseGasOracleRequest = z.infer<typeof BaseGasOracleRequestSchema>;
+
+export const UrlPhishingRequestSchema = z.object({
+  url: z.string().trim().url("Must be a valid http(s) URL"),
+});
+
+export type UrlPhishingRequest = z.infer<typeof UrlPhishingRequestSchema>;
+
 export type RiskSeverity = "INFO" | "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
 export type RiskVerdict = "SAFE" | "CAUTION" | "HIGH_RISK" | "CRITICAL";
 export type SignalRiskLevel = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
@@ -256,15 +268,24 @@ export const LAUNCH_RADAR_PATH = "/api/v1/launch-radar";
 export const X402_TRUST_PATH = "/api/v1/x402-trust-check";
 export const CLEAN_EXTRACT_PATH = "/api/v1/clean-extract";
 export const WALLET_ALPHA_PATH = "/api/v1/wallet-alpha-profile";
+export const QUICK_VET_PATH = "/api/v1/quick-vet";
+export const BASE_GAS_ORACLE_PATH = "/api/v1/base-gas-oracle";
+export const URL_PHISHING_PATH = "/api/v1/url-phishing-check";
 
+export const QUICK_VET_DESCRIPTION =
+  "Ultra-fast micro-priced Base token pre-trade gate ($0.003 USDC via x402 or ETH/WETH). Returns instant ALLOW/CAUTION/BLOCK verdict, 0-100 structural risk score, EIP-1967 proxy flag, and SHA-256 attestation. Try free real sample: GET https://baseguard.xyz/api/v1/samples.";
+export const BASE_GAS_ORACLE_DESCRIPTION =
+  "Live Base Mainnet EIP-1559 gas fee & execution cost oracle ($0.002 USDC via x402 or ETH/WETH). Returns real-time block baseFee, recommended maxFeePerGas/maxPriorityFeePerGas, and USD cost estimates for ERC-20 transfers and DEX swaps. Try free real sample: GET https://baseguard.xyz/api/v1/samples.";
+export const URL_PHISHING_DESCRIPTION =
+  "SSRF-hardened Web3 dApp & URL phishing/drainer verifier ($0.005 USDC via x402 or ETH/WETH). Checks HTTPS/HSTS/CSP headers, punycode/lookalike Web3 brand spoofing, and wallet-drainer HTML script patterns with SHA-256 attestation. Try free real sample: GET https://baseguard.xyz/api/v1/samples.";
 export const TX_FIREWALL_DESCRIPTION =
-  "Pre-sign transaction calldata & approval drainer firewall on Base ($0.02 USDC via x402 or ETH/WETH). Decodes approve/setApprovalForAll/permit/transferFrom, flags MAX_UINT256 unlimited approvals, screens spenders via L6 Threat Consensus, and runs live eth_call revert simulation.";
+  "Pre-sign transaction calldata & approval drainer firewall on Base ($0.02 USDC via x402 or ETH/WETH). Decodes approve/setApprovalForAll/permit/transferFrom, flags MAX_UINT256 unlimited approvals, screens spenders via L6 Threat Consensus, and runs live eth_call revert simulation. Try free real sample: GET https://baseguard.xyz/api/v1/samples.";
 export const LAUNCH_RADAR_DESCRIPTION =
   "Live Base new token safety radar ($0.05 USDC via x402 or ETH/WETH). Returns liquidity-filtered active Base launches with flashloan trap screening and safety verdicts for sniper and trading agents.";
 export const X402_TRUST_DESCRIPTION =
-  "Third-party x402 endpoint trust & compliance verifier ($0.01 USDC via x402 or ETH/WETH). Probes SSRF-safe public URLs for HTTP 402 x402 schema validity, latency, and payTo wallet sanctions screening before your agent sends funds.";
+  "Third-party x402 endpoint trust & compliance verifier ($0.005 USDC via x402 or ETH/WETH). Probes SSRF-safe public URLs for HTTP 402 x402 schema validity, latency, and payTo wallet sanctions screening before your agent sends funds.";
 export const CLEAN_EXTRACT_DESCRIPTION =
-  "Token-saving SSRF-safe HTML-to-clean-text web extractor ($0.01 USDC via x402 or ETH/WETH). Strips scripts, styles, SVGs, and boilerplate, returning clean LLM-ready text plus exact token savings telemetry.";
+  "Token-saving SSRF-safe HTML-to-clean-text web extractor ($0.005 USDC via x402 or ETH/WETH). Strips scripts, styles, SVGs, and boilerplate, returning clean LLM-ready text, prompt-injection screening, and exact token savings telemetry.";
 export const WALLET_ALPHA_DESCRIPTION =
   "Base smart-money, whale, and smart-account wallet profiler ($0.03 USDC via x402 or ETH/WETH). Returns live ETH/USDC balances, outbound nonce, contract detection, walletTier classification, and sanctions flags.";
 
@@ -410,6 +431,30 @@ export const CLEAN_EXTRACT_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["in
       required: false,
       description: "Maximum characters to return (500-25000, default: 8000).",
       example: 8000,
+    },
+  },
+};
+
+export const BASE_GAS_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["inputSchema"]> = {
+  bodyType: "json",
+  bodyFields: {
+    chain: {
+      type: "string",
+      required: false,
+      enum: ["base-sepolia", "base"],
+      description: "Target Base network (default: base).",
+    },
+  },
+};
+
+export const URL_PHISHING_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["inputSchema"]> = {
+  bodyType: "json",
+  bodyFields: {
+    url: {
+      type: "string",
+      required: true,
+      description: "Public http(s) dApp or website URL to screen for phishing and wallet-drainer patterns.",
+      example: "https://baseguard.xyz",
     },
   },
 };

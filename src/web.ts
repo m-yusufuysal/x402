@@ -2,13 +2,16 @@ import type { RecentFeedItem } from "./cache.js";
 import type { AppConfig } from "./config.js";
 import type { MetricsSummary } from "./metrics.js";
 import {
+  BASE_GAS_ORACLE_PATH,
   BATCH_ENDPOINT_PATH,
   CLEAN_EXTRACT_PATH,
   COMPLIANCE_ENDPOINT_PATH,
   DEEP_ENDPOINT_PATH,
   LAUNCH_RADAR_PATH,
   PAID_ENDPOINT_PATH,
+  QUICK_VET_PATH,
   TX_FIREWALL_PATH,
+  URL_PHISHING_PATH,
   WALLET_ALPHA_PATH,
   X402_TRUST_PATH,
 } from "./schemas.js";
@@ -788,24 +791,24 @@ export function renderLandingHtml(
 
   const bodyHtml = `
     <section class="hero">
-      <span class="tag">9-ENDPOINT AUTONOMOUS AGENT COMMERCE SUITE // BASE MAINNET 8453</span>
-      <h1>The Pay-Per-Call Engine Every <em>Autonomous Agent Pays For.</em></h1>
+      <span class="tag">12-ENDPOINT AUTONOMOUS AGENT COMMERCE SUITE // $0.002–$0.08 // BASE MAINNET 8453</span>
+      <h1>The Pay-Per-Call Engine Every <em>Autonomous Agent Trusts.</em></h1>
       <p class="lead">
-        9 production microservices on Base Mainnet — <strong>Pre-Execution Token &amp; MEV Audits</strong>,
-        <strong>Pre-Sign Drainer Tx Firewall</strong>, <strong>Live Launch Radar</strong>,
-        <strong>x402 Endpoint Trust Verifier</strong>, <strong>Token-Saving Clean Web Extractor</strong>,
-        and <strong>Smart-Money Wallet Profiler</strong>. Zero API keys. Zero subscriptions.
-        Pay <strong>$0.01–$0.08</strong> per call via <code>HTTP 402 (x402 USDC)</code> or
-        <code>X-PAYMENT-ETH-TX (ETH/WETH)</code> with deterministic SHA-256 attestations and
-        <code>ownerJustification</code> CFO receipts.
+        12 production microservices on Base Mainnet starting at <strong>$0.002 USDC</strong> —
+        <strong>Base Gas Oracle ($0.002)</strong>, <strong>Quick-Vet Token Gate ($0.003)</strong>,
+        <strong>URL Phishing Shield ($0.005)</strong>, <strong>Clean Web Extractor ($0.005)</strong>,
+        <strong>x402 Trust Verifier ($0.005)</strong>, <strong>Pre-Sign Drainer Tx Firewall ($0.02)</strong>,
+        and <strong>6-Layer Deep Honeypot &amp; MEV Audits</strong>. Zero API keys.
+        Inspect real unredacted outputs at <a href="/api/v1/samples"><code>GET /api/v1/samples</code></a>
+        before paying via <code>x402 v2/v1 (USDC)</code> or <code>X-PAYMENT-ETH-TX (ETH/WETH)</code>.
       </p>
 
       <div class="trust-badges">
-        <span class="trust-badge"><b>●</b> 9 Paid x402 Services</span>
-        <span class="trust-badge"><b>✓</b> Coinbase CDP Facilitator</span>
-        <span class="trust-badge"><b>✓</b> Dual Rail: USDC + ETH/WETH</span>
-        <span class="trust-badge"><b>✓</b> Official MCP Registry Live</span>
-        <span class="trust-badge"><b>✓</b> Zero Charge on 400/500</span>
+        <span class="trust-badge"><b>●</b> 12 Paid x402 v2 Services</span>
+        <span class="trust-badge"><b>✓</b> Micro-Priced from $0.002</span>
+        <span class="trust-badge"><b>✓</b> Free Real Samples (/api/v1/samples)</span>
+        <span class="trust-badge"><b>✓</b> x402scan + Official MCP Registry</span>
+        <span class="trust-badge"><b>✓</b> Idempotency-Key &amp; Zero Charge on Error</span>
         <span class="trust-badge"><b>✓</b> SHA-256 Attested</span>
       </div>
 
@@ -944,35 +947,56 @@ export function renderLandingHtml(
         </div>
       </div>
 
-      <h2>Part II — Autonomous Agent Alpha &amp; Utility Suite (4 Paid Endpoints)</h2>
+      <h2>Part II — Micro-Priced High-Frequency &amp; Utility Suite (7 Paid Endpoints, $0.002–$0.05)</h2>
       <div class="grid">
         <div class="card card-featured">
-          <span class="tag tag-gold">06 // LIVE SNIPER ALPHA</span>
-          <div class="price">$0.05 <small>USDC or ETH/WETH</small></div>
-          <h3>Base Launch Safety Radar</h3>
-          <p class="muted"><code>POST ${LAUNCH_RADAR_PATH}</code></p>
-          <p class="muted">Live liquidity-filtered Base new token launches with automatic flashloan-trap screening and safety verdicts — built for sniper and trading agents.</p>
+          <span class="tag tag-gold">06 // EVERY-TX GAS ORACLE</span>
+          <div class="price">$0.002 <small>USDC or ETH/WETH</small></div>
+          <h3>Base EIP-1559 Gas Oracle</h3>
+          <p class="muted"><code>POST ${BASE_GAS_ORACLE_PATH}</code></p>
+          <p class="muted">Live Base block baseFee, recommended <code>maxFeePerGas</code> / priority fee, congestion level, and USD cost estimates for ERC-20 transfers &amp; DEX swaps.</p>
+        </div>
+        <div class="card card-featured">
+          <span class="tag tag-gold">07 // MICRO-BUDGET TOKEN GATE</span>
+          <div class="price">$0.003 <small>USDC or ETH/WETH</small></div>
+          <h3>Quick-Vet Pre-Trade Gate</h3>
+          <p class="muted"><code>POST ${QUICK_VET_PATH}</code></p>
+          <p class="muted">Ultra-fast (&lt;150ms) single-verdict <code>ALLOW</code> / <code>CAUTION</code> / <code>BLOCK</code> gate with proxy, mint &amp; blacklist flags — built for bots capped at &le;$0.005/call.</p>
         </div>
         <div class="card">
-          <span class="tag">07 // COPY-TRADING &amp; WHALE INTEL</span>
+          <span class="tag">08 // WEB3 DAPP PHISHING SHIELD</span>
+          <div class="price">$0.005 <small>USDC or ETH/WETH</small></div>
+          <h3>URL Phishing &amp; Drainer Check</h3>
+          <p class="muted"><code>POST ${URL_PHISHING_PATH}</code></p>
+          <p class="muted">SSRF-hardened dApp verifier checking HTTPS/HSTS/CSP, homograph Web3 brand spoofing, and wallet-drainer HTML script patterns.</p>
+        </div>
+        <div class="card">
+          <span class="tag">09 // AGENT-TO-AGENT TRUST</span>
+          <div class="price">$0.005 <small>USDC or ETH/WETH</small></div>
+          <h3>x402 Endpoint Trust Check</h3>
+          <p class="muted"><code>POST ${X402_TRUST_PATH}</code></p>
+          <p class="muted">SSRF-safe probe verifying any third-party x402 API's liveness, HTTP 402 schema validity, latency, and <code>payTo</code> wallet sanctions before your agent spends funds.</p>
+        </div>
+        <div class="card">
+          <span class="tag">10 // LLM TOKEN COST SAVER</span>
+          <div class="price">$0.005 <small>USDC or ETH/WETH</small></div>
+          <h3>Clean Web Text Extractor</h3>
+          <p class="muted"><code>POST ${CLEAN_EXTRACT_PATH}</code></p>
+          <p class="muted">SSRF-safe HTML-to-clean-text extractor stripping scripts, styles &amp; boilerplate with indirect prompt-injection screening and exact token savings telemetry.</p>
+        </div>
+        <div class="card">
+          <span class="tag">11 // COPY-TRADING &amp; WHALE INTEL</span>
           <div class="price">$0.03 <small>USDC or ETH/WETH</small></div>
           <h3>Wallet Alpha &amp; Whale Profiler</h3>
           <p class="muted"><code>POST ${WALLET_ALPHA_PATH}</code></p>
           <p class="muted">Instant Base wallet tiering (<code>WHALE</code>, <code>ACTIVE_TRADER</code>, <code>SMART_ACCOUNT</code>, <code>FRESH_WALLET</code>, <code>ILLICIT_FLAGGED</code>) with live ETH/USDC balances and nonce.</p>
         </div>
         <div class="card">
-          <span class="tag">08 // AGENT-TO-AGENT TRUST</span>
-          <div class="price">$0.01 <small>USDC or ETH/WETH</small></div>
-          <h3>x402 Endpoint Trust Check</h3>
-          <p class="muted"><code>POST ${X402_TRUST_PATH}</code></p>
-          <p class="muted">SSRF-safe probe verifying any third-party x402 API's liveness, HTTP 402 schema validity, latency, and <code>payTo</code> wallet sanctions before your agent spends funds.</p>
-        </div>
-        <div class="card">
-          <span class="tag">09 // LLM TOKEN COST SAVER</span>
-          <div class="price">$0.01 <small>USDC or ETH/WETH</small></div>
-          <h3>Clean Web Text Extractor</h3>
-          <p class="muted"><code>POST ${CLEAN_EXTRACT_PATH}</code></p>
-          <p class="muted">SSRF-safe HTML-to-clean-text extractor stripping scripts, styles, SVGs, and boilerplate — returns clean LLM-ready text plus exact token savings telemetry.</p>
+          <span class="tag tag-gold">12 // LIVE SNIPER ALPHA</span>
+          <div class="price">$0.05 <small>USDC or ETH/WETH</small></div>
+          <h3>Base Launch Safety Radar</h3>
+          <p class="muted"><code>POST ${LAUNCH_RADAR_PATH}</code></p>
+          <p class="muted">Live liquidity-filtered Base new token launches with automatic flashloan-trap screening and safety verdicts — built for sniper and trading agents.</p>
         </div>
       </div>
     </section>

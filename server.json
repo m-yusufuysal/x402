@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "xyz.baseguard/x402-token-risk-oracle",
-  "description": "9 pay-per-call Base AI agent services: token audit, tx firewall, launch radar, x402 trust & more.",
-  "version": "1.2.0",
+  "description": "12 pay-per-call Base AI agent services ($0.002-$0.08): quick-vet, gas oracle, tx firewall & more.",
+  "version": "1.3.0",
   "websiteUrl": "https://baseguard.xyz",
   "repository": {
     "url": "https://github.com/m-yusufuysal/x402",

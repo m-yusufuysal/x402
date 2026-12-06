@@ -3,6 +3,9 @@ import { GEO_GUIDES } from "./guides.js";
 import { RESEARCH_ARTICLES } from "./research.js";
 import { FEATURED_BASE_TOKENS } from "./web.js";
 import {
+  BASE_GAS_INPUT_SCHEMA,
+  BASE_GAS_ORACLE_DESCRIPTION,
+  BASE_GAS_ORACLE_PATH,
   BATCH_ENDPOINT_DESCRIPTION,
   BATCH_ENDPOINT_INPUT_SCHEMA,
   BATCH_ENDPOINT_OUTPUT_SCHEMA,
@@ -22,9 +25,14 @@ import {
   PAID_ENDPOINT_INPUT_SCHEMA,
   PAID_ENDPOINT_OUTPUT_SCHEMA,
   PAID_ENDPOINT_PATH,
+  QUICK_VET_DESCRIPTION,
+  QUICK_VET_PATH,
   TX_FIREWALL_DESCRIPTION,
   TX_FIREWALL_INPUT_SCHEMA,
   TX_FIREWALL_PATH,
+  URL_PHISHING_DESCRIPTION,
+  URL_PHISHING_INPUT_SCHEMA,
+  URL_PHISHING_PATH,
   WALLET_ALPHA_DESCRIPTION,
   WALLET_ALPHA_PATH,
   X402_TRUST_DESCRIPTION,
@@ -406,8 +414,8 @@ export function buildBazaarManifest(config: AppConfig) {
         description: X402_TRUST_DESCRIPTION,
         mimeType: "application/json",
         pricing: {
-          priceUsd: "$0.01",
-          maxAmountRequired: "10000",
+          priceUsd: "$0.005",
+          maxAmountRequired: "5000",
           asset: config.networkMeta.usdcAddress,
           assetSymbol: "USDC",
           network: config.network,
@@ -425,8 +433,8 @@ export function buildBazaarManifest(config: AppConfig) {
         description: CLEAN_EXTRACT_DESCRIPTION,
         mimeType: "application/json",
         pricing: {
-          priceUsd: "$0.01",
-          maxAmountRequired: "10000",
+          priceUsd: "$0.005",
+          maxAmountRequired: "5000",
           asset: config.networkMeta.usdcAddress,
           assetSymbol: "USDC",
           network: config.network,
@@ -454,6 +462,63 @@ export function buildBazaarManifest(config: AppConfig) {
         },
         guarantees: { deterministic: true, typicalLatencyMs: 350, attestation: "sha256" },
         inputSchema: { type: "http", method: "POST", ...PAID_ENDPOINT_INPUT_SCHEMA },
+      },
+      {
+        resource: `${config.publicBaseUrl}${QUICK_VET_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description: QUICK_VET_DESCRIPTION,
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: "$0.003",
+          maxAmountRequired: "3000",
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 140, attestation: "sha256" },
+        inputSchema: { type: "http", method: "POST", ...PAID_ENDPOINT_INPUT_SCHEMA },
+      },
+      {
+        resource: `${config.publicBaseUrl}${BASE_GAS_ORACLE_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description: BASE_GAS_ORACLE_DESCRIPTION,
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: "$0.002",
+          maxAmountRequired: "2000",
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 120, attestation: "sha256" },
+        inputSchema: { type: "http", method: "POST", ...BASE_GAS_INPUT_SCHEMA },
+      },
+      {
+        resource: `${config.publicBaseUrl}${URL_PHISHING_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description: URL_PHISHING_DESCRIPTION,
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: "$0.005",
+          maxAmountRequired: "5000",
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 380, attestation: "sha256" },
+        inputSchema: { type: "http", method: "POST", ...URL_PHISHING_INPUT_SCHEMA },
       },
     ],
   };
@@ -609,6 +674,19 @@ export function buildOpenApiSpec(config: AppConfig) {
           summary: "Free live summary feed of recently audited Base tokens",
           security: [],
           responses: { "200": { description: "Recent token risk summaries" } },
+        },
+      },
+      "/api/v1/samples": {
+        get: {
+          operationId: "getFreeSamples",
+          summary: "Free unredacted real sample responses with verifiable SHA-256 attestations (try before paying)",
+          security: [],
+          responses: {
+            "200": {
+              description: "Unredacted real response samples",
+              content: { "application/json": { schema: { type: "object" } } },
+            },
+          },
         },
       },
       [PAID_ENDPOINT_PATH]: {
@@ -1087,6 +1165,170 @@ export function buildOpenApiSpec(config: AppConfig) {
           },
         },
       },
+      [QUICK_VET_PATH]: {
+        post: {
+          operationId: "quickVet",
+          summary: "Ultra-fast micro-priced Base token pre-trade gate ($0.003 USDC)",
+          description: QUICK_VET_DESCRIPTION,
+          "x-x402-pricing": {
+            priceUsd: "$0.003",
+            maxAmountRequired: "3000",
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["address"],
+                  properties: {
+                    address: { type: "string", example: config.networkMeta.usdcAddress },
+                    chain: { type: "string", enum: ["base", "base-sepolia"] },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "Fast ALLOW/CAUTION/BLOCK verdict with SHA-256 attestation",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["schemaVersion", "deterministic", "tier", "target", "risk", "signals", "attestation", "ownerJustification", "billing"],
+                    properties: {
+                      schemaVersion: { type: "string" },
+                      deterministic: { type: "boolean" },
+                      tier: { type: "string", enum: ["quick-vet"] },
+                      target: { type: "object" },
+                      risk: { type: "object", properties: { score: { type: "number" }, verdict: { type: "string" }, recommendedAction: { type: "string" } } },
+                      signals: { type: "object" },
+                      attestation: { type: "object" },
+                      ownerJustification: { type: "object" },
+                      billing: { type: "object" },
+                    },
+                  },
+                },
+              },
+            },
+            "402": { description: "HTTP 402 Payment Required" },
+            "400": { description: "Invalid address (payment not settled)" },
+          },
+        },
+      },
+      [BASE_GAS_ORACLE_PATH]: {
+        post: {
+          operationId: "baseGasOracle",
+          summary: "Live Base Mainnet EIP-1559 gas fee & USD swap cost oracle ($0.002 USDC)",
+          description: BASE_GAS_ORACLE_DESCRIPTION,
+          "x-x402-pricing": {
+            priceUsd: "$0.002",
+            maxAmountRequired: "2000",
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          requestBody: {
+            required: false,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    chain: { type: "string", enum: ["base", "base-sepolia"] },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "Live Base EIP-1559 gas quote & USD tx cost estimates",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["schemaVersion", "deterministic", "tier", "network", "gas", "estimatedTxCostUsd", "attestation", "ownerJustification", "billing"],
+                    properties: {
+                      schemaVersion: { type: "string" },
+                      deterministic: { type: "boolean" },
+                      tier: { type: "string", enum: ["base-gas-oracle"] },
+                      network: { type: "object" },
+                      gas: { type: "object" },
+                      estimatedTxCostUsd: { type: "object" },
+                      attestation: { type: "object" },
+                      ownerJustification: { type: "object" },
+                      billing: { type: "object" },
+                    },
+                  },
+                },
+              },
+            },
+            "402": { description: "HTTP 402 Payment Required" },
+          },
+        },
+      },
+      [URL_PHISHING_PATH]: {
+        post: {
+          operationId: "urlPhishingCheck",
+          summary: "SSRF-hardened Web3 dApp & URL phishing/drainer verifier ($0.005 USDC)",
+          description: URL_PHISHING_DESCRIPTION,
+          "x-x402-pricing": {
+            priceUsd: "$0.005",
+            maxAmountRequired: "5000",
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["url"],
+                  properties: {
+                    url: { type: "string", format: "uri" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "Deterministic Web3 URL phishing & drainer verdict",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["schemaVersion", "deterministic", "tier", "targetUrl", "host", "reachable", "securityHeaders", "risk", "findings", "attestation", "ownerJustification", "billing"],
+                    properties: {
+                      schemaVersion: { type: "string" },
+                      deterministic: { type: "boolean" },
+                      tier: { type: "string", enum: ["url-phishing-check"] },
+                      targetUrl: { type: "string" },
+                      host: { type: "string" },
+                      reachable: { type: "boolean" },
+                      securityHeaders: { type: "object" },
+                      risk: { type: "object" },
+                      findings: { type: "array", items: { type: "string" } },
+                      attestation: { type: "object" },
+                      ownerJustification: { type: "object" },
+                      billing: { type: "object" },
+                    },
+                  },
+                },
+              },
+            },
+            "402": { description: "HTTP 402 Payment Required" },
+            "400": { description: "Invalid or unsafe URL (payment not settled)" },
+          },
+        },
+      },
     },
   };
 }
@@ -1155,12 +1397,12 @@ export function buildWellKnownX402(config: AppConfig) {
       exampleResponse: { count: 5, tokens: [{ symbol: "TOKEN", liquidityUsd: 25000, flashloanTrapRisk: false, safetyVerdict: "CAUTION" }] },
     },
     [X402_TRUST_PATH]: {
-      whenToUse: "USE BEFORE paying an untrusted third-party x402 API to verify HTTP 402 schema validity, liveness, and payTo sanctions ($0.01).",
+      whenToUse: "USE BEFORE paying an untrusted third-party x402 API to verify HTTP 402 schema validity, liveness, and payTo sanctions ($0.005).",
       exampleRequest: { url: `${config.publicBaseUrl}${PAID_ENDPOINT_PATH}`, method: "POST" },
       exampleResponse: { reachable: true, isValidX402: true, trust: { trustScore: 100, verdict: "SAFE", recommendedAction: "ALLOW" } },
     },
     [CLEAN_EXTRACT_PATH]: {
-      whenToUse: "USE WHEN fetching external web pages to cut LLM input tokens by ~80% with DNS-rebinding SSRF and indirect prompt-injection defense ($0.01).",
+      whenToUse: "USE WHEN fetching external web pages to cut LLM input tokens by ~80% with DNS-rebinding SSRF and indirect prompt-injection defense ($0.005).",
       exampleRequest: { url: `${config.publicBaseUrl}/docs`, maxChars: 6000 },
       exampleResponse: { tokenSavings: { tokensSaved: 3200 }, promptInjectionSignals: { detected: false, severity: "NONE" } },
     },
@@ -1168,6 +1410,21 @@ export function buildWellKnownX402(config: AppConfig) {
       whenToUse: "USE BEFORE copy-trading or profiling a Base wallet to classify whale, smart-account, fresh-wallet, or illicit status ($0.03).",
       exampleRequest: { address: config.payTo, chain: config.network },
       exampleResponse: { profile: { walletTier: "ACTIVE_TRADER", isSanctioned: false } },
+    },
+    [QUICK_VET_PATH]: {
+      whenToUse: "USE FOR ultra-cheap (<$0.005) pre-trade Base token screening with instant ALLOW/CAUTION/BLOCK verdict and proxy/blacklist flags ($0.003). Try free sample: GET /api/v1/samples.",
+      exampleRequest: { address: config.networkMeta.usdcAddress, chain: config.network },
+      exampleResponse: { risk: { score: 0, verdict: "SAFE", recommendedAction: "ALLOW" }, signals: { isUpgradeableProxy: false } },
+    },
+    [BASE_GAS_ORACLE_PATH]: {
+      whenToUse: "USE BEFORE sending any Base transaction to get live EIP-1559 baseFee, maxFeePerGas, congestion level, and USD swap cost estimates ($0.002).",
+      exampleRequest: { chain: config.network },
+      exampleResponse: { gas: { baseFeePerGasGwei: 0.01, congestionLevel: "LOW" }, estimatedTxCostUsd: { dexSwap185kGas: 0.0069 } },
+    },
+    [URL_PHISHING_PATH]: {
+      whenToUse: "USE BEFORE connecting a wallet or opening a Web3 dApp URL to detect homograph brand spoofing, missing HTTPS/HSTS, and wallet-drainer scripts ($0.005).",
+      exampleRequest: { url: config.publicBaseUrl },
+      exampleResponse: { risk: { score: 0, verdict: "SAFE", recommendedAction: "ALLOW" }, findings: [] },
     },
   };
 
@@ -1445,9 +1702,12 @@ export function buildMcpServerCard(config: AppConfig) {
       { name: "batch_risk_audit", priceUsd: config.batchPriceUsd },
       { name: "tx_firewall", priceUsd: "$0.02" },
       { name: "launch_radar", priceUsd: "$0.05" },
-      { name: "x402_trust_check", priceUsd: "$0.01" },
-      { name: "clean_extract", priceUsd: "$0.01" },
+      { name: "x402_trust_check", priceUsd: "$0.005" },
+      { name: "clean_extract", priceUsd: "$0.005" },
       { name: "wallet_alpha_profile", priceUsd: "$0.03" },
+      { name: "quick_vet", priceUsd: "$0.003" },
+      { name: "base_gas_oracle", priceUsd: "$0.002" },
+      { name: "url_phishing_check", priceUsd: "$0.005" },
     ],
   };
 }
