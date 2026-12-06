@@ -183,7 +183,7 @@ export function createApp(options: CreateAppOptions): {
 
   const app = express();
   app.disable("x-powered-by");
-  app.set("trust proxy", true);
+  app.set("trust proxy", 1);
   app.use(express.json({ limit: "64kb" }));
 
   // CORS + Agent-friendly discovery + Hardened HTTP Security Headers
@@ -238,7 +238,8 @@ export function createApp(options: CreateAppOptions): {
     const normalizedPath = req.path.replace(/\/+$/, "").toLowerCase() || "/";
     const isPaidRoute = req.method.toUpperCase() === "POST" && normalizedPath in paidMicroUsdcMap;
     const limiter = isPaidRoute ? paidRateLimiter : freeRateLimiter;
-    const clientIp = req.ip || req.socket.remoteAddress || "unknown";
+    const cfConnectingIp = req.header("cf-ray") ? req.header("cf-connecting-ip")?.trim() : undefined;
+    const clientIp = cfConnectingIp || req.ip || req.socket.remoteAddress || "unknown";
     const verdict = limiter.consume(clientIp);
     res.setHeader("X-RateLimit-Limit", String(verdict.limit));
     res.setHeader("X-RateLimit-Remaining", String(verdict.remaining));
@@ -1389,6 +1390,15 @@ ${entries}
         });
         return;
       }
+      if (lookup.status === "IN_FLIGHT") {
+        res.setHeader("Retry-After", "1");
+        res.status(409).json({
+          error: "IDEMPOTENCY_KEY_IN_PROGRESS",
+          message:
+            "A paid request with this Idempotency-Key is currently in progress; retry shortly without re-paying.",
+        });
+        return;
+      }
       if (lookup.status === "HIT") {
         res.setHeader("Idempotency-Key", validKey);
         res.setHeader("X-Idempotency-Replayed", "true");
@@ -1397,15 +1407,39 @@ ${entries}
         return;
       }
 
-      // On MISS, capture successful 2xx JSON payload so subsequent retries replay cleanly
+      // On MISS: lock in-flight if carrying a payment header to block concurrent double-charge races,
+      // and commit to IdempotencyStore ONLY on res.on("finish") with 2xx AFTER x402/ETH settlement succeeds.
+      const hasPaymentAttempt = Boolean(
+        req.header("X-PAYMENT") || req.header("PAYMENT-SIGNATURE") || req.header("X-PAYMENT-ETH-TX")
+      );
+      if (hasPaymentAttempt) {
+        idempotencyStore.acquireInFlight(normalizedPath, validKey, bodyHash);
+      }
+
+      let captured2xxBody: unknown = undefined;
+      let captured2xxStatus = 200;
       const origJsonForIdem = res.json.bind(res);
       res.json = ((body: unknown) => {
         if (res.statusCode >= 200 && res.statusCode < 300) {
-          idempotencyStore.save(normalizedPath, validKey, bodyHash, res.statusCode, body);
+          captured2xxBody = body;
+          captured2xxStatus = res.statusCode;
           res.setHeader("Idempotency-Key", validKey);
         }
         return origJsonForIdem(body);
       }) as Response["json"];
+
+      res.on("finish", () => {
+        if (res.statusCode >= 200 && res.statusCode < 300 && captured2xxBody !== undefined) {
+          idempotencyStore.save(normalizedPath, validKey, bodyHash, captured2xxStatus, captured2xxBody);
+        } else if (hasPaymentAttempt) {
+          idempotencyStore.releaseInFlight(normalizedPath, validKey);
+        }
+      });
+      res.on("close", () => {
+        if (!res.writableEnded && hasPaymentAttempt) {
+          idempotencyStore.releaseInFlight(normalizedPath, validKey);
+        }
+      });
     }
 
     const ethTxHeader = req.header("X-PAYMENT-ETH-TX");

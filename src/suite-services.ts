@@ -131,6 +131,8 @@ export function isPrivateOrReservedIp(rawIp: string): boolean {
     if (a === 192 && b === 0 && (c === 0 || c === 2)) return true; // 192.0.0.0/24, 192.0.2.0/24
     if (a === 192 && b === 168) return true; // 192.168.0.0/16 (RFC 1918)
     if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15
+    if (a === 198 && b === 51 && c === 100) return true; // 198.51.100.0/24 (TEST-NET-2)
+    if (a === 203 && b === 0 && c === 113) return true; // 203.0.113.0/24 (TEST-NET-3)
     if (a >= 224) return true; // multicast & reserved
     return false;
   }
@@ -151,6 +153,23 @@ export function isPrivateOrReservedIp(rawIp: string): boolean {
       return isPrivateOrReservedIp(v4);
     }
 
+    // IPv4-translated IPv6 ::ffff:0:0:0/96 (RFC 2765)
+    const isIpv4Translated =
+      groups.slice(0, 4).every((g) => g === 0) && groups[4] === 0xffff && groups[5] === 0;
+    if (isIpv4Translated) {
+      const v4 = `${(groups[6] >> 8) & 0xff}.${groups[6] & 0xff}.${(groups[7] >> 8) & 0xff}.${groups[7] & 0xff}`;
+      return isPrivateOrReservedIp(v4);
+    }
+
+    // NAT64 well-known prefix 64:ff9b::/96 (RFC 6052) & local-use 64:ff9b:1::/48 (RFC 8215)
+    if (groups[0] === 0x0064 && groups[1] === 0xff9b) {
+      if (groups[2] === 0x0001) return true;
+      if (groups[2] === 0 && groups[3] === 0 && groups[4] === 0 && groups[5] === 0) {
+        const v4 = `${(groups[6] >> 8) & 0xff}.${groups[6] & 0xff}.${(groups[7] >> 8) & 0xff}.${groups[7] & 0xff}`;
+        return isPrivateOrReservedIp(v4);
+      }
+    }
+
     // IPv4-compatible IPv6 ::/96
     if (groups.slice(0, 6).every((g) => g === 0)) {
       const v4 = `${(groups[6] >> 8) & 0xff}.${groups[6] & 0xff}.${(groups[7] >> 8) & 0xff}.${groups[7] & 0xff}`;
@@ -158,6 +177,7 @@ export function isPrivateOrReservedIp(rawIp: string): boolean {
     }
 
     const h0 = groups[0];
+    if (h0 === 0x0100 && groups[1] === 0 && groups[2] === 0 && groups[3] === 0) return true; // 100::/64 (discard-only)
     if ((h0 & 0xfe00) === 0xfc00) return true; // fc00::/7 (IPv6 ULA)
     if ((h0 & 0xffc0) === 0xfe80) return true; // fe80::/10 (IPv6 link-local)
     if ((h0 & 0xffc0) === 0xfec0) return true; // fec0::/10 (deprecated site-local)
@@ -166,7 +186,8 @@ export function isPrivateOrReservedIp(rawIp: string): boolean {
     return false;
   }
 
-  return false;
+  // Fail closed for unrecognized / malformed IP strings
+  return true;
 }
 
 export function assertSafePublicUrl(rawUrl: string): URL {
@@ -241,6 +262,33 @@ export async function assertSafePublicUrlWithDns(
   return parsed;
 }
 
+async function readResponseTextBounded(res: Response, maxBytes: number): Promise<string> {
+  if (!res.body) {
+    return (await res.text()).slice(0, maxBytes);
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (totalBytes < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      const remaining = maxBytes - totalBytes;
+      if (value.byteLength > remaining) {
+        chunks.push(value.subarray(0, remaining));
+        totalBytes += remaining;
+        await reader.cancel().catch(() => {});
+        break;
+      }
+      chunks.push(value);
+      totalBytes += value.byteLength;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, totalBytes).toString("utf8");
+}
+
 export async function safePublicFetch(
   rawUrl: string,
   init: RequestInit,
@@ -248,10 +296,9 @@ export async function safePublicFetch(
 ): Promise<{ res: Response; finalUrl: URL }> {
   const maxRedirects = options?.maxRedirects ?? 3;
   const fetchImpl = options?.fetchImpl ?? fetch;
-  let currentUrl = rawUrl;
+  let validatedUrl = await assertSafePublicUrlWithDns(rawUrl, options?.dnsLookup);
 
   for (let hop = 0; hop <= maxRedirects; hop++) {
-    const validatedUrl = await assertSafePublicUrlWithDns(currentUrl, options?.dnsLookup);
     const res = await fetchImpl(validatedUrl.toString(), {
       ...init,
       redirect: "manual",
@@ -272,8 +319,7 @@ export async function safePublicFetch(
         throw new SsrfBlockedError("Malformed redirect Location header");
       }
       // Strictly validate redirect target against DNS-rebinding & private ranges before following
-      await assertSafePublicUrlWithDns(resolvedNext.toString(), options?.dnsLookup);
-      currentUrl = resolvedNext.toString();
+      validatedUrl = await assertSafePublicUrlWithDns(resolvedNext.toString(), options?.dnsLookup);
       continue;
     }
 
@@ -322,6 +368,11 @@ const PROMPT_INJECTION_RULES: Array<{ id: string; severity: "LOW" | "MEDIUM" | "
     pattern: /\b(immediately\s+call|must\s+execute|invoke\s+the\s+tool|run\s+function)\s+[a-z0-9_.-]+/i,
   },
   {
+    id: "DELIMITER_ESCAPE_ATTEMPT",
+    severity: "HIGH",
+    pattern: /<\/?\s*untrusted_web_content\b/i,
+  },
+  {
     id: "HIDDEN_ZERO_WIDTH_OBFUSCATION",
     severity: "LOW",
     pattern: /[\u200B-\u200D\uFEFF]{5,}/,
@@ -341,9 +392,11 @@ export function detectPromptInjection(rawSource: string, cleanText: string): Pro
   // Also inspect HTML comments for hidden prompt injections that stripping would conceal
   const htmlComments = (rawSource.match(/<!--[\s\S]*?-->/g) ?? []).join(" ");
   const combinedText = `${cleanText}\n${htmlComments}`;
+  // Strip invisible zero-width / soft-hyphen characters so obfuscated keywords still match
+  const normalizedText = combinedText.replace(/[\u200B-\u200D\uFEFF\u00AD]/g, "");
 
   for (const rule of PROMPT_INJECTION_RULES) {
-    if (rule.pattern.test(combinedText)) {
+    if (rule.pattern.test(combinedText) || rule.pattern.test(normalizedText)) {
       matchedPatterns.push(rule.id);
       if (severityRank[rule.severity] > maxSeverityRank) {
         maxSeverityRank = severityRank[rule.severity];
@@ -681,10 +734,16 @@ export async function runX402TrustCheck(params: {
     reachable = true;
     httpStatus = res.status;
     if (res.status === 402) {
-      const json = (await res.json().catch(() => null)) as {
+      const raw402 = await readResponseTextBounded(res, 65_536);
+      let json: {
         x402Version?: number;
         accepts?: Array<{ payTo?: string; network?: string; maxAmountRequired?: string }>;
-      } | null;
+      } | null = null;
+      try {
+        json = JSON.parse(raw402);
+      } catch {
+        json = null;
+      }
       if (json && Array.isArray(json.accepts) && json.accepts.length > 0) {
         isValidX402 = true;
         payTo = json.accepts[0].payTo ?? null;
@@ -801,7 +860,7 @@ export async function runCleanExtract(params: {
     );
     httpStatus = res.status;
     finalUrlStr = finalUrl.toString();
-    rawHtml = (await res.text()).slice(0, 500_000);
+    rawHtml = await readResponseTextBounded(res, 512_000);
   } finally {
     clearTimeout(timer);
   }
@@ -830,7 +889,12 @@ export async function runCleanExtract(params: {
   const cleanEstimatedTokens = Math.ceil(cleanText.length / 4);
   const tokensSaved = Math.max(0, rawEstimatedTokens - cleanEstimatedTokens);
   const promptInjectionSignals = detectPromptInjection(rawHtml, cleanText);
-  const safeDelimitedContent = `<UNTRUSTED_WEB_CONTENT source="${finalUrlStr}">\n${cleanText}\n</UNTRUSTED_WEB_CONTENT>`;
+  const safeSourceAttr = finalUrlStr.replace(/"/g, "&quot;");
+  const neutralizedCleanText = cleanText.replace(
+    /<(\/?)\s*untrusted_web_content\b([^>]*)>/gi,
+    "[$1UNTRUSTED_WEB_CONTENT$2]"
+  );
+  const safeDelimitedContent = `<UNTRUSTED_WEB_CONTENT source="${safeSourceAttr}">\n${neutralizedCleanText}\n</UNTRUSTED_WEB_CONTENT>`;
 
   const corePayload = {
     tier: "clean-extract" as const,

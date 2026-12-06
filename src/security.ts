@@ -93,17 +93,20 @@ export interface IdempotencyEntry {
 export type IdempotencyLookupResult =
   | { status: "MISS" }
   | { status: "HIT"; entry: IdempotencyEntry }
+  | { status: "IN_FLIGHT" }
   | { status: "CONFLICT" };
 
 /**
  * Memory-bounded Idempotency-Key response cache for paid x402 endpoints.
- * Prevents double-charging autonomous agents on network retries by returning
- * the exact same SHA-256 attested response before invoking x402 settlement.
+ * Prevents double-charging autonomous agents on network retries and concurrent
+ * duplicate requests by tracking in-flight keys and returning the exact same
+ * SHA-256 attested response before invoking x402 settlement.
  */
 export class IdempotencyStore {
   private readonly ttlMs: number;
   private readonly maxEntries: number;
   private readonly entries = new Map<string, IdempotencyEntry>();
+  private readonly inFlight = new Map<string, { bodyHash: string; startedAt: number }>();
 
   constructor(options?: { ttlMs?: number; maxEntries?: number }) {
     this.ttlMs = Math.max(1_000, options?.ttlMs ?? 10 * 60 * 1_000);
@@ -136,17 +139,50 @@ export class IdempotencyStore {
   ): IdempotencyLookupResult {
     const composite = this.compositeKey(normalizedPath, key);
     const existing = this.entries.get(composite);
-    if (!existing) {
-      return { status: "MISS" };
+    if (existing) {
+      if (nowMs >= existing.expiresAt) {
+        this.entries.delete(composite);
+      } else if (existing.bodyHash !== bodyHash) {
+        return { status: "CONFLICT" };
+      } else {
+        return { status: "HIT", entry: existing };
+      }
     }
-    if (nowMs >= existing.expiresAt) {
-      this.entries.delete(composite);
-      return { status: "MISS" };
+
+    const active = this.inFlight.get(composite);
+    if (active) {
+      // Expire stale in-flight locks after 65s (exceeds 60s x402 maxTimeoutSeconds)
+      if (nowMs - active.startedAt >= 65_000) {
+        this.inFlight.delete(composite);
+      } else if (active.bodyHash !== bodyHash) {
+        return { status: "CONFLICT" };
+      } else {
+        return { status: "IN_FLIGHT" };
+      }
     }
-    if (existing.bodyHash !== bodyHash) {
-      return { status: "CONFLICT" };
+
+    return { status: "MISS" };
+  }
+
+  acquireInFlight(
+    normalizedPath: string,
+    key: string,
+    bodyHash: string,
+    nowMs: number = Date.now()
+  ): void {
+    const composite = this.compositeKey(normalizedPath, key);
+    if (!this.inFlight.has(composite) && this.inFlight.size >= this.maxEntries) {
+      const oldest = this.inFlight.keys().next().value;
+      if (oldest !== undefined) {
+        this.inFlight.delete(oldest);
+      }
     }
-    return { status: "HIT", entry: existing };
+    this.inFlight.set(composite, { bodyHash, startedAt: nowMs });
+  }
+
+  releaseInFlight(normalizedPath: string, key: string): void {
+    const composite = this.compositeKey(normalizedPath, key);
+    this.inFlight.delete(composite);
   }
 
   save(
@@ -158,6 +194,7 @@ export class IdempotencyStore {
     nowMs: number = Date.now()
   ): void {
     const composite = this.compositeKey(normalizedPath, key);
+    this.inFlight.delete(composite);
     if (this.entries.has(composite)) {
       this.entries.delete(composite);
     } else if (this.entries.size >= this.maxEntries) {

@@ -22,6 +22,29 @@ export function estimateMarkdownTokens(markdown: string): number {
   return Math.max(1, Math.ceil(Buffer.byteLength(markdown, "utf8") / 4));
 }
 
+function parseAcceptQuality(acceptHeader: string, mediaType: string): number {
+  const ranges = acceptHeader.split(",");
+  let bestQ = -1;
+  for (const rawRange of ranges) {
+    const parts = rawRange
+      .trim()
+      .toLowerCase()
+      .split(";")
+      .map((p) => p.trim());
+    if (parts[0] !== mediaType) continue;
+    let q = 1;
+    for (let i = 1; i < parts.length; i++) {
+      if (parts[i].startsWith("q=")) {
+        const parsed = Number(parts[i].slice(2));
+        q = Number.isFinite(parsed) && parsed >= 0 && parsed <= 1 ? parsed : 0;
+        break;
+      }
+    }
+    if (q > bestQ) bestQ = q;
+  }
+  return bestQ;
+}
+
 export function wantsMarkdown(req: Request): boolean {
   if (req.path.toLowerCase().endsWith(".md")) {
     return true;
@@ -30,8 +53,12 @@ export function wantsMarkdown(req: Request): boolean {
   if (!accept.includes("text/markdown")) {
     return false;
   }
-  // Respect explicit q=0 rejection (e.g., text/markdown;q=0)
-  if (/text\/markdown\s*;\s*q=0(?:\.0+)?(?:\s|,|$)/.test(accept)) {
+  const mdQ = parseAcceptQuality(accept, "text/markdown");
+  if (mdQ <= 0) {
+    return false;
+  }
+  const htmlQ = parseAcceptQuality(accept, "text/html");
+  if (htmlQ > mdQ) {
     return false;
   }
   return true;
