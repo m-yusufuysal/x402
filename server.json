@@ -1,39 +1,17 @@
 {
-  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-07-09/server.schema.json",
-  "name": "io.github.baseguard/x402-token-risk-oracle",
-  "description": "Autonomous x402 pay-per-call on-chain token, EIP-1967 proxy, DEX liquidity & honeypot risk oracle on Base (USDC micro-payments, zero API keys).",
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "xyz.baseguard/x402-token-risk-oracle",
+  "description": "Pay-per-call Base token security, EIP-1967 proxy, honeypot, MEV & OFAC wallet oracle via x402.",
   "version": "1.0.0",
+  "websiteUrl": "https://baseguard.xyz",
   "repository": {
     "url": "https://github.com/m-yusufuysal/x402",
     "source": "github"
   },
-  "packages": [
+  "remotes": [
     {
-      "registry_name": "npm",
-      "name": "x402-token-risk-oracle",
-      "version": "1.0.0",
-      "runtime_hint": "npx",
-      "package_arguments": [],
-      "environment_variables": [
-        {
-          "name": "API_BASE_URL",
-          "description": "Public HTTPS URL of BaseGuard Token Risk Oracle",
-          "is_required": false,
-          "default": "https://baseguard.xyz"
-        },
-        {
-          "name": "X402_NETWORK",
-          "description": "Base settlement network (base or base-sepolia)",
-          "is_required": false,
-          "default": "base"
-        },
-        {
-          "name": "BUYER_PRIVATE_KEY",
-          "description": "Optional 0x-prefixed EVM private key funded with Base USDC for automatic x402 payments",
-          "is_required": false,
-          "is_secret": true
-        }
-      ]
+      "type": "streamable-http",
+      "url": "https://baseguard.xyz/mcp"
     }
   ]
 }
