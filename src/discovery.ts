@@ -1779,6 +1779,8 @@ export function buildSitemapXml(config: AppConfig): string {
     { loc: `${config.publicBaseUrl}/guides`, priority: "0.95" },
     { loc: `${config.publicBaseUrl}/guides.md`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/research`, priority: "0.95" },
+    { loc: `${config.publicBaseUrl}/research/weekly-base-threat-report`, priority: "0.95" },
+    { loc: `${config.publicBaseUrl}/research/weekly-base-threat-report.md`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/research.md`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/feed.json`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/benchmarks`, priority: "0.95" },

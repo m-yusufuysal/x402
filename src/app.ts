@@ -121,6 +121,11 @@ import {
   renderResearchIndexMarkdown,
 } from "./research.js";
 import {
+  getWeeklyBaseThreatReport,
+  renderWeeklyReportHtml,
+  renderWeeklyReportMarkdown,
+} from "./weekly-report.js";
+import {
   buildBenchmarksJson,
   buildInstallScript,
   buildSkillMarkdown,
@@ -681,6 +686,37 @@ ${entries}
     res.setHeader("Cache-Control", "public, max-age=300");
     res.send(renderGeoGuideHtml(config, guide));
   });
+
+  // Automated Live Weekly Base Threat & Honeypot Report (HTML + Markdown + JSON)
+  app.get("/api/v1/weekly-report.json", async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const report = await getWeeklyBaseThreatReport(config);
+      res.setHeader("Cache-Control", "public, max-age=1800");
+      res.json(report);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get(
+    ["/research/weekly-base-threat-report", "/research/weekly-base-threat-report.md"],
+    async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const report = await getWeeklyBaseThreatReport(config);
+        const isMdExt = req.path.toLowerCase().endsWith(".md");
+        if (isMdExt || wantsMarkdown(req)) {
+          sendMarkdown(res, renderWeeklyReportMarkdown(report, config), "public, max-age=1800");
+          return;
+        }
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.setHeader("Vary", "Accept");
+        res.setHeader("Cache-Control", "public, max-age=1800");
+        res.send(renderWeeklyReportHtml(report, config));
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
 
   // Scientific GEO Research Blog (/research, /research/:slug, .md negotiation & /feed.json)
   app.get(["/research", "/research.md"], (req: Request, res: Response) => {
