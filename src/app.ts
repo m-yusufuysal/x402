@@ -35,18 +35,44 @@ import {
   BATCH_ENDPOINT_OUTPUT_SCHEMA,
   BATCH_ENDPOINT_PATH,
   BatchRiskAuditRequestSchema,
+  CLEAN_EXTRACT_DESCRIPTION,
+  CLEAN_EXTRACT_INPUT_SCHEMA,
+  CLEAN_EXTRACT_PATH,
+  CleanExtractRequestSchema,
   COMPLIANCE_ENDPOINT_DESCRIPTION,
   COMPLIANCE_ENDPOINT_PATH,
   DEEP_ENDPOINT_DESCRIPTION,
   DEEP_ENDPOINT_OUTPUT_SCHEMA,
   DEEP_ENDPOINT_PATH,
   EvmAddressSchema,
+  LAUNCH_RADAR_DESCRIPTION,
+  LAUNCH_RADAR_INPUT_SCHEMA,
+  LAUNCH_RADAR_PATH,
+  LaunchRadarRequestSchema,
   PAID_ENDPOINT_DESCRIPTION,
   PAID_ENDPOINT_INPUT_SCHEMA,
   PAID_ENDPOINT_OUTPUT_SCHEMA,
   PAID_ENDPOINT_PATH,
+  TX_FIREWALL_DESCRIPTION,
+  TX_FIREWALL_INPUT_SCHEMA,
+  TX_FIREWALL_PATH,
+  TxFirewallRequestSchema,
   TokenRiskAuditRequestSchema,
+  WALLET_ALPHA_DESCRIPTION,
+  WALLET_ALPHA_PATH,
+  X402_TRUST_DESCRIPTION,
+  X402_TRUST_INPUT_SCHEMA,
+  X402_TRUST_PATH,
+  X402TrustCheckRequestSchema,
 } from "./schemas.js";
+import {
+  assertSafePublicUrl,
+  runCleanExtract,
+  runLaunchRadar,
+  runTxFirewall,
+  runWalletAlphaProfile,
+  runX402TrustCheck,
+} from "./suite-services.js";
 import {
   buildBenchmarksJson,
   buildInstallScript,
@@ -149,22 +175,20 @@ export function createApp(options: CreateAppOptions): {
   app.use((req: Request, res: Response, next: NextFunction) => {
     const start = Date.now();
     const normalizedPath = req.path.replace(/\/+$/, "").toLowerCase() || "/";
-    const isStandardPaid =
-      normalizedPath === PAID_ENDPOINT_PATH && req.method.toUpperCase() === "POST";
-    const isDeepPaid =
-      normalizedPath === DEEP_ENDPOINT_PATH && req.method.toUpperCase() === "POST";
-    const isBatchPaid =
-      normalizedPath === BATCH_ENDPOINT_PATH && req.method.toUpperCase() === "POST";
-    const isCompliancePaid =
-      normalizedPath === COMPLIANCE_ENDPOINT_PATH && req.method.toUpperCase() === "POST";
-    const isPaidEndpoint = isStandardPaid || isDeepPaid || isBatchPaid || isCompliancePaid;
-    const paidAmountMicroUsdc = isBatchPaid
-      ? config.batchPriceAtomicUsdc
-      : isDeepPaid
-        ? config.deepPriceAtomicUsdc
-        : isCompliancePaid
-          ? config.compliancePriceAtomicUsdc
-          : config.priceAtomicUsdc;
+    const paidMicroUsdcMap: Record<string, number> = {
+      [PAID_ENDPOINT_PATH]: config.priceAtomicUsdc,
+      [DEEP_ENDPOINT_PATH]: config.deepPriceAtomicUsdc,
+      [BATCH_ENDPOINT_PATH]: config.batchPriceAtomicUsdc,
+      [COMPLIANCE_ENDPOINT_PATH]: config.compliancePriceAtomicUsdc,
+      [TX_FIREWALL_PATH]: 20_000,
+      [LAUNCH_RADAR_PATH]: 50_000,
+      [X402_TRUST_PATH]: 10_000,
+      [CLEAN_EXTRACT_PATH]: 10_000,
+      [WALLET_ALPHA_PATH]: 30_000,
+    };
+    const isPaidEndpoint =
+      req.method.toUpperCase() === "POST" && normalizedPath in paidMicroUsdcMap;
+    const paidAmountMicroUsdc = paidMicroUsdcMap[normalizedPath] ?? config.priceAtomicUsdc;
     const xPaymentHeader = req.header("X-PAYMENT") || req.header("X-PAYMENT-ETH-TX");
     const headerPayer = extractPayerFromXPaymentHeader(req.header("X-PAYMENT"));
 
@@ -320,6 +344,35 @@ export function createApp(options: CreateAppOptions): {
         addresses: [config.networkMeta.usdcAddress, "0x4200000000000000000000000000000000000006"],
         chain: config.network,
       },
+    },
+    {
+      path: TX_FIREWALL_PATH,
+      priceUsd: "$0.02",
+      exampleBody: {
+        to: config.networkMeta.usdcAddress,
+        data: "0x095ea7b3000000000000000000000000000000000000000000000000000000000000deadffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        chain: config.network,
+      },
+    },
+    {
+      path: LAUNCH_RADAR_PATH,
+      priceUsd: "$0.05",
+      exampleBody: { limit: 5, minLiquidityUsd: 5000 },
+    },
+    {
+      path: X402_TRUST_PATH,
+      priceUsd: "$0.01",
+      exampleBody: { url: `${config.publicBaseUrl}${PAID_ENDPOINT_PATH}`, method: "POST" },
+    },
+    {
+      path: CLEAN_EXTRACT_PATH,
+      priceUsd: "$0.01",
+      exampleBody: { url: `${config.publicBaseUrl}/docs`, maxChars: 8000 },
+    },
+    {
+      path: WALLET_ALPHA_PATH,
+      priceUsd: "$0.03",
+      exampleBody: { address: config.payTo, chain: config.network },
     },
   ];
   for (const ep of paidGetDescriptors) {
@@ -497,8 +550,14 @@ ${entries}
         "get_oracle_status",
         "preview_token_audit",
         "audit_token_risk",
+        "wallet_compliance_check",
         "deep_honeypot_audit",
         "batch_risk_audit",
+        "tx_firewall",
+        "launch_radar",
+        "x402_trust_check",
+        "clean_extract",
+        "wallet_alpha_profile",
       ],
       paymentProtocol: "x402",
       docs: `${config.publicBaseUrl}/llms.txt`,
@@ -582,6 +641,80 @@ ${entries}
                 },
               },
             },
+            {
+              name: "wallet_compliance_check",
+              description: `OFAC sanctions, mixer, and threat compliance check on Base (${config.compliancePriceUsd} USDC via x402 POST ${config.publicBaseUrl}${COMPLIANCE_ENDPOINT_PATH}).`,
+              inputSchema: {
+                type: "object",
+                required: ["address"],
+                properties: {
+                  address: { type: "string" },
+                  chain: { type: "string", enum: ["base", "base-sepolia"] },
+                },
+              },
+            },
+            {
+              name: "tx_firewall",
+              description: `Pre-sign calldata & approval drainer firewall with eth_call simulation ($0.02 USDC via x402 POST ${config.publicBaseUrl}${TX_FIREWALL_PATH}).`,
+              inputSchema: {
+                type: "object",
+                required: ["to", "data"],
+                properties: {
+                  from: { type: "string" },
+                  to: { type: "string" },
+                  data: { type: "string" },
+                  valueWei: { type: "string" },
+                  chain: { type: "string", enum: ["base", "base-sepolia"] },
+                },
+              },
+            },
+            {
+              name: "launch_radar",
+              description: `Live liquidity-filtered Base new token safety radar ($0.05 USDC via x402 POST ${config.publicBaseUrl}${LAUNCH_RADAR_PATH}).`,
+              inputSchema: {
+                type: "object",
+                properties: {
+                  limit: { type: "number", minimum: 1, maximum: 10 },
+                  minLiquidityUsd: { type: "number", minimum: 0 },
+                },
+              },
+            },
+            {
+              name: "x402_trust_check",
+              description: `Verify third-party x402 endpoint liveness, 402 schema, and payTo sanctions ($0.01 USDC via x402 POST ${config.publicBaseUrl}${X402_TRUST_PATH}).`,
+              inputSchema: {
+                type: "object",
+                required: ["url"],
+                properties: {
+                  url: { type: "string" },
+                  method: { type: "string", enum: ["GET", "POST"] },
+                },
+              },
+            },
+            {
+              name: "clean_extract",
+              description: `Token-saving SSRF-safe HTML-to-clean-text web extractor ($0.01 USDC via x402 POST ${config.publicBaseUrl}${CLEAN_EXTRACT_PATH}).`,
+              inputSchema: {
+                type: "object",
+                required: ["url"],
+                properties: {
+                  url: { type: "string" },
+                  maxChars: { type: "number", minimum: 500, maximum: 25000 },
+                },
+              },
+            },
+            {
+              name: "wallet_alpha_profile",
+              description: `Base smart-money, whale, and smart-account wallet profiler ($0.03 USDC via x402 POST ${config.publicBaseUrl}${WALLET_ALPHA_PATH}).`,
+              inputSchema: {
+                type: "object",
+                required: ["address"],
+                properties: {
+                  address: { type: "string" },
+                  chain: { type: "string", enum: ["base", "base-sepolia"] },
+                },
+              },
+            },
           ],
         },
       });
@@ -661,23 +794,19 @@ ${entries}
         return;
       }
 
-      if (
-        toolName === "audit_token_risk" ||
-        toolName === "deep_honeypot_audit" ||
-        toolName === "batch_risk_audit"
-      ) {
-        const endpoint =
-          toolName === "batch_risk_audit"
-            ? BATCH_ENDPOINT_PATH
-            : toolName === "deep_honeypot_audit"
-              ? DEEP_ENDPOINT_PATH
-              : PAID_ENDPOINT_PATH;
-        const price =
-          toolName === "batch_risk_audit"
-            ? config.batchPriceUsd
-            : toolName === "deep_honeypot_audit"
-              ? config.deepPriceUsd
-              : config.priceUsd;
+      const paidMcpToolMap: Record<string, { endpoint: string; price: string }> = {
+        audit_token_risk: { endpoint: PAID_ENDPOINT_PATH, price: config.priceUsd },
+        wallet_compliance_check: { endpoint: COMPLIANCE_ENDPOINT_PATH, price: config.compliancePriceUsd },
+        deep_honeypot_audit: { endpoint: DEEP_ENDPOINT_PATH, price: config.deepPriceUsd },
+        batch_risk_audit: { endpoint: BATCH_ENDPOINT_PATH, price: config.batchPriceUsd },
+        tx_firewall: { endpoint: TX_FIREWALL_PATH, price: "$0.02" },
+        launch_radar: { endpoint: LAUNCH_RADAR_PATH, price: "$0.05" },
+        x402_trust_check: { endpoint: X402_TRUST_PATH, price: "$0.01" },
+        clean_extract: { endpoint: CLEAN_EXTRACT_PATH, price: "$0.01" },
+        wallet_alpha_profile: { endpoint: WALLET_ALPHA_PATH, price: "$0.03" },
+      };
+      if (toolName && toolName in paidMcpToolMap) {
+        const { endpoint, price } = paidMcpToolMap[toolName];
         res.json({
           jsonrpc: "2.0",
           id,
@@ -689,7 +818,7 @@ ${entries}
                   {
                     status: 402,
                     protocol: "x402",
-                    message: `Paid tool requires x402 USDC settlement (${price} on ${config.network}). Call POST ${config.publicBaseUrl}${endpoint} with X-PAYMENT header (or use local stdio MCP with BUYER_PRIVATE_KEY).`,
+                    message: `Paid tool requires x402 USDC settlement (${price} on ${config.network}) or ETH/WETH via X-PAYMENT-ETH-TX. Call POST ${config.publicBaseUrl}${endpoint} with X-PAYMENT header.`,
                     paymentUrl: `${config.publicBaseUrl}${endpoint}`,
                     priceUsd: price,
                     network: config.network,
@@ -919,6 +1048,11 @@ ${entries}
     [DEEP_ENDPOINT_PATH]: config.deepPriceUsd,
     [BATCH_ENDPOINT_PATH]: config.batchPriceUsd,
     [COMPLIANCE_ENDPOINT_PATH]: config.compliancePriceUsd,
+    [TX_FIREWALL_PATH]: "$0.02",
+    [LAUNCH_RADAR_PATH]: "$0.05",
+    [X402_TRUST_PATH]: "$0.01",
+    [CLEAN_EXTRACT_PATH]: "$0.01",
+    [WALLET_ALPHA_PATH]: "$0.03",
   };
 
   function buildAlternativeEthRailInfo(priceUsd: string) {
@@ -989,6 +1123,66 @@ ${entries}
           discoverable: true,
           inputSchema: PAID_ENDPOINT_INPUT_SCHEMA,
           resource: `${config.publicBaseUrl}${COMPLIANCE_ENDPOINT_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${TX_FIREWALL_PATH}`]: {
+        price: "$0.02",
+        network: config.network,
+        config: {
+          description: TX_FIREWALL_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: TX_FIREWALL_INPUT_SCHEMA,
+          resource: `${config.publicBaseUrl}${TX_FIREWALL_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${LAUNCH_RADAR_PATH}`]: {
+        price: "$0.05",
+        network: config.network,
+        config: {
+          description: LAUNCH_RADAR_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: LAUNCH_RADAR_INPUT_SCHEMA,
+          resource: `${config.publicBaseUrl}${LAUNCH_RADAR_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${X402_TRUST_PATH}`]: {
+        price: "$0.01",
+        network: config.network,
+        config: {
+          description: X402_TRUST_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: X402_TRUST_INPUT_SCHEMA,
+          resource: `${config.publicBaseUrl}${X402_TRUST_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${CLEAN_EXTRACT_PATH}`]: {
+        price: "$0.01",
+        network: config.network,
+        config: {
+          description: CLEAN_EXTRACT_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: CLEAN_EXTRACT_INPUT_SCHEMA,
+          resource: `${config.publicBaseUrl}${CLEAN_EXTRACT_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${WALLET_ALPHA_PATH}`]: {
+        price: "$0.03",
+        network: config.network,
+        config: {
+          description: WALLET_ALPHA_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: PAID_ENDPOINT_INPUT_SCHEMA,
+          resource: `${config.publicBaseUrl}${WALLET_ALPHA_PATH}` as `${string}://${string}`,
         },
       },
     },
@@ -1261,6 +1455,179 @@ ${entries}
         payer,
       });
 
+      res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tier-5 Paid Endpoint: POST /api/v1/tx-firewall ($0.02 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(TX_FIREWALL_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = TxFirewallRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Tx Firewall request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const result = await runTxFirewall({
+        from: parsed.data.from,
+        to: parsed.data.to,
+        data: parsed.data.data,
+        valueWei: parsed.data.valueWei,
+        network: parsed.data.chain ?? config.network,
+        paymentNetwork: config.network,
+        priceUsd: "$0.02",
+        payer,
+        paymentRail,
+        rpcUrl: config.rpcUrl,
+      });
+      res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tier-6 Paid Endpoint: POST /api/v1/launch-radar ($0.05 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(LAUNCH_RADAR_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = LaunchRadarRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Launch Radar request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const result = await runLaunchRadar({
+        limit: parsed.data.limit,
+        minLiquidityUsd: parsed.data.minLiquidityUsd,
+        paymentNetwork: config.network,
+        priceUsd: "$0.05",
+        payer,
+        paymentRail,
+      });
+      res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tier-7 Paid Endpoint: POST /api/v1/x402-trust-check ($0.01 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(X402_TRUST_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = X402TrustCheckRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "x402 Trust Check request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      try {
+        assertSafePublicUrl(parsed.data.url);
+      } catch (ssrfErr) {
+        res.status(400).json({
+          error: "UNSAFE_URL",
+          message: ssrfErr instanceof Error ? ssrfErr.message : "Blocked target URL; payment was not settled.",
+        });
+        return;
+      }
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const result = await runX402TrustCheck({
+        url: parsed.data.url,
+        method: parsed.data.method,
+        paymentNetwork: config.network,
+        priceUsd: "$0.01",
+        payer,
+        paymentRail,
+      });
+      res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tier-8 Paid Endpoint: POST /api/v1/clean-extract ($0.01 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(CLEAN_EXTRACT_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = CleanExtractRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Clean Extract request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      try {
+        assertSafePublicUrl(parsed.data.url);
+      } catch (ssrfErr) {
+        res.status(400).json({
+          error: "UNSAFE_URL",
+          message: ssrfErr instanceof Error ? ssrfErr.message : "Blocked target URL; payment was not settled.",
+        });
+        return;
+      }
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const result = await runCleanExtract({
+        url: parsed.data.url,
+        maxChars: parsed.data.maxChars,
+        paymentNetwork: config.network,
+        priceUsd: "$0.01",
+        payer,
+        paymentRail,
+      });
+      res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tier-9 Paid Endpoint: POST /api/v1/wallet-alpha-profile ($0.03 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(WALLET_ALPHA_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = TokenRiskAuditRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Wallet Alpha Profile request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const result = await runWalletAlphaProfile({
+        address: parsed.data.address,
+        network: parsed.data.chain ?? config.network,
+        paymentNetwork: config.network,
+        priceUsd: "$0.03",
+        payer,
+        paymentRail,
+        rpcUrl: config.rpcUrl,
+      });
       res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
       res.status(200).json(result);
     } catch (err) {

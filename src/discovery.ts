@@ -6,15 +6,29 @@ import {
   BATCH_ENDPOINT_INPUT_SCHEMA,
   BATCH_ENDPOINT_OUTPUT_SCHEMA,
   BATCH_ENDPOINT_PATH,
+  CLEAN_EXTRACT_DESCRIPTION,
+  CLEAN_EXTRACT_INPUT_SCHEMA,
+  CLEAN_EXTRACT_PATH,
   COMPLIANCE_ENDPOINT_DESCRIPTION,
   COMPLIANCE_ENDPOINT_PATH,
   DEEP_ENDPOINT_DESCRIPTION,
   DEEP_ENDPOINT_OUTPUT_SCHEMA,
   DEEP_ENDPOINT_PATH,
+  LAUNCH_RADAR_DESCRIPTION,
+  LAUNCH_RADAR_INPUT_SCHEMA,
+  LAUNCH_RADAR_PATH,
   PAID_ENDPOINT_DESCRIPTION,
   PAID_ENDPOINT_INPUT_SCHEMA,
   PAID_ENDPOINT_OUTPUT_SCHEMA,
   PAID_ENDPOINT_PATH,
+  TX_FIREWALL_DESCRIPTION,
+  TX_FIREWALL_INPUT_SCHEMA,
+  TX_FIREWALL_PATH,
+  WALLET_ALPHA_DESCRIPTION,
+  WALLET_ALPHA_PATH,
+  X402_TRUST_DESCRIPTION,
+  X402_TRUST_INPUT_SCHEMA,
+  X402_TRUST_PATH,
 } from "./schemas.js";
 
 export function buildAgentCard(config: AppConfig) {
@@ -157,6 +171,56 @@ export function buildAgentCard(config: AppConfig) {
         inputSchema: BATCH_ENDPOINT_INPUT_SCHEMA,
         outputSchema: BATCH_ENDPOINT_OUTPUT_SCHEMA,
       },
+      {
+        id: "tx-firewall",
+        name: "Pre-Sign Transaction & Approval Drainer Firewall",
+        description: TX_FIREWALL_DESCRIPTION,
+        tags: ["tx-firewall", "drainer", "approve", "permit", "simulation", "base", "x402"],
+        pricing: { model: "pay-per-call", protocol: "x402", amountUsd: "$0.02", currency: "USDC", network: config.network },
+        inputModes: ["application/json"],
+        outputModes: ["application/json"],
+        inputSchema: TX_FIREWALL_INPUT_SCHEMA,
+      },
+      {
+        id: "launch-radar",
+        name: "Live Base New Token Safety Radar",
+        description: LAUNCH_RADAR_DESCRIPTION,
+        tags: ["launch-radar", "sniper", "new-tokens", "liquidity", "base", "x402"],
+        pricing: { model: "pay-per-call", protocol: "x402", amountUsd: "$0.05", currency: "USDC", network: config.network },
+        inputModes: ["application/json"],
+        outputModes: ["application/json"],
+        inputSchema: LAUNCH_RADAR_INPUT_SCHEMA,
+      },
+      {
+        id: "x402-trust-check",
+        name: "Third-Party x402 Endpoint Trust & Compliance Verifier",
+        description: X402_TRUST_DESCRIPTION,
+        tags: ["x402", "trust", "verifier", "compliance", "agent-commerce"],
+        pricing: { model: "pay-per-call", protocol: "x402", amountUsd: "$0.01", currency: "USDC", network: config.network },
+        inputModes: ["application/json"],
+        outputModes: ["application/json"],
+        inputSchema: X402_TRUST_INPUT_SCHEMA,
+      },
+      {
+        id: "clean-extract",
+        name: "Token-Saving Clean Web Text Extractor",
+        description: CLEAN_EXTRACT_DESCRIPTION,
+        tags: ["web-extract", "llm-tokens", "markdown", "research-agent", "x402"],
+        pricing: { model: "pay-per-call", protocol: "x402", amountUsd: "$0.01", currency: "USDC", network: config.network },
+        inputModes: ["application/json"],
+        outputModes: ["application/json"],
+        inputSchema: CLEAN_EXTRACT_INPUT_SCHEMA,
+      },
+      {
+        id: "wallet-alpha-profile",
+        name: "Base Smart-Money & Whale Wallet Profiler",
+        description: WALLET_ALPHA_DESCRIPTION,
+        tags: ["whale", "smart-money", "wallet-profile", "base", "x402"],
+        pricing: { model: "pay-per-call", protocol: "x402", amountUsd: "$0.03", currency: "USDC", network: config.network },
+        inputModes: ["application/json"],
+        outputModes: ["application/json"],
+        inputSchema: PAID_ENDPOINT_INPUT_SCHEMA,
+      },
     ],
     registrations,
     supportedTrust: ["crypto-economic", "reputation", "deterministic-attestation"],
@@ -295,6 +359,101 @@ export function buildBazaarManifest(config: AppConfig) {
           ...PAID_ENDPOINT_INPUT_SCHEMA,
         },
       },
+      {
+        resource: `${config.publicBaseUrl}${TX_FIREWALL_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description: TX_FIREWALL_DESCRIPTION,
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: "$0.02",
+          maxAmountRequired: "20000",
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 300, attestation: "sha256" },
+        inputSchema: { type: "http", method: "POST", ...TX_FIREWALL_INPUT_SCHEMA },
+      },
+      {
+        resource: `${config.publicBaseUrl}${LAUNCH_RADAR_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description: LAUNCH_RADAR_DESCRIPTION,
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: "$0.05",
+          maxAmountRequired: "50000",
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 600, attestation: "sha256" },
+        inputSchema: { type: "http", method: "POST", ...LAUNCH_RADAR_INPUT_SCHEMA },
+      },
+      {
+        resource: `${config.publicBaseUrl}${X402_TRUST_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description: X402_TRUST_DESCRIPTION,
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: "$0.01",
+          maxAmountRequired: "10000",
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 450, attestation: "sha256" },
+        inputSchema: { type: "http", method: "POST", ...X402_TRUST_INPUT_SCHEMA },
+      },
+      {
+        resource: `${config.publicBaseUrl}${CLEAN_EXTRACT_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description: CLEAN_EXTRACT_DESCRIPTION,
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: "$0.01",
+          maxAmountRequired: "10000",
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 500, attestation: "sha256" },
+        inputSchema: { type: "http", method: "POST", ...CLEAN_EXTRACT_INPUT_SCHEMA },
+      },
+      {
+        resource: `${config.publicBaseUrl}${WALLET_ALPHA_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description: WALLET_ALPHA_DESCRIPTION,
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: "$0.03",
+          maxAmountRequired: "30000",
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 350, attestation: "sha256" },
+        inputSchema: { type: "http", method: "POST", ...PAID_ENDPOINT_INPUT_SCHEMA },
+      },
     ],
   };
 }
@@ -323,11 +482,16 @@ export function buildLlmsTxt(config: AppConfig): string {
 - Health & Status: \`GET ${config.publicBaseUrl}/api/v1/health\`
 - Free Address Preview: \`GET ${config.publicBaseUrl}/api/v1/preview?address=${config.networkMeta.usdcAddress}\`
 
-## Paid Endpoints (Dual Rail: USDC x402 or Native ETH / WETH)
+## Paid Endpoints (9-Service Autonomous Agent Commerce Suite — Dual Rail: USDC x402 or Native ETH / WETH)
 1. **Standard Pre-Execution & Gas-Shield Audit (${config.priceUsd} USDC):** \`POST ${config.publicBaseUrl}${PAID_ENDPOINT_PATH}\` — \`L1_BYTECODE_VM\` + \`L2_PROXY_IMPL\`, \`gasShield\`, \`mevAndFlashloanSignals\`, \`ownerJustification\`, SHA-256 attestation.
 2. **Wallet OFAC & AML Compliance (${config.compliancePriceUsd} USDC):** \`POST ${config.publicBaseUrl}${COMPLIANCE_ENDPOINT_PATH}\` — \`L6_THREAT_CONSENSUS\` OFAC sanctions, AML/mixer, cybercrime & malicious deployer screening.
 3. **Deep 6-Layer Sniper & MEV Audit (${config.deepPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${DEEP_ENDPOINT_PATH}\` — Full 6-layer \`consensusLayers\` (\`L1\`–\`L6\`), live transfer/swap simulation, DEX reserves, deployer graph, \`gasShield\`, \`mevAndFlashloanSignals\`, \`ownerJustification\`.
 4. **Parallel Batch Audit (${config.batchPriceUsd} USDC — up to 10 tokens):** \`POST ${config.publicBaseUrl}${BATCH_ENDPOINT_PATH}\` — Concurrent batch scanning (20% unit discount, <30ms cached).
+5. **Pre-Sign Tx & Drainer Firewall ($0.02 USDC):** \`POST ${config.publicBaseUrl}${TX_FIREWALL_PATH}\` — Decodes \`approve\`/\`setApprovalForAll\`/\`permit\`/\`transferFrom\`, detects unlimited \`MAX_UINT256\` approvals, screens spenders via \`L6_THREAT_CONSENSUS\`, and simulates \`eth_call\` reverts.
+6. **Live Base Launch Radar ($0.05 USDC):** \`POST ${config.publicBaseUrl}${LAUNCH_RADAR_PATH}\` — Liquidity-filtered active Base new token radar with flashloan trap screening.
+7. **x402 Endpoint Trust Check ($0.01 USDC):** \`POST ${config.publicBaseUrl}${X402_TRUST_PATH}\` — SSRF-safe third-party x402 liveness, HTTP 402 schema validity & \`payTo\` sanctions verifier.
+8. **Clean Web Text Extractor ($0.01 USDC):** \`POST ${config.publicBaseUrl}${CLEAN_EXTRACT_PATH}\` — SSRF-safe HTML-to-clean-text extractor with exact LLM token savings telemetry.
+9. **Wallet Alpha & Whale Profiler ($0.03 USDC):** \`POST ${config.publicBaseUrl}${WALLET_ALPHA_PATH}\` — Base smart-money/whale/smart-account classifier (ETH/USDC balance, nonce, contract detection, sanctions flags).
 
 ## Dual Payment Rails (\`${config.network}\`, Chain ID \`${config.networkMeta.chainId}\`)
 - **Rail 1 (Primary — x402 v1 USDC):** Sign EIP-3009 \`TransferWithAuthorization\` for USDC (\`${config.networkMeta.usdcAddress}\`) to \`${config.payTo}\` via \`X-PAYMENT\` header (Coinbase CDP Facilitator).
@@ -591,6 +755,177 @@ export function buildOpenApiSpec(config: AppConfig) {
           },
         },
       },
+      [TX_FIREWALL_PATH]: {
+        post: {
+          operationId: "txFirewall",
+          summary: "Pre-sign calldata & approval drainer firewall with eth_call revert simulation ($0.02 USDC)",
+          description: TX_FIREWALL_DESCRIPTION,
+          "x-x402-pricing": {
+            priceUsd: "$0.02",
+            maxAmountRequired: "20000",
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["to", "data"],
+                  properties: {
+                    from: { type: "string" },
+                    to: { type: "string" },
+                    data: { type: "string" },
+                    valueWei: { type: "string" },
+                    chain: { type: "string", enum: ["base", "base-sepolia"] },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": { description: "Pre-sign drainer & revert simulation verdict with SHA-256 attestation" },
+            "402": { description: "HTTP 402 Payment Required" },
+            "400": { description: "Invalid request body (payment not settled)" },
+          },
+        },
+      },
+      [LAUNCH_RADAR_PATH]: {
+        post: {
+          operationId: "launchRadar",
+          summary: "Live Base new token safety radar with liquidity & flashloan trap screening ($0.05 USDC)",
+          description: LAUNCH_RADAR_DESCRIPTION,
+          "x-x402-pricing": {
+            priceUsd: "$0.05",
+            maxAmountRequired: "50000",
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          requestBody: {
+            required: false,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: {
+                    limit: { type: "number", minimum: 1, maximum: 10, default: 5 },
+                    minLiquidityUsd: { type: "number", minimum: 0, default: 5000 },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": { description: "Screened Base launch candidates with SHA-256 attestation" },
+            "402": { description: "HTTP 402 Payment Required" },
+          },
+        },
+      },
+      [X402_TRUST_PATH]: {
+        post: {
+          operationId: "x402TrustCheck",
+          summary: "Third-party x402 endpoint liveness, 402 schema & payTo compliance verifier ($0.01 USDC)",
+          description: X402_TRUST_DESCRIPTION,
+          "x-x402-pricing": {
+            priceUsd: "$0.01",
+            maxAmountRequired: "10000",
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["url"],
+                  properties: {
+                    url: { type: "string", format: "uri" },
+                    method: { type: "string", enum: ["GET", "POST"], default: "POST" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": { description: "x402 endpoint trust score and payTo compliance verdict" },
+            "402": { description: "HTTP 402 Payment Required" },
+            "400": { description: "Invalid or unsafe URL (payment not settled)" },
+          },
+        },
+      },
+      [CLEAN_EXTRACT_PATH]: {
+        post: {
+          operationId: "cleanExtract",
+          summary: "Token-saving SSRF-safe HTML-to-clean-text web extractor ($0.01 USDC)",
+          description: CLEAN_EXTRACT_DESCRIPTION,
+          "x-x402-pricing": {
+            priceUsd: "$0.01",
+            maxAmountRequired: "10000",
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["url"],
+                  properties: {
+                    url: { type: "string", format: "uri" },
+                    maxChars: { type: "number", minimum: 500, maximum: 25000, default: 8000 },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": { description: "Clean LLM-ready text with token savings telemetry" },
+            "402": { description: "HTTP 402 Payment Required" },
+            "400": { description: "Invalid or unsafe URL (payment not settled)" },
+          },
+        },
+      },
+      [WALLET_ALPHA_PATH]: {
+        post: {
+          operationId: "walletAlphaProfile",
+          summary: "Base smart-money, whale, and smart-account wallet profiler ($0.03 USDC)",
+          description: WALLET_ALPHA_DESCRIPTION,
+          "x-x402-pricing": {
+            priceUsd: "$0.03",
+            maxAmountRequired: "30000",
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["address"],
+                  properties: {
+                    address: { type: "string" },
+                    chain: { type: "string", enum: ["base", "base-sepolia"] },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": { description: "Wallet alpha tier, balances, nonce, and sanctions screening" },
+            "402": { description: "HTTP 402 Payment Required" },
+            "400": { description: "Invalid address (payment not settled)" },
+          },
+        },
+      },
     },
   };
 }
@@ -659,6 +994,11 @@ export function buildLlmsFullTxt(config: AppConfig): string {
 | \`POST ${COMPLIANCE_ENDPOINT_PATH}\` | ${config.compliancePriceUsd} | \`L6_THREAT_CONSENSUS\` (OFAC, AML, phishing, mixer, deployer) | ~250ms live |
 | \`POST ${DEEP_ENDPOINT_PATH}\` | ${config.deepPriceUsd} | Full 6-Layer (\`L1\`–\`L6\`) + \`gasShield\` + \`mevAndFlashloanSignals\` + \`consensusLayers\` | <30ms cached / ~500ms live |
 | \`POST ${BATCH_ENDPOINT_PATH}\` | ${config.batchPriceUsd} | Parallel batch audit up to 10 contracts (20% discount) | <50ms cached / ~350ms live |
+| \`POST ${TX_FIREWALL_PATH}\` | $0.02 | Pre-sign calldata drainer & approval firewall + \`eth_call\` simulation | ~300ms live |
+| \`POST ${LAUNCH_RADAR_PATH}\` | $0.05 | Live liquidity-filtered Base new token safety radar | ~600ms live |
+| \`POST ${X402_TRUST_PATH}\` | $0.01 | Third-party x402 endpoint liveness, schema & \`payTo\` compliance verifier | ~450ms live |
+| \`POST ${CLEAN_EXTRACT_PATH}\` | $0.01 | SSRF-safe HTML-to-clean-text extractor with LLM token savings telemetry | ~500ms live |
+| \`POST ${WALLET_ALPHA_PATH}\` | $0.03 | Base smart-money / whale / smart-account wallet profiler | ~350ms live |
 | \`GET /api/v1/preview?address=0x...\` | Free | Address validation & locked preview | <10ms |
 | \`GET /feed/recent\` | Free | Recently audited Base tokens summary | <10ms |
 
@@ -853,6 +1193,11 @@ export function buildMcpServerCard(config: AppConfig) {
       { name: "wallet_compliance_check", priceUsd: config.compliancePriceUsd },
       { name: "deep_honeypot_audit", priceUsd: config.deepPriceUsd },
       { name: "batch_risk_audit", priceUsd: config.batchPriceUsd },
+      { name: "tx_firewall", priceUsd: "$0.02" },
+      { name: "launch_radar", priceUsd: "$0.05" },
+      { name: "x402_trust_check", priceUsd: "$0.01" },
+      { name: "clean_extract", priceUsd: "$0.01" },
+      { name: "wallet_alpha_profile", priceUsd: "$0.03" },
     ],
   };
 }

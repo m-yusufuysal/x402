@@ -732,7 +732,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     const x402Res = await fetch(`${baseUrl}/.well-known/x402.json`);
     expect(x402Res.status).toBe(200);
     const x402Json = (await x402Res.json()) as { endpoints: unknown[] };
-    expect(x402Json.endpoints.length).toBe(4);
+    expect(x402Json.endpoints.length).toBe(9);
 
     const llmsFullRes = await fetch(`${baseUrl}/llms-full.txt`);
     expect(llmsFullRes.status).toBe(200);
@@ -1339,5 +1339,61 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       "utf8"
     );
     expect(cursorRule).not.toMatch(/goplus|honeypot\.is|dexscreener|blockscout/i);
+  }, 30_000);
+
+  it("enforces HTTP 402, GET 405, SSRF protection, and live execution across all 5 new v1.1.0 suite endpoints", async () => {
+    const newEndpoints = [
+      "/api/v1/tx-firewall",
+      "/api/v1/launch-radar",
+      "/api/v1/x402-trust-check",
+      "/api/v1/clean-extract",
+      "/api/v1/wallet-alpha-profile",
+    ];
+
+    for (const p of newEndpoints) {
+      const getRes = await fetch(`${baseUrl}${p}`);
+      expect(getRes.status, `GET ${p} should be 405`).toBe(405);
+
+      const postUnpaid = await fetch(`${baseUrl}${p}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      expect(postUnpaid.status, `Unpaid POST ${p} should be 402`).toBe(402);
+      const body402 = (await postUnpaid.json()) as { alternativePaymentRails?: unknown[] };
+      expect(Array.isArray(body402.alternativePaymentRails)).toBe(true);
+    }
+
+    // Paid call to tx-firewall with unlimited MAX_UINT256 approve()
+    const signer = await createSigner("base-sepolia", buyerKey);
+    const fetchWithPay = wrapFetchWithPayment(fetch, signer);
+
+    const fwRes = await fetchWithPay(`${baseUrl}/api/v1/tx-firewall`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        to: SAFE_TOKEN,
+        data: "0x095ea7b3000000000000000000000000000000000000000000000000000000000000deadffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      }),
+    });
+    expect(fwRes.status).toBe(200);
+    const fwJson = (await fwRes.json()) as {
+      decodedCall: { isUnlimitedApproval: boolean; signature: string };
+      ownerJustification: { attestationRef: string };
+      attestation: { payloadHash: string };
+    };
+    expect(fwJson.decodedCall.isUnlimitedApproval).toBe(true);
+    expect(fwJson.decodedCall.signature).toBe("approve(address,uint256)");
+    expect(fwJson.ownerJustification.attestationRef).toBe(fwJson.attestation.payloadHash);
+
+    // SSRF guard on clean-extract must return 400 (no settlement)
+    const ssrfRes = await fetchWithPay(`${baseUrl}/api/v1/clean-extract`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: "http://127.0.0.1:8080/internal-secret" }),
+    });
+    expect(ssrfRes.status).toBe(400);
+    const ssrfJson = (await ssrfRes.json()) as { error: string };
+    expect(ssrfJson.error).toBe("UNSAFE_URL");
   }, 30_000);
 });

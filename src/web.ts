@@ -3,8 +3,14 @@ import type { AppConfig } from "./config.js";
 import type { MetricsSummary } from "./metrics.js";
 import {
   BATCH_ENDPOINT_PATH,
+  CLEAN_EXTRACT_PATH,
+  COMPLIANCE_ENDPOINT_PATH,
   DEEP_ENDPOINT_PATH,
+  LAUNCH_RADAR_PATH,
   PAID_ENDPOINT_PATH,
+  TX_FIREWALL_PATH,
+  WALLET_ALPHA_PATH,
+  X402_TRUST_PATH,
 } from "./schemas.js";
 
 export interface FeaturedBaseToken {
@@ -779,41 +785,45 @@ export function renderLandingHtml(
 
   const bodyHtml = `
     <section class="hero">
-      <span class="tag">PRE-EXECUTION RISK &amp; GAS-SHIELD ENGINE // BASE MAINNET 8453</span>
-      <h1>Verify Every Base Contract <em>Before Capital Executes.</em></h1>
+      <span class="tag">9-ENDPOINT AUTONOMOUS AGENT COMMERCE SUITE // BASE MAINNET 8453</span>
+      <h1>The Pay-Per-Call Engine Every <em>Autonomous Agent Pays For.</em></h1>
       <p class="lead">
-        Institutional pre-execution security for trading, sniper, flashloan, MEV, and arbitrage bots.
-        Powered by the <strong>BaseGuard 6-Layer Proprietary Consensus Engine</strong> — pay
-        <strong>${escapeHtml(config.priceUsd)}–${escapeHtml(config.batchPriceUsd)}</strong> per call via
-        <code>HTTP 402 (x402 USDC)</code> or <code>X-PAYMENT-ETH-TX (ETH/WETH)</code> with deterministic
-        <code>gasShield</code>, <code>mevAndFlashloanSignals</code>, <code>ownerJustification</code> receipts,
-        and SHA-256 attestations in &lt;30ms cached.
+        9 production microservices on Base Mainnet — <strong>Pre-Execution Token &amp; MEV Audits</strong>,
+        <strong>Pre-Sign Drainer Tx Firewall</strong>, <strong>Live Launch Radar</strong>,
+        <strong>x402 Endpoint Trust Verifier</strong>, <strong>Token-Saving Clean Web Extractor</strong>,
+        and <strong>Smart-Money Wallet Profiler</strong>. Zero API keys. Zero subscriptions.
+        Pay <strong>$0.01–$0.08</strong> per call via <code>HTTP 402 (x402 USDC)</code> or
+        <code>X-PAYMENT-ETH-TX (ETH/WETH)</code> with deterministic SHA-256 attestations and
+        <code>ownerJustification</code> CFO receipts.
       </p>
 
       <div class="trust-badges">
-        <span class="trust-badge"><b>●</b> Base Mainnet 8453</span>
+        <span class="trust-badge"><b>●</b> 9 Paid x402 Services</span>
         <span class="trust-badge"><b>✓</b> Coinbase CDP Facilitator</span>
-        <span class="trust-badge"><b>✓</b> Zero-Custody</span>
-        <span class="trust-badge"><b>✓</b> HSTS Preload</span>
-        <span class="trust-badge"><b>✓</b> DNSSEC</span>
-        <span class="trust-badge"><b>✓</b> RFC 9116 · ERC-8004 · MCP</span>
+        <span class="trust-badge"><b>✓</b> Dual Rail: USDC + ETH/WETH</span>
+        <span class="trust-badge"><b>✓</b> Official MCP Registry Live</span>
+        <span class="trust-badge"><b>✓</b> Zero Charge on 400/500</span>
+        <span class="trust-badge"><b>✓</b> SHA-256 Attested</span>
       </div>
 
       <div class="answer-nugget">
-        <strong>Overview:</strong> BaseGuard is a non-custodial Base Mainnet (Chain ID 8453) Pre-Execution Risk &amp; Gas-Shield Engine implementing <strong>x402 v1</strong>, <strong>EIP-3009</strong> USDC settlement, <strong>X-PAYMENT-ETH-TX</strong> (Native ETH/WETH), <strong>EIP-1967</strong> proxy inspection, <strong>ERC-8004</strong>, <strong>RFC 9116</strong>, and <strong>MCP</strong>. It computes deterministic 0–100 risk verdicts, revert-gas protection, and SHA-256 attestations in &lt;30ms cached.
+        <strong>1-Line Remote MCP Connect (Claude, Cursor, Windsurf, Cline, Autonomous Agents):</strong>
+        Connect directly to <code>${baseUrl}/mcp</code> or run <code>curl -sSL ${baseUrl}/install.sh | bash</code> to unlock all 9 pay-per-call BaseGuard tools automatically. Machine specs: <a href="/llms.txt">/llms.txt</a> · <a href="/.well-known/x402.json">/.well-known/x402.json</a> · <a href="/openapi.json">/openapi.json</a>.
       </div>
 
       <div class="terminal-box">
         <div class="terminal-head">
-          <span>LIVE PREFLIGHT SCANNER (FREE PREVIEW)</span>
-          <span>UNLOCK VIA x402 USDC OR ETH/WETH</span>
+          <span>LIVE PREFLIGHT SCANNER &amp; HTTP 402 PROBE</span>
+          <span>INSTANT ZERO-KEY VERIFICATION</span>
         </div>
         <div class="terminal-body">
           <div class="scanner">
             <input id="addrInput" type="text" value="0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" placeholder="0x... Base ERC-20 token or contract address" />
-            <button onclick="runPreview()">Execute Scan &rarr;</button>
+            <button onclick="runPreview()">Free Preview &rarr;</button>
+            <button class="btn-secondary" onclick="probe402('${TX_FIREWALL_PATH}')">Probe 402 Firewall</button>
+            <button class="btn-secondary" onclick="copyMcp(this)">Copy MCP URL</button>
           </div>
-          <pre id="previewOut">// Ready. Enter any Base 0x address and click Execute Scan to inspect x402 &amp; ETH/WETH unlock terms.</pre>
+          <pre id="previewOut">// Ready. Test a free address preview or probe live HTTP 402 payment terms for any of our 9 endpoints.</pre>
         </div>
       </div>
     </section>
@@ -892,28 +902,74 @@ export function renderLandingHtml(
     </section>
 
     <section>
-      <h2>Dual-Rail Settlement Tiers (USDC x402 + ETH/WETH)</h2>
+      <h2>Part I — DeFi Security &amp; MEV Firewall (5 Paid Endpoints)</h2>
       <div class="grid">
         <div class="card">
-          <span class="tag">TIER 01 // FAST PRE-EXECUTION</span>
+          <span class="tag">01 // FAST PRE-EXECUTION</span>
           <div class="price">${escapeHtml(config.priceUsd)} <small>USDC or ETH/WETH</small></div>
           <h3>Standard Risk &amp; Gas-Shield</h3>
           <p class="muted"><code>POST ${PAID_ENDPOINT_PATH}</code></p>
-          <p class="muted">Runs <code>L1_BYTECODE_VM</code> + <code>L2_PROXY_IMPL</code>, <code>gasShield</code> revert probability, <code>mevAndFlashloanSignals</code>, <code>ownerJustification</code>, and SHA-256 attestation.</p>
+          <p class="muted">Runs <code>L1_BYTECODE_VM</code> + <code>L2_PROXY_IMPL</code>, <code>gasShield</code> revert probability, <code>mevAndFlashloanSignals</code>, and SHA-256 attestation in &lt;30ms cached.</p>
         </div>
         <div class="card card-featured">
-          <span class="tag tag-gold">TIER 02 // SNIPER &amp; MEV FULL STACK</span>
+          <span class="tag tag-gold">02 // PRE-SIGN DRAINER SHIELD</span>
+          <div class="price">$0.02 <small>USDC or ETH/WETH</small></div>
+          <h3>Tx &amp; Approval Firewall</h3>
+          <p class="muted"><code>POST ${TX_FIREWALL_PATH}</code></p>
+          <p class="muted">Decodes <code>approve</code>, <code>setApprovalForAll</code>, <code>permit</code> &amp; <code>transferFrom</code>, flags unlimited <code>MAX_UINT256</code> approvals, screens spenders via L6, and simulates <code>eth_call</code> reverts.</p>
+        </div>
+        <div class="card">
+          <span class="tag">03 // OFAC &amp; AML COMPLIANCE</span>
+          <div class="price">${escapeHtml(config.compliancePriceUsd)} <small>USDC or ETH/WETH</small></div>
+          <h3>Wallet Compliance Check</h3>
+          <p class="muted"><code>POST ${COMPLIANCE_ENDPOINT_PATH}</code></p>
+          <p class="muted">Real-time <code>L6_THREAT_CONSENSUS</code> OFAC sanctions, cybercrime, mixer, phishing, and malicious-deployer screening before counterparty settlement.</p>
+        </div>
+        <div class="card card-featured">
+          <span class="tag tag-gold">04 // SNIPER &amp; MEV FULL STACK</span>
           <div class="price">${escapeHtml(config.deepPriceUsd)} <small>USDC or ETH/WETH</small></div>
           <h3>Deep 6-Layer Consensus Audit</h3>
           <p class="muted"><code>POST ${DEEP_ENDPOINT_PATH}</code></p>
-          <p class="muted">Full <code>L1</code>–<code>L6</code> <code>consensusLayers</code>, live transfer &amp; swap tax simulation, DEX reserves, deployer graph, <code>gasShield</code>, <code>mevAndFlashloanSignals</code>, and <code>ownerJustification</code>.</p>
+          <p class="muted">Full <code>L1</code>–<code>L6</code> <code>consensusLayers</code>, live transfer &amp; swap tax simulation, DEX reserves, deployer graph, <code>gasShield</code>, and <code>mevAndFlashloanSignals</code>.</p>
         </div>
         <div class="card">
-          <span class="tag">TIER 03 // PORTFOLIO &amp; ARBITRAGE</span>
+          <span class="tag">05 // PORTFOLIO &amp; ARBITRAGE</span>
           <div class="price">${escapeHtml(config.batchPriceUsd)} <small>/ 10 CONTRACTS</small></div>
           <h3>Parallel Batch Audit</h3>
           <p class="muted"><code>POST ${BATCH_ENDPOINT_PATH}</code></p>
           <p class="muted">Audit up to 10 Base contracts concurrently in one call (20% unit discount). Block-scoped cache serves repeat lookups in &lt;30ms with <code>X-Oracle-Cache: HIT</code>.</p>
+        </div>
+      </div>
+
+      <h2>Part II — Autonomous Agent Alpha &amp; Utility Suite (4 Paid Endpoints)</h2>
+      <div class="grid">
+        <div class="card card-featured">
+          <span class="tag tag-gold">06 // LIVE SNIPER ALPHA</span>
+          <div class="price">$0.05 <small>USDC or ETH/WETH</small></div>
+          <h3>Base Launch Safety Radar</h3>
+          <p class="muted"><code>POST ${LAUNCH_RADAR_PATH}</code></p>
+          <p class="muted">Live liquidity-filtered Base new token launches with automatic flashloan-trap screening and safety verdicts — built for sniper and trading agents.</p>
+        </div>
+        <div class="card">
+          <span class="tag">07 // COPY-TRADING &amp; WHALE INTEL</span>
+          <div class="price">$0.03 <small>USDC or ETH/WETH</small></div>
+          <h3>Wallet Alpha &amp; Whale Profiler</h3>
+          <p class="muted"><code>POST ${WALLET_ALPHA_PATH}</code></p>
+          <p class="muted">Instant Base wallet tiering (<code>WHALE</code>, <code>ACTIVE_TRADER</code>, <code>SMART_ACCOUNT</code>, <code>FRESH_WALLET</code>, <code>ILLICIT_FLAGGED</code>) with live ETH/USDC balances and nonce.</p>
+        </div>
+        <div class="card">
+          <span class="tag">08 // AGENT-TO-AGENT TRUST</span>
+          <div class="price">$0.01 <small>USDC or ETH/WETH</small></div>
+          <h3>x402 Endpoint Trust Check</h3>
+          <p class="muted"><code>POST ${X402_TRUST_PATH}</code></p>
+          <p class="muted">SSRF-safe probe verifying any third-party x402 API's liveness, HTTP 402 schema validity, latency, and <code>payTo</code> wallet sanctions before your agent spends funds.</p>
+        </div>
+        <div class="card">
+          <span class="tag">09 // LLM TOKEN COST SAVER</span>
+          <div class="price">$0.01 <small>USDC or ETH/WETH</small></div>
+          <h3>Clean Web Text Extractor</h3>
+          <p class="muted"><code>POST ${CLEAN_EXTRACT_PATH}</code></p>
+          <p class="muted">SSRF-safe HTML-to-clean-text extractor stripping scripts, styles, SVGs, and boilerplate — returns clean LLM-ready text plus exact token savings telemetry.</p>
         </div>
       </div>
     </section>
@@ -974,6 +1030,27 @@ const audit = await res.json();
         } catch (e) {
           out.textContent = 'ERR: ' + e.message;
         }
+      }
+      async function probe402(path) {
+        const out = document.getElementById('previewOut');
+        out.textContent = '> POST ' + path + ' (unpaid probe -> expecting HTTP 402 x402 terms) ...';
+        try {
+          const res = await fetch(path, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({})
+          });
+          const data = await res.json();
+          out.textContent = '// HTTP ' + res.status + ' Payment Required\\n' + JSON.stringify(data, null, 2);
+        } catch (e) {
+          out.textContent = 'ERR: ' + e.message;
+        }
+      }
+      function copyMcp(btn) {
+        navigator.clipboard?.writeText('${baseUrl}/mcp');
+        const old = btn.textContent;
+        btn.textContent = 'Copied /mcp!';
+        setTimeout(() => { btn.textContent = old; }, 1800);
       }
     </script>
   `;

@@ -26,6 +26,45 @@ export const BatchRiskAuditRequestSchema = z.object({
 
 export type BatchRiskAuditRequest = z.infer<typeof BatchRiskAuditRequestSchema>;
 
+export const TxFirewallRequestSchema = z.object({
+  from: EvmAddressSchema.optional(),
+  to: EvmAddressSchema,
+  data: z
+    .string()
+    .trim()
+    .regex(/^0x[a-fA-F0-9]*$/, "Must be valid 0x-prefixed hex calldata")
+    .default("0x"),
+  valueWei: z
+    .string()
+    .trim()
+    .regex(/^\d+$/, "valueWei must be a non-negative integer string")
+    .optional(),
+  chain: z.enum(["base-sepolia", "base"]).optional(),
+});
+
+export type TxFirewallRequest = z.infer<typeof TxFirewallRequestSchema>;
+
+export const LaunchRadarRequestSchema = z.object({
+  limit: z.number().int().min(1).max(10).optional().default(5),
+  minLiquidityUsd: z.number().min(0).max(100_000_000).optional().default(5000),
+});
+
+export type LaunchRadarRequest = z.infer<typeof LaunchRadarRequestSchema>;
+
+export const X402TrustCheckRequestSchema = z.object({
+  url: z.string().trim().url("Must be a valid http(s) URL"),
+  method: z.enum(["GET", "POST"]).optional().default("POST"),
+});
+
+export type X402TrustCheckRequest = z.infer<typeof X402TrustCheckRequestSchema>;
+
+export const CleanExtractRequestSchema = z.object({
+  url: z.string().trim().url("Must be a valid http(s) URL"),
+  maxChars: z.number().int().min(500).max(25_000).optional().default(8000),
+});
+
+export type CleanExtractRequest = z.infer<typeof CleanExtractRequestSchema>;
+
 export type RiskSeverity = "INFO" | "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
 export type RiskVerdict = "SAFE" | "CAUTION" | "HIGH_RISK" | "CRITICAL";
 export type SignalRiskLevel = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
@@ -212,6 +251,22 @@ export const PAID_ENDPOINT_PATH = "/api/v1/token-risk-audit";
 export const DEEP_ENDPOINT_PATH = "/api/v1/deep-honeypot-audit";
 export const BATCH_ENDPOINT_PATH = "/api/v1/batch-risk-audit";
 export const COMPLIANCE_ENDPOINT_PATH = "/api/v1/wallet-compliance-check";
+export const TX_FIREWALL_PATH = "/api/v1/tx-firewall";
+export const LAUNCH_RADAR_PATH = "/api/v1/launch-radar";
+export const X402_TRUST_PATH = "/api/v1/x402-trust-check";
+export const CLEAN_EXTRACT_PATH = "/api/v1/clean-extract";
+export const WALLET_ALPHA_PATH = "/api/v1/wallet-alpha-profile";
+
+export const TX_FIREWALL_DESCRIPTION =
+  "Pre-sign transaction calldata & approval drainer firewall on Base ($0.02 USDC via x402 or ETH/WETH). Decodes approve/setApprovalForAll/permit/transferFrom, flags MAX_UINT256 unlimited approvals, screens spenders via L6 Threat Consensus, and runs live eth_call revert simulation.";
+export const LAUNCH_RADAR_DESCRIPTION =
+  "Live Base new token safety radar ($0.05 USDC via x402 or ETH/WETH). Returns liquidity-filtered active Base launches with flashloan trap screening and safety verdicts for sniper and trading agents.";
+export const X402_TRUST_DESCRIPTION =
+  "Third-party x402 endpoint trust & compliance verifier ($0.01 USDC via x402 or ETH/WETH). Probes SSRF-safe public URLs for HTTP 402 x402 schema validity, latency, and payTo wallet sanctions screening before your agent sends funds.";
+export const CLEAN_EXTRACT_DESCRIPTION =
+  "Token-saving SSRF-safe HTML-to-clean-text web extractor ($0.01 USDC via x402 or ETH/WETH). Strips scripts, styles, SVGs, and boilerplate, returning clean LLM-ready text plus exact token savings telemetry.";
+export const WALLET_ALPHA_DESCRIPTION =
+  "Base smart-money, whale, and smart-account wallet profiler ($0.03 USDC via x402 or ETH/WETH). Returns live ETH/USDC balances, outbound nonce, contract detection, walletTier classification, and sanctions flags.";
 
 export const COMPLIANCE_ENDPOINT_DESCRIPTION =
   "Real-time OFAC sanctions, cybercrime, money-laundering, phishing, mixer, and malicious-contract-deployer screening via BaseGuard L6_THREAT_CONSENSUS on Base ($0.02 USDC via x402 or Native ETH/WETH via X-PAYMENT-ETH-TX). Returns SHA-256 attestation and ownerJustification CFO receipt.";
@@ -267,6 +322,94 @@ export const PAID_ENDPOINT_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["in
       type: "boolean",
       required: false,
       description: "Include bytecode size and SHA-256 bytecode hash in the response (default: true).",
+    },
+  },
+};
+
+export const TX_FIREWALL_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["inputSchema"]> = {
+  bodyType: "json",
+  bodyFields: {
+    from: {
+      type: "string",
+      required: false,
+      description: "Optional sender wallet address for live eth_call pre-execution revert simulation.",
+    },
+    to: {
+      type: "string",
+      required: true,
+      description: "Target contract or recipient address (0x-prefixed 40 hex chars).",
+      example: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    },
+    data: {
+      type: "string",
+      required: true,
+      description: "0x-prefixed hex calldata to inspect for drainer approvals and revert simulation.",
+      example: "0x095ea7b3000000000000000000000000000000000000000000000000000000000000deadffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    },
+    valueWei: {
+      type: "string",
+      required: false,
+      description: "Optional ETH value in wei as a decimal string.",
+    },
+    chain: {
+      type: "string",
+      required: false,
+      enum: ["base-sepolia", "base"],
+      description: "Target Base network (default: base).",
+    },
+  },
+};
+
+export const LAUNCH_RADAR_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["inputSchema"]> = {
+  bodyType: "json",
+  bodyFields: {
+    limit: {
+      type: "number",
+      required: false,
+      description: "Maximum number of screened Base tokens to return (1-10, default: 5).",
+      example: 5,
+    },
+    minLiquidityUsd: {
+      type: "number",
+      required: false,
+      description: "Minimum USD pool liquidity filter (default: 5000).",
+      example: 5000,
+    },
+  },
+};
+
+export const X402_TRUST_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["inputSchema"]> = {
+  bodyType: "json",
+  bodyFields: {
+    url: {
+      type: "string",
+      required: true,
+      description: "Public http(s) URL of the third-party x402 endpoint to verify.",
+      example: "https://baseguard.xyz/api/v1/token-risk-audit",
+    },
+    method: {
+      type: "string",
+      required: false,
+      enum: ["GET", "POST"],
+      description: "HTTP method to probe (default: POST).",
+    },
+  },
+};
+
+export const CLEAN_EXTRACT_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["inputSchema"]> = {
+  bodyType: "json",
+  bodyFields: {
+    url: {
+      type: "string",
+      required: true,
+      description: "Public http(s) URL to extract clean LLM-ready text from.",
+      example: "https://baseguard.xyz/docs",
+    },
+    maxChars: {
+      type: "number",
+      required: false,
+      description: "Maximum characters to return (500-25000, default: 8000).",
+      example: 8000,
     },
   },
 };
