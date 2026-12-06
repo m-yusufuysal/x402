@@ -287,6 +287,59 @@ export function createApp(options: CreateAppOptions): {
     res.json(buildWellKnownX402(config));
   });
 
+  // Redirect legacy /favicon.ico requests cleanly to /favicon.svg
+  app.get("/favicon.ico", (_req: Request, res: Response) => {
+    res.redirect(301, "/favicon.svg");
+  });
+
+  // Guide AI bots & crawlers that probe paid endpoints with GET instead of POST
+  const paidGetDescriptors: Array<{
+    path: string;
+    priceUsd: string;
+    exampleBody: Record<string, unknown>;
+  }> = [
+    {
+      path: PAID_ENDPOINT_PATH,
+      priceUsd: config.priceUsd,
+      exampleBody: { address: config.networkMeta.usdcAddress, chain: config.network },
+    },
+    {
+      path: COMPLIANCE_ENDPOINT_PATH,
+      priceUsd: config.compliancePriceUsd,
+      exampleBody: { address: config.networkMeta.usdcAddress, chain: config.network },
+    },
+    {
+      path: DEEP_ENDPOINT_PATH,
+      priceUsd: config.deepPriceUsd,
+      exampleBody: { address: config.networkMeta.usdcAddress, chain: config.network },
+    },
+    {
+      path: BATCH_ENDPOINT_PATH,
+      priceUsd: config.batchPriceUsd,
+      exampleBody: {
+        addresses: [config.networkMeta.usdcAddress, "0x4200000000000000000000000000000000000006"],
+        chain: config.network,
+      },
+    },
+  ];
+  for (const ep of paidGetDescriptors) {
+    app.get(ep.path, (_req: Request, res: Response) => {
+      res.setHeader("Allow", "POST");
+      res.status(405).json({
+        error: "METHOD_NOT_ALLOWED",
+        message: `Use HTTP POST on ${ep.path} to receive HTTP 402 x402 payment terms (${ep.priceUsd} USDC on ${config.network}, or ETH/WETH via X-PAYMENT-ETH-TX).`,
+        requiredMethod: "POST",
+        endpoint: `${config.publicBaseUrl}${ep.path}`,
+        priceUsd: ep.priceUsd,
+        network: config.network,
+        payTo: config.payTo,
+        paymentRails: ["X-PAYMENT (x402 USDC EIP-3009)", "X-PAYMENT-ETH-TX (Base ETH/WETH tx hash)"],
+        exampleRequestBody: ep.exampleBody,
+        agentDocs: `${config.publicBaseUrl}/llms.txt`,
+      });
+    });
+  }
+
   // RSS/Atom XML feed for continuous crawler & AI search engine re-indexing
   app.get("/feed.xml", (_req: Request, res: Response) => {
     const items = recentFeed.list(20);
