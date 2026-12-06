@@ -1532,6 +1532,108 @@ ${entries}
           : [];
         if (acceptsArr.length > 0) {
           const first = acceptsArr[0];
+          const bazaarExampleByPath: Record<
+            string,
+            { body: Record<string, unknown>; outputExample: Record<string, unknown> }
+          > = {
+            [PAID_ENDPOINT_PATH]: {
+              body: { address: config.networkMeta.usdcAddress, chain: config.network },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                deterministic: true,
+                risk: { score: 15, verdict: "SAFE", recommendedAction: "ALLOW" },
+                gasShield: { revertProbability: 0.02, blockFailedExecution: false },
+                attestation: { algorithm: "sha256", payloadHash: "0x..." },
+              },
+            },
+            [DEEP_ENDPOINT_PATH]: {
+              body: { address: config.networkMeta.usdcAddress, chain: config.network },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                tier: "deep-honeypot",
+                risk: { score: 15, verdict: "SAFE", recommendedAction: "ALLOW" },
+                honeypotAnalysis: { isLikelyHoneypot: false, hasActiveLiquidityPool: true },
+                attestation: { algorithm: "sha256", payloadHash: "0x..." },
+              },
+            },
+            [BATCH_ENDPOINT_PATH]: {
+              body: {
+                addresses: [
+                  config.networkMeta.usdcAddress,
+                  "0x4200000000000000000000000000000000000006",
+                ],
+                chain: config.network,
+              },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                tier: "batch-audit",
+                summary: { totalAudited: 2, safeCount: 2, criticalCount: 0 },
+                attestation: { algorithm: "sha256", payloadHash: "0x..." },
+              },
+            },
+            [COMPLIANCE_ENDPOINT_PATH]: {
+              body: { address: config.networkMeta.usdcAddress, chain: config.network },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                tier: "wallet-compliance",
+                compliance: { isSanctioned: false, verdict: "SAFE", recommendedAction: "ALLOW" },
+                attestation: { algorithm: "sha256", payloadHash: "0x..." },
+              },
+            },
+            [TX_FIREWALL_PATH]: {
+              body: {
+                to: config.networkMeta.usdcAddress,
+                data: "0x095ea7b3000000000000000000000000000000000000000000000000000000000000deadffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+                chain: config.network,
+              },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                tier: "tx-firewall",
+                risk: { score: 25, verdict: "CAUTION", recommendedAction: "REQUIRE_MANUAL_REVIEW" },
+                decodedCall: { signature: "approve(address,uint256)", isUnlimitedApproval: true },
+              },
+            },
+            [LAUNCH_RADAR_PATH]: {
+              body: { limit: 5, minLiquidityUsd: 5000 },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                tier: "launch-radar",
+                chain: "base",
+                count: 5,
+                tokens: [],
+              },
+            },
+            [X402_TRUST_PATH]: {
+              body: { url: `${config.publicBaseUrl}${PAID_ENDPOINT_PATH}`, method: "POST" },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                tier: "x402-trust-check",
+                isValidX402: true,
+                trust: { trustScore: 100, verdict: "SAFE", recommendedAction: "ALLOW" },
+              },
+            },
+            [CLEAN_EXTRACT_PATH]: {
+              body: { url: `${config.publicBaseUrl}/docs`, maxChars: 8000 },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                tier: "clean-extract",
+                tokenSavings: { tokensSaved: 4200, compressionRatio: 0.12 },
+                content: "Clean extracted text...",
+              },
+            },
+            [WALLET_ALPHA_PATH]: {
+              body: { address: config.payTo, chain: config.network },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                tier: "wallet-alpha-profile",
+                profile: { walletTier: "ACTIVE_TRADER", isSanctioned: false },
+              },
+            },
+          };
+          const bazaarSample = bazaarExampleByPath[normalizedPath] ?? {
+            body: { address: config.networkMeta.usdcAddress, chain: config.network },
+            outputExample: { schemaVersion: "1.0.0", deterministic: true },
+          };
           const v2PaymentRequired = {
             x402Version: 2,
             error:
@@ -1554,6 +1656,56 @@ ${entries}
               maxTimeoutSeconds: Number(a.maxTimeoutSeconds ?? 60),
               extra: (a.extra as Record<string, unknown>) ?? { name: "USD Coin", version: "2" },
             })),
+            extensions: {
+              bazaar: {
+                info: {
+                  input: {
+                    type: "http",
+                    method: "POST",
+                    bodyType: "json",
+                    body: bazaarSample.body,
+                  },
+                  output: {
+                    type: "json",
+                    example: bazaarSample.outputExample,
+                  },
+                },
+                schema: {
+                  $schema: "https://json-schema.org/draft/2020-12/schema",
+                  type: "object",
+                  properties: {
+                    input: {
+                      type: "object",
+                      properties: {
+                        type: { type: "string", const: "http" },
+                        method: { type: "string", enum: ["POST", "PUT", "PATCH"] },
+                        bodyType: { type: "string", enum: ["json", "form-data", "text"] },
+                        body: { type: "object" },
+                        queryParams: {
+                          type: "object",
+                          additionalProperties: { type: "string" },
+                        },
+                        headers: {
+                          type: "object",
+                          additionalProperties: { type: "string" },
+                        },
+                      },
+                      required: ["type", "method", "bodyType", "body"],
+                      additionalProperties: false,
+                    },
+                    output: {
+                      type: "object",
+                      properties: {
+                        type: { type: "string" },
+                        example: { type: "object" },
+                      },
+                      required: ["type"],
+                    },
+                  },
+                  required: ["input"],
+                },
+              },
+            },
           };
           res.setHeader(
             "PAYMENT-REQUIRED",
