@@ -229,6 +229,7 @@ export function renderShell(params: {
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="canonical" href="${escapeHtml(params.canonicalUrl)}" />
   <link rel="alternate" type="text/markdown" title="LLMs.txt Agent Reference" href="${escapeHtml(params.baseUrl)}/llms.txt" />
+  <link rel="alternate" type="application/feed+json" title="BaseGuard Research JSON Feed" href="${escapeHtml(params.baseUrl)}/feed.json" />
   <link rel="alternate" type="application/json" title="x402 Payment Discovery" href="${escapeHtml(params.baseUrl)}/.well-known/x402.json" />
   <link rel="alternate" type="application/json" title="ERC-8004 Agent Card" href="${escapeHtml(params.baseUrl)}/.well-known/agent-card.json" />
   <meta property="og:type" content="website" />
@@ -629,6 +630,7 @@ export function renderShell(params: {
         <a href="/directory">Directory</a>
         <a href="/docs">Docs</a>
         <a href="/guides">Guides</a>
+        <a href="/research">Research</a>
         <a href="/benchmarks">Benchmarks</a>
         <a href="/install">Install</a>
         <a href="/trust">Trust &amp; Verifier</a>
@@ -640,6 +642,7 @@ export function renderShell(params: {
       <div>BASEGUARD PRE-EXECUTION RISK &amp; GAS-SHIELD ENGINE // BASE MAINNET (8453)</div>
       <div>
         <a href="/llms-full.txt">llms-full.txt</a> ·
+        <a href="/feed.json">feed.json</a> ·
         <a href="/.well-known/x402.json">x402.json</a> ·
         <a href="/.well-known/security.txt">security.txt</a> ·
         <a href="/sitemap.xml">sitemap.xml</a> ·

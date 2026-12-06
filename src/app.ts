@@ -66,13 +66,38 @@ import {
   X402TrustCheckRequestSchema,
 } from "./schemas.js";
 import {
-  assertSafePublicUrl,
+  SsrfBlockedError,
+  assertSafePublicUrlWithDns,
   runCleanExtract,
   runLaunchRadar,
   runTxFirewall,
   runWalletAlphaProfile,
   runX402TrustCheck,
+  type DnsLookupFn,
 } from "./suite-services.js";
+import {
+  IdempotencyStore,
+  TokenBucketRateLimiter,
+  type RateLimitConfig,
+} from "./security.js";
+import {
+  renderBenchmarksMarkdown,
+  renderDocsMarkdown,
+  renderGeoGuideMarkdown,
+  renderGuidesIndexMarkdown,
+  renderLandingMarkdown,
+  renderTrustMarkdown,
+  sendMarkdown,
+  wantsMarkdown,
+} from "./markdown.js";
+import {
+  buildResearchJsonFeed,
+  findResearchArticle,
+  renderResearchArticleHtml,
+  renderResearchArticleMarkdown,
+  renderResearchIndexHtml,
+  renderResearchIndexMarkdown,
+} from "./research.js";
 import {
   buildBenchmarksJson,
   buildInstallScript,
@@ -110,6 +135,13 @@ export interface CreateAppOptions {
   cache?: OracleCache;
   ethPaymentVerifier?: EthPaymentVerifier;
   ethReplayGuard?: EthTxReplayGuard;
+  rateLimit?: {
+    free?: Partial<RateLimitConfig>;
+    paid?: Partial<RateLimitConfig>;
+  };
+  idempotencyStore?: IdempotencyStore;
+  dnsLookup?: DnsLookupFn;
+  outboundFetch?: typeof fetch;
 }
 
 export function createApp(options: CreateAppOptions): {
@@ -136,36 +168,87 @@ export function createApp(options: CreateAppOptions): {
   const metrics = options.metrics ?? new MetricsTracker(config.metricsLogPath);
   const cache = options.cache ?? new OracleCache(config.cacheTtlMs);
   const recentFeed = new RecentFeedStore(50);
+  const idempotencyStore = options.idempotencyStore ?? new IdempotencyStore();
+  const freeRateLimiter = new TokenBucketRateLimiter({
+    capacity: options.rateLimit?.free?.capacity ?? 300,
+    refillPerSecond: options.rateLimit?.free?.refillPerSecond ?? 5,
+    maxTrackedIps: options.rateLimit?.free?.maxTrackedIps ?? 10_000,
+  });
+  const paidRateLimiter = new TokenBucketRateLimiter({
+    capacity: options.rateLimit?.paid?.capacity ?? 120,
+    refillPerSecond: options.rateLimit?.paid?.refillPerSecond ?? 2,
+    maxTrackedIps: options.rateLimit?.paid?.maxTrackedIps ?? 10_000,
+  });
   const bootTime = Date.now();
 
   const app = express();
+  app.disable("x-powered-by");
   app.set("trust proxy", true);
   app.use(express.json({ limit: "64kb" }));
 
-  // CORS + Agent-friendly discovery headers
+  // CORS + Agent-friendly discovery + Hardened HTTP Security Headers
   app.use((req: Request, res: Response, next: NextFunction) => {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     res.setHeader(
       "Access-Control-Allow-Headers",
-      "Content-Type, Authorization, X-PAYMENT, PAYMENT-SIGNATURE, X-PAYMENT-ETH-TX"
+      "Content-Type, Authorization, X-PAYMENT, PAYMENT-SIGNATURE, X-PAYMENT-ETH-TX, Idempotency-Key"
     );
     res.setHeader(
       "Access-Control-Expose-Headers",
-      "X-PAYMENT-RESPONSE, PAYMENT-RESPONSE, X-PAYMENT-RAIL, X-Agent-Card, X-LLMs-Txt, X-x402-Bazaar, X-OpenAPI-Spec, X-Oracle-Latency-Ms, X-Oracle-Cache"
+      "X-PAYMENT-RESPONSE, PAYMENT-RESPONSE, X-PAYMENT-RAIL, X-Idempotency-Replayed, Idempotency-Key, x-markdown-tokens, Content-Signal, X-RateLimit-Limit, X-RateLimit-Remaining, Retry-After, X-Agent-Card, X-LLMs-Txt, X-x402-Bazaar, X-OpenAPI-Spec, X-Oracle-Latency-Ms, X-Oracle-Cache"
     );
     res.setHeader("X-Agent-Card", `${config.publicBaseUrl}/.well-known/agent-card.json`);
     res.setHeader("X-LLMs-Txt", `${config.publicBaseUrl}/llms.txt`);
     res.setHeader("X-x402-Bazaar", `${config.publicBaseUrl}/api/v1/bazaar.json`);
     res.setHeader("X-OpenAPI-Spec", `${config.publicBaseUrl}/openapi.json`);
-    // Standard HTTP Security & Domain Trust Headers (prevents new-domain trust penalties)
+    // Hardened HTTP Security Headers (CSP, HSTS, nosniff, Clickjacking & Cross-Origin isolation)
+    res.setHeader(
+      "Content-Security-Policy",
+      "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+    );
     res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
     if (req.method === "OPTIONS") {
       res.status(204).end();
+      return;
+    }
+    next();
+  });
+
+  const paidMicroUsdcMap: Record<string, number> = {
+    [PAID_ENDPOINT_PATH]: config.priceAtomicUsdc,
+    [DEEP_ENDPOINT_PATH]: config.deepPriceAtomicUsdc,
+    [BATCH_ENDPOINT_PATH]: config.batchPriceAtomicUsdc,
+    [COMPLIANCE_ENDPOINT_PATH]: config.compliancePriceAtomicUsdc,
+    [TX_FIREWALL_PATH]: 20_000,
+    [LAUNCH_RADAR_PATH]: 50_000,
+    [X402_TRUST_PATH]: 10_000,
+    [CLEAN_EXTRACT_PATH]: 10_000,
+    [WALLET_ALPHA_PATH]: 30_000,
+  };
+
+  // Memory-Bounded Per-IP Token-Bucket Rate Limiter (Anti-DDoS & RPC Quota Protection)
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const normalizedPath = req.path.replace(/\/+$/, "").toLowerCase() || "/";
+    const isPaidRoute = req.method.toUpperCase() === "POST" && normalizedPath in paidMicroUsdcMap;
+    const limiter = isPaidRoute ? paidRateLimiter : freeRateLimiter;
+    const clientIp = req.ip || req.socket.remoteAddress || "unknown";
+    const verdict = limiter.consume(clientIp);
+    res.setHeader("X-RateLimit-Limit", String(verdict.limit));
+    res.setHeader("X-RateLimit-Remaining", String(verdict.remaining));
+    if (!verdict.allowed) {
+      res.setHeader("Retry-After", String(verdict.retryAfterSeconds));
+      res.status(429).json({
+        error: "RATE_LIMIT_EXCEEDED",
+        message: "Too many requests from this IP. Retry after the specified backoff window.",
+        retryAfterSeconds: verdict.retryAfterSeconds,
+      });
       return;
     }
     next();
@@ -175,17 +258,6 @@ export function createApp(options: CreateAppOptions): {
   app.use((req: Request, res: Response, next: NextFunction) => {
     const start = Date.now();
     const normalizedPath = req.path.replace(/\/+$/, "").toLowerCase() || "/";
-    const paidMicroUsdcMap: Record<string, number> = {
-      [PAID_ENDPOINT_PATH]: config.priceAtomicUsdc,
-      [DEEP_ENDPOINT_PATH]: config.deepPriceAtomicUsdc,
-      [BATCH_ENDPOINT_PATH]: config.batchPriceAtomicUsdc,
-      [COMPLIANCE_ENDPOINT_PATH]: config.compliancePriceAtomicUsdc,
-      [TX_FIREWALL_PATH]: 20_000,
-      [LAUNCH_RADAR_PATH]: 50_000,
-      [X402_TRUST_PATH]: 10_000,
-      [CLEAN_EXTRACT_PATH]: 10_000,
-      [WALLET_ALPHA_PATH]: 30_000,
-    };
     const isPaidEndpoint =
       req.method.toUpperCase() === "POST" && normalizedPath in paidMicroUsdcMap;
     const paidAmountMicroUsdc = paidMicroUsdcMap[normalizedPath] ?? config.priceAtomicUsdc;
@@ -197,6 +269,9 @@ export function createApp(options: CreateAppOptions): {
       const userAgent = req.header("User-Agent") || null;
 
       if (isPaidEndpoint) {
+        if (res.getHeader("X-Idempotency-Replayed") === "true") {
+          return;
+        }
         const settlement = extractSettlementFromResponseHeader(res.getHeader("X-PAYMENT-RESPONSE"));
         if (res.statusCode === 402) {
           metrics.record({
@@ -279,15 +354,11 @@ export function createApp(options: CreateAppOptions): {
   });
 
   app.get("/llms.txt", (_req: Request, res: Response) => {
-    res.setHeader("Content-Type", "text/markdown; charset=utf-8");
-    res.setHeader("Cache-Control", "public, max-age=300");
-    res.send(buildLlmsTxt(config));
+    sendMarkdown(res, buildLlmsTxt(config), "public, max-age=300");
   });
 
   app.get("/llms-full.txt", (_req: Request, res: Response) => {
-    res.setHeader("Content-Type", "text/markdown; charset=utf-8");
-    res.setHeader("Cache-Control", "public, max-age=300");
-    res.send(buildLlmsFullTxt(config));
+    sendMarkdown(res, buildLlmsFullTxt(config), "public, max-age=300");
   });
 
   app.get("/openapi.json", (_req: Request, res: Response) => {
@@ -472,8 +543,13 @@ ${entries}
     );
   });
 
-  app.get("/trust", (_req: Request, res: Response) => {
+  app.get(["/trust", "/trust.md"], (req: Request, res: Response) => {
+    if (wantsMarkdown(req)) {
+      sendMarkdown(res, renderTrustMarkdown(config), "public, max-age=300");
+      return;
+    }
     res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Vary", "Accept");
     res.setHeader("Cache-Control", "public, max-age=300");
     res.send(renderTrustHtml(config));
   });
@@ -491,22 +567,24 @@ ${entries}
   });
 
   app.get("/skill.md", (_req: Request, res: Response) => {
-    res.setHeader("Content-Type", "text/markdown; charset=utf-8");
-    res.setHeader("Cache-Control", "public, max-age=300");
-    res.send(buildSkillMarkdown(config));
+    sendMarkdown(res, buildSkillMarkdown(config), "public, max-age=300");
   });
 
-  app.get("/benchmarks", (_req: Request, res: Response) => {
+  app.get(["/benchmarks", "/benchmarks.md"], (req: Request, res: Response) => {
+    const payload = {
+      config,
+      metrics: metrics.getSummary(),
+      cacheStats: cache.getStats(),
+      uptimeSeconds: Math.floor((Date.now() - bootTime) / 1000),
+    };
+    if (wantsMarkdown(req)) {
+      sendMarkdown(res, renderBenchmarksMarkdown(payload), "public, max-age=30");
+      return;
+    }
     res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Vary", "Accept");
     res.setHeader("Cache-Control", "public, max-age=30");
-    res.send(
-      renderBenchmarksHtml({
-        config,
-        metrics: metrics.getSummary(),
-        cacheStats: cache.getStats(),
-        uptimeSeconds: Math.floor((Date.now() - bootTime) / 1000),
-      })
-    );
+    res.send(renderBenchmarksHtml(payload));
   });
 
   app.get("/api/v1/benchmarks.json", (_req: Request, res: Response) => {
@@ -521,22 +599,71 @@ ${entries}
     );
   });
 
-  app.get("/guides", (_req: Request, res: Response) => {
+  app.get(["/guides", "/guides.md"], (req: Request, res: Response) => {
+    if (wantsMarkdown(req)) {
+      sendMarkdown(res, renderGuidesIndexMarkdown(config), "public, max-age=300");
+      return;
+    }
     res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Vary", "Accept");
     res.setHeader("Cache-Control", "public, max-age=300");
     res.send(renderGuidesIndexHtml(config));
   });
 
   app.get("/guides/:slug", (req: Request, res: Response) => {
-    const slug = Array.isArray(req.params.slug) ? req.params.slug[0] : req.params.slug;
+    const rawSlug = Array.isArray(req.params.slug) ? req.params.slug[0] : req.params.slug;
+    const isMdExt = rawSlug.toLowerCase().endsWith(".md");
+    const slug = isMdExt ? rawSlug.slice(0, -3) : rawSlug;
     const guide = findGeoGuide(slug);
     if (!guide) {
       res.status(404).send("Guide not found. Visit /guides for all technical guides.");
       return;
     }
+    if (isMdExt || wantsMarkdown(req)) {
+      sendMarkdown(res, renderGeoGuideMarkdown(config, guide), "public, max-age=300");
+      return;
+    }
     res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Vary", "Accept");
     res.setHeader("Cache-Control", "public, max-age=300");
     res.send(renderGeoGuideHtml(config, guide));
+  });
+
+  // Scientific GEO Research Blog (/research, /research/:slug, .md negotiation & /feed.json)
+  app.get(["/research", "/research.md"], (req: Request, res: Response) => {
+    if (wantsMarkdown(req)) {
+      sendMarkdown(res, renderResearchIndexMarkdown(config), "public, max-age=300");
+      return;
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Vary", "Accept");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(renderResearchIndexHtml(config));
+  });
+
+  app.get("/research/:slug", (req: Request, res: Response) => {
+    const rawSlug = Array.isArray(req.params.slug) ? req.params.slug[0] : req.params.slug;
+    const isMdExt = rawSlug.toLowerCase().endsWith(".md");
+    const slug = isMdExt ? rawSlug.slice(0, -3) : rawSlug;
+    const article = findResearchArticle(slug);
+    if (!article) {
+      res.status(404).send("Research article not found. Visit /research for all technical papers.");
+      return;
+    }
+    if (isMdExt || wantsMarkdown(req)) {
+      sendMarkdown(res, renderResearchArticleMarkdown(config, article), "public, max-age=300");
+      return;
+    }
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Vary", "Accept");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(renderResearchArticleHtml(config, article));
+  });
+
+  app.get("/feed.json", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "application/feed+json; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.json(buildResearchJsonFeed(config));
   });
 
   // Remote HTTP JSON-RPC 2.0 MCP Endpoint (zero-install discovery for Claude, Cursor, Windsurf & AI agents)
@@ -594,125 +721,151 @@ ${entries}
           tools: [
             {
               name: "get_oracle_status",
-              description: "Free live status, Base network, USDC pricing, and cache metrics.",
-              inputSchema: { type: "object", properties: {} },
+              description: "USE FIRST (Free) to check BaseGuard live status, Base network, USDC/ETH pricing, and cache hit rate. Example args: {}.",
+              inputSchema: { type: "object", properties: {}, examples: [{}] },
             },
             {
               name: "preview_token_audit",
-              description: "Free live contract/proxy teaser + x402 payment unlock instructions.",
+              description: `USE BEFORE paying (Free) to validate a Base 0x address and get exact x402 unlock terms. Example args: {"address":"${config.networkMeta.usdcAddress}"}.`,
               inputSchema: {
                 type: "object",
                 required: ["address"],
-                properties: { address: { type: "string" } },
+                properties: {
+                  address: { type: "string", description: "0x-prefixed 40-hex Base contract address" },
+                },
+                examples: [{ address: config.networkMeta.usdcAddress }],
               },
             },
             {
               name: "audit_token_risk",
-              description: `Standard bytecode + EIP-1967 proxy implementation audit (${config.priceUsd} USDC via x402 POST ${config.publicBaseUrl}${PAID_ENDPOINT_PATH}).`,
+              description: `USE BEFORE any Base token swap or approval (${config.priceUsd} USDC via x402 POST ${config.publicBaseUrl}${PAID_ENDPOINT_PATH}, Idempotency-Key supported). Scans bytecode opcodes, EIP-1967 proxy implementation, gasShield & SHA-256 attestation. Example: {"address":"${config.networkMeta.usdcAddress}","chain":"${config.network}"}.`,
               inputSchema: {
                 type: "object",
                 required: ["address"],
                 properties: {
-                  address: { type: "string" },
-                  chain: { type: "string", enum: ["base", "base-sepolia"] },
+                  address: { type: "string", description: "Base ERC-20 contract address" },
+                  chain: { type: "string", enum: ["base", "base-sepolia"], description: "Target Base network" },
                 },
+                examples: [{ address: config.networkMeta.usdcAddress, chain: config.network }],
               },
             },
             {
               name: "deep_honeypot_audit",
-              description: `Deep honeypot eth_call transfer simulation + Uniswap V2 & Aerodrome liquidity audit (${config.deepPriceUsd} USDC via x402 POST ${config.publicBaseUrl}${DEEP_ENDPOINT_PATH}).`,
+              description: `USE BEFORE high-value swaps or new-token snipes (${config.deepPriceUsd} USDC via x402 POST ${config.publicBaseUrl}${DEEP_ENDPOINT_PATH}). Runs live eth_call transfer simulation, Uniswap/Aerodrome reserves, flashloan trap & 6-layer consensus. Example: {"address":"${config.networkMeta.usdcAddress}","chain":"${config.network}"}.`,
               inputSchema: {
                 type: "object",
                 required: ["address"],
                 properties: {
-                  address: { type: "string" },
-                  chain: { type: "string", enum: ["base", "base-sepolia"] },
+                  address: { type: "string", description: "Base ERC-20 contract address" },
+                  chain: { type: "string", enum: ["base", "base-sepolia"], description: "Target Base network" },
                 },
+                examples: [{ address: config.networkMeta.usdcAddress, chain: config.network }],
               },
             },
             {
               name: "batch_risk_audit",
-              description: `Parallel batch risk audit for up to 10 Base tokens (${config.batchPriceUsd} USDC via x402 POST ${config.publicBaseUrl}${BATCH_ENDPOINT_PATH}).`,
+              description: `USE WHEN screening 2-10 Base tokens in parallel (${config.batchPriceUsd} USDC via x402 POST ${config.publicBaseUrl}${BATCH_ENDPOINT_PATH}, 20% discount). Example: {"addresses":["${config.networkMeta.usdcAddress}","0x4200000000000000000000000000000000000006"]}.`,
               inputSchema: {
                 type: "object",
                 required: ["addresses"],
                 properties: {
-                  addresses: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 10 },
+                  addresses: {
+                    type: "array",
+                    items: { type: "string" },
+                    minItems: 1,
+                    maxItems: 10,
+                    description: "1 to 10 Base contract addresses",
+                  },
                 },
+                examples: [
+                  { addresses: [config.networkMeta.usdcAddress, "0x4200000000000000000000000000000000000006"] },
+                ],
               },
             },
             {
               name: "wallet_compliance_check",
-              description: `OFAC sanctions, mixer, and threat compliance check on Base (${config.compliancePriceUsd} USDC via x402 POST ${config.publicBaseUrl}${COMPLIANCE_ENDPOINT_PATH}).`,
+              description: `USE BEFORE paying or interacting with an unknown wallet (${config.compliancePriceUsd} USDC via x402 POST ${config.publicBaseUrl}${COMPLIANCE_ENDPOINT_PATH}). Screens OFAC sanctions, mixers & phishing. Example: {"address":"${config.payTo}","chain":"${config.network}"}.`,
               inputSchema: {
                 type: "object",
                 required: ["address"],
                 properties: {
-                  address: { type: "string" },
+                  address: { type: "string", description: "Base EVM wallet address" },
                   chain: { type: "string", enum: ["base", "base-sepolia"] },
                 },
+                examples: [{ address: config.payTo, chain: config.network }],
               },
             },
             {
               name: "tx_firewall",
-              description: `Pre-sign calldata & approval drainer firewall with eth_call simulation ($0.02 USDC via x402 POST ${config.publicBaseUrl}${TX_FIREWALL_PATH}).`,
+              description: `USE BEFORE signing any Base transaction calldata ($0.02 USDC via x402 POST ${config.publicBaseUrl}${TX_FIREWALL_PATH}). Blocks approve(MAX_UINT256)/setApprovalForAll drainers and simulates eth_call reverts. Example: {"to":"${config.networkMeta.usdcAddress}","data":"0x095ea7b3..."}.`,
               inputSchema: {
                 type: "object",
                 required: ["to", "data"],
                 properties: {
-                  from: { type: "string" },
-                  to: { type: "string" },
-                  data: { type: "string" },
-                  valueWei: { type: "string" },
+                  from: { type: "string", description: "Optional signer address for eth_call simulation" },
+                  to: { type: "string", description: "Target contract address" },
+                  data: { type: "string", description: "0x-prefixed hex calldata" },
+                  valueWei: { type: "string", description: "Optional wei value" },
                   chain: { type: "string", enum: ["base", "base-sepolia"] },
                 },
+                examples: [
+                  {
+                    to: config.networkMeta.usdcAddress,
+                    data: "0x095ea7b3000000000000000000000000000000000000000000000000000000000000deadffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+                    chain: config.network,
+                  },
+                ],
               },
             },
             {
               name: "launch_radar",
-              description: `Live liquidity-filtered Base new token safety radar ($0.05 USDC via x402 POST ${config.publicBaseUrl}${LAUNCH_RADAR_PATH}).`,
+              description: `USE WHEN finding active Base token launches filtered by minimum USD liquidity & flashloan traps ($0.05 USDC via x402 POST ${config.publicBaseUrl}${LAUNCH_RADAR_PATH}). Example: {"limit":5,"minLiquidityUsd":10000}.`,
               inputSchema: {
                 type: "object",
                 properties: {
-                  limit: { type: "number", minimum: 1, maximum: 10 },
-                  minLiquidityUsd: { type: "number", minimum: 0 },
+                  limit: { type: "number", minimum: 1, maximum: 10, description: "Max tokens to return (1-10)" },
+                  minLiquidityUsd: { type: "number", minimum: 0, description: "Minimum pool liquidity in USD" },
                 },
+                examples: [{ limit: 5, minLiquidityUsd: 10000 }],
               },
             },
             {
               name: "x402_trust_check",
-              description: `Verify third-party x402 endpoint liveness, 402 schema, and payTo sanctions ($0.01 USDC via x402 POST ${config.publicBaseUrl}${X402_TRUST_PATH}).`,
+              description: `USE BEFORE paying a third-party x402 API ($0.01 USDC via x402 POST ${config.publicBaseUrl}${X402_TRUST_PATH}). Verifies HTTP 402 schema, liveness & payTo sanctions with DNS-rebinding SSRF defense. Example: {"url":"${config.publicBaseUrl}${PAID_ENDPOINT_PATH}","method":"POST"}.`,
               inputSchema: {
                 type: "object",
                 required: ["url"],
                 properties: {
-                  url: { type: "string" },
+                  url: { type: "string", description: "Public https:// URL to verify" },
                   method: { type: "string", enum: ["GET", "POST"] },
                 },
+                examples: [{ url: `${config.publicBaseUrl}${PAID_ENDPOINT_PATH}`, method: "POST" }],
               },
             },
             {
               name: "clean_extract",
-              description: `Token-saving SSRF-safe HTML-to-clean-text web extractor ($0.01 USDC via x402 POST ${config.publicBaseUrl}${CLEAN_EXTRACT_PATH}).`,
+              description: `USE WHEN reading external web pages ($0.01 USDC via x402 POST ${config.publicBaseUrl}${CLEAN_EXTRACT_PATH}). Cuts LLM tokens ~80%, blocks DNS-rebinding/redirect SSRF, and returns promptInjectionSignals + safeDelimitedContent. Example: {"url":"${config.publicBaseUrl}/docs","maxChars":6000}.`,
               inputSchema: {
                 type: "object",
                 required: ["url"],
                 properties: {
-                  url: { type: "string" },
-                  maxChars: { type: "number", minimum: 500, maximum: 25000 },
+                  url: { type: "string", description: "Public http(s):// URL to extract" },
+                  maxChars: { type: "number", minimum: 500, maximum: 25000, description: "Max clean characters" },
                 },
+                examples: [{ url: `${config.publicBaseUrl}/docs`, maxChars: 6000 }],
               },
             },
             {
               name: "wallet_alpha_profile",
-              description: `Base smart-money, whale, and smart-account wallet profiler ($0.03 USDC via x402 POST ${config.publicBaseUrl}${WALLET_ALPHA_PATH}).`,
+              description: `USE BEFORE copy-trading or classifying a Base wallet ($0.03 USDC via x402 POST ${config.publicBaseUrl}${WALLET_ALPHA_PATH}). Returns whale/smart-account/fresh/illicit tier, ETH & USDC balances, and nonce. Example: {"address":"${config.payTo}","chain":"${config.network}"}.`,
               inputSchema: {
                 type: "object",
                 required: ["address"],
                 properties: {
-                  address: { type: "string" },
+                  address: { type: "string", description: "Base EVM wallet address" },
                   chain: { type: "string", enum: ["base", "base-sepolia"] },
                 },
+                examples: [{ address: config.payTo, chain: config.network }],
               },
             },
           ],
@@ -851,14 +1004,24 @@ ${entries}
   // ---------------------------------------------------------------------------
   // Free Endpoints: SSR Web UI (AIO/GEO/SEO), Directory, Docs, Programmatic Token Pages
   // ---------------------------------------------------------------------------
-  app.get("/", (req: Request, res: Response) => {
+  app.get(["/", "/index.md", "/.md"], (req: Request, res: Response) => {
+    if (wantsMarkdown(req)) {
+      sendMarkdown(
+        res,
+        renderLandingMarkdown(config, metrics.getSummary(), recentFeed.list(10)),
+        "public, max-age=60"
+      );
+      return;
+    }
     const accept = req.header("Accept") || "";
     if (accept.includes("text/html")) {
       res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader("Vary", "Accept");
       res.setHeader("Cache-Control", "public, max-age=60");
       res.send(renderLandingHtml(config, metrics.getSummary(), recentFeed.list(10)));
       return;
     }
+    res.setHeader("Vary", "Accept");
     res.json({
       service: config.agentName,
       version: config.agentVersion,
@@ -920,8 +1083,13 @@ ${entries}
     res.send(renderDirectoryHtml(config, recentFeed.list(50)));
   });
 
-  app.get("/docs", (_req: Request, res: Response) => {
+  app.get(["/docs", "/docs.md"], (req: Request, res: Response) => {
+    if (wantsMarkdown(req)) {
+      sendMarkdown(res, renderDocsMarkdown(config), "public, max-age=300");
+      return;
+    }
     res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Vary", "Accept");
     res.setHeader("Cache-Control", "public, max-age=300");
     res.send(renderDocsHtml(config));
   });
@@ -1197,6 +1365,47 @@ ${entries}
     if (!tierPriceUsd) {
       next();
       return;
+    }
+
+    // Idempotency-Key Replay Protection across all 9 paid x402 endpoints:
+    // Short-circuits BEFORE x402 / ETH settlement so retries are NEVER double-charged.
+    const rawIdempotencyKey = req.header("Idempotency-Key");
+    if (rawIdempotencyKey !== undefined) {
+      const validKey = IdempotencyStore.validateKey(rawIdempotencyKey);
+      if (!validKey) {
+        res.status(400).json({
+          error: "INVALID_IDEMPOTENCY_KEY",
+          message: "Idempotency-Key header must be 1-128 printable ASCII characters; payment was not settled.",
+        });
+        return;
+      }
+      const bodyHash = IdempotencyStore.computeBodyHash(req.body);
+      const lookup = idempotencyStore.lookup(normalizedPath, validKey, bodyHash);
+      if (lookup.status === "CONFLICT") {
+        res.status(409).json({
+          error: "IDEMPOTENCY_KEY_CONFLICT",
+          message:
+            "Idempotency-Key was already used with a different request payload; payment was not settled.",
+        });
+        return;
+      }
+      if (lookup.status === "HIT") {
+        res.setHeader("Idempotency-Key", validKey);
+        res.setHeader("X-Idempotency-Replayed", "true");
+        res.setHeader("X-Oracle-Cache", "IDEMPOTENCY_HIT");
+        res.status(lookup.entry.statusCode).json(lookup.entry.responseBody);
+        return;
+      }
+
+      // On MISS, capture successful 2xx JSON payload so subsequent retries replay cleanly
+      const origJsonForIdem = res.json.bind(res);
+      res.json = ((body: unknown) => {
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          idempotencyStore.save(normalizedPath, validKey, bodyHash, res.statusCode, body);
+          res.setHeader("Idempotency-Key", validKey);
+        }
+        return origJsonForIdem(body);
+      }) as Response["json"];
     }
 
     const ethTxHeader = req.header("X-PAYMENT-ETH-TX");
@@ -1541,7 +1750,7 @@ ${entries}
         return;
       }
       try {
-        assertSafePublicUrl(parsed.data.url);
+        await assertSafePublicUrlWithDns(parsed.data.url, options.dnsLookup);
       } catch (ssrfErr) {
         res.status(400).json({
           error: "UNSAFE_URL",
@@ -1550,16 +1759,29 @@ ${entries}
         return;
       }
       const { payer, paymentRail } = resolvePaymentContext(req, res);
-      const result = await runX402TrustCheck({
-        url: parsed.data.url,
-        method: parsed.data.method,
-        paymentNetwork: config.network,
-        priceUsd: "$0.01",
-        payer,
-        paymentRail,
-      });
-      res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
-      res.status(200).json(result);
+      try {
+        const result = await runX402TrustCheck({
+          url: parsed.data.url,
+          method: parsed.data.method,
+          paymentNetwork: config.network,
+          priceUsd: "$0.01",
+          payer,
+          paymentRail,
+          dnsLookup: options.dnsLookup,
+          fetchImpl: options.outboundFetch,
+        });
+        res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
+        res.status(200).json(result);
+      } catch (innerErr) {
+        if (innerErr instanceof SsrfBlockedError) {
+          res.status(400).json({
+            error: "UNSAFE_URL",
+            message: innerErr.message,
+          });
+          return;
+        }
+        throw innerErr;
+      }
     } catch (err) {
       next(err);
     }
@@ -1580,7 +1802,7 @@ ${entries}
         return;
       }
       try {
-        assertSafePublicUrl(parsed.data.url);
+        await assertSafePublicUrlWithDns(parsed.data.url, options.dnsLookup);
       } catch (ssrfErr) {
         res.status(400).json({
           error: "UNSAFE_URL",
@@ -1589,16 +1811,29 @@ ${entries}
         return;
       }
       const { payer, paymentRail } = resolvePaymentContext(req, res);
-      const result = await runCleanExtract({
-        url: parsed.data.url,
-        maxChars: parsed.data.maxChars,
-        paymentNetwork: config.network,
-        priceUsd: "$0.01",
-        payer,
-        paymentRail,
-      });
-      res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
-      res.status(200).json(result);
+      try {
+        const result = await runCleanExtract({
+          url: parsed.data.url,
+          maxChars: parsed.data.maxChars,
+          paymentNetwork: config.network,
+          priceUsd: "$0.01",
+          payer,
+          paymentRail,
+          dnsLookup: options.dnsLookup,
+          fetchImpl: options.outboundFetch,
+        });
+        res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
+        res.status(200).json(result);
+      } catch (innerErr) {
+        if (innerErr instanceof SsrfBlockedError) {
+          res.status(400).json({
+            error: "UNSAFE_URL",
+            message: innerErr.message,
+          });
+          return;
+        }
+        throw innerErr;
+      }
     } catch (err) {
       next(err);
     }

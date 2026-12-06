@@ -1,5 +1,6 @@
 import type { AppConfig } from "./config.js";
 import { GEO_GUIDES } from "./guides.js";
+import { RESEARCH_ARTICLES } from "./research.js";
 import { FEATURED_BASE_TOKENS } from "./web.js";
 import {
   BATCH_ENDPOINT_DESCRIPTION,
@@ -471,16 +472,19 @@ export function buildLlmsTxt(config: AppConfig): string {
 - **Transparent CFO / ROI Receipt (\`ownerJustification\`)**: Every paid response includes \`ownerJustification\` (\`costUsd\`, \`protectedAgainst\`, \`humanReadableReason\`, \`attestationRef\`) so autonomous agents can transparently justify micro-spends to human owners.
 - **Mathematical Scoring Formula**: \`S = min(100, sum(w_i * signal_i))\` with deterministic thresholds (\`0-19 SAFE\`, \`20-44 CAUTION\`, \`45-69 HIGH_RISK\`, \`70-100 CRITICAL\`) and verifiable SHA-256 attestation.
 
-## Discovery Endpoints (Free)
+## Discovery Endpoints (Free — Markdown Negotiation Supported via \`Accept: text/markdown\` or \`.md\`)
 - Agent Card (ERC-8004 / A2A): \`GET ${config.publicBaseUrl}/.well-known/agent-card.json\`
 - Remote MCP Server & Card: \`${config.publicBaseUrl}/mcp\` & \`GET ${config.publicBaseUrl}/.well-known/mcp/server-card.json\`
 - Coding-Agent Skill & 1-Line Install: \`GET ${config.publicBaseUrl}/skill.md\` & \`GET ${config.publicBaseUrl}/install\`
-- Live Benchmarks & Scoring Formula: \`GET ${config.publicBaseUrl}/benchmarks\` & \`GET ${config.publicBaseUrl}/api/v1/benchmarks.json\`
-- Trust & Interactive SHA-256 Verifier: \`GET ${config.publicBaseUrl}/trust\`
-- Engineering Guides (GEO): \`GET ${config.publicBaseUrl}/guides\`
+- Scientific GEO Research Blog & JSON Feed: \`GET ${config.publicBaseUrl}/research\` (\`/research.md\`) & \`GET ${config.publicBaseUrl}/feed.json\`
+${RESEARCH_ARTICLES.map((a) => `  - ${a.shortTitle}: \`${config.publicBaseUrl}/research/${a.slug}.md\``).join("\n")}
+- Live Benchmarks & Scoring Formula: \`GET ${config.publicBaseUrl}/benchmarks\` (\`/benchmarks.md\`) & \`GET ${config.publicBaseUrl}/api/v1/benchmarks.json\`
+- Trust & Interactive SHA-256 Verifier: \`GET ${config.publicBaseUrl}/trust\` (\`/trust.md\`)
+- Engineering Guides (GEO): \`GET ${config.publicBaseUrl}/guides\` (\`/guides.md\`)
 - x402 Bazaar Manifest: \`GET ${config.publicBaseUrl}/api/v1/bazaar.json\`
 - Health & Status: \`GET ${config.publicBaseUrl}/api/v1/health\`
 - Free Address Preview: \`GET ${config.publicBaseUrl}/api/v1/preview?address=${config.networkMeta.usdcAddress}\`
+- Retry Safety: Pass \`Idempotency-Key: <key>\` on any paid POST to replay the exact SHA-256 response without double-charging.
 
 ## Paid Endpoints (9-Service Autonomous Agent Commerce Suite — Dual Rail: USDC x402 or Native ETH / WETH)
 1. **Standard Pre-Execution & Gas-Shield Audit (${config.priceUsd} USDC):** \`POST ${config.publicBaseUrl}${PAID_ENDPOINT_PATH}\` — \`L1_BYTECODE_VM\` + \`L2_PROXY_IMPL\`, \`gasShield\`, \`mevAndFlashloanSignals\`, \`ownerJustification\`, SHA-256 attestation.
@@ -955,6 +959,71 @@ export function buildAiPluginManifest(config: AppConfig) {
 
 export function buildWellKnownX402(config: AppConfig) {
   const bazaar = buildBazaarManifest(config);
+  const actionMetaByPath: Record<
+    string,
+    { whenToUse: string; exampleRequest: Record<string, unknown>; exampleResponse: Record<string, unknown> }
+  > = {
+    [PAID_ENDPOINT_PATH]: {
+      whenToUse: "USE BEFORE any Base token swap or approval to audit bytecode opcodes and EIP-1967 proxy implementation ($0.01).",
+      exampleRequest: { address: config.networkMeta.usdcAddress, chain: config.network },
+      exampleResponse: { risk: { score: 27, verdict: "CAUTION", recommendedAction: "REQUIRE_MANUAL_REVIEW" }, attestation: { algorithm: "sha256", payloadHash: "0x..." } },
+    },
+    [DEEP_ENDPOINT_PATH]: {
+      whenToUse: "USE BEFORE high-value swaps or new-token snipes for live eth_call honeypot simulation, DEX reserves, and flashloan trap screening ($0.05).",
+      exampleRequest: { address: config.networkMeta.usdcAddress, chain: config.network },
+      exampleResponse: { risk: { score: 0, verdict: "SAFE", recommendedAction: "ALLOW" }, honeypotAnalysis: { isLikelyHoneypot: false }, gasShield: { blockFailedExecution: false } },
+    },
+    [BATCH_ENDPOINT_PATH]: {
+      whenToUse: "USE WHEN screening 2 to 10 Base tokens concurrently in a single x402 settlement at 20% unit discount ($0.08).",
+      exampleRequest: { addresses: [config.networkMeta.usdcAddress, "0x4200000000000000000000000000000000000006"], chain: config.network },
+      exampleResponse: { summary: { totalAudited: 2, criticalCount: 0, cacheHits: 0 } },
+    },
+    [COMPLIANCE_ENDPOINT_PATH]: {
+      whenToUse: "USE BEFORE sending funds to or accepting funds from an unknown wallet to check OFAC sanctions, mixers, and phishing flags ($0.02).",
+      exampleRequest: { address: config.payTo, chain: config.network },
+      exampleResponse: { risk: { score: 0, verdict: "SAFE", recommendedAction: "ALLOW" }, compliance: { isSanctioned: false } },
+    },
+    [TX_FIREWALL_PATH]: {
+      whenToUse: "USE BEFORE signing any Base transaction calldata to block approve(MAX_UINT256)/setApprovalForAll drainers and reverting swaps ($0.02).",
+      exampleRequest: {
+        to: config.networkMeta.usdcAddress,
+        data: "0x095ea7b3000000000000000000000000000000000000000000000000000000000000deadffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        chain: config.network,
+      },
+      exampleResponse: { decodedCall: { signature: "approve(address,uint256)", isUnlimitedApproval: true }, risk: { score: 25, verdict: "CAUTION" } },
+    },
+    [LAUNCH_RADAR_PATH]: {
+      whenToUse: "USE WHEN discovering newly active Base tokens filtered by minimum USD liquidity and flashloan trap risk ($0.05).",
+      exampleRequest: { limit: 5, minLiquidityUsd: 10000 },
+      exampleResponse: { count: 5, tokens: [{ symbol: "TOKEN", liquidityUsd: 25000, flashloanTrapRisk: false, safetyVerdict: "CAUTION" }] },
+    },
+    [X402_TRUST_PATH]: {
+      whenToUse: "USE BEFORE paying an untrusted third-party x402 API to verify HTTP 402 schema validity, liveness, and payTo sanctions ($0.01).",
+      exampleRequest: { url: `${config.publicBaseUrl}${PAID_ENDPOINT_PATH}`, method: "POST" },
+      exampleResponse: { reachable: true, isValidX402: true, trust: { trustScore: 100, verdict: "SAFE", recommendedAction: "ALLOW" } },
+    },
+    [CLEAN_EXTRACT_PATH]: {
+      whenToUse: "USE WHEN fetching external web pages to cut LLM input tokens by ~80% with DNS-rebinding SSRF and indirect prompt-injection defense ($0.01).",
+      exampleRequest: { url: `${config.publicBaseUrl}/docs`, maxChars: 6000 },
+      exampleResponse: { tokenSavings: { tokensSaved: 3200 }, promptInjectionSignals: { detected: false, severity: "NONE" } },
+    },
+    [WALLET_ALPHA_PATH]: {
+      whenToUse: "USE BEFORE copy-trading or profiling a Base wallet to classify whale, smart-account, fresh-wallet, or illicit status ($0.03).",
+      exampleRequest: { address: config.payTo, chain: config.network },
+      exampleResponse: { profile: { walletTier: "ACTIVE_TRADER", isSanctioned: false } },
+    },
+  };
+
+  const enrichedEndpoints = bazaar.resources.map((ep) => {
+    const epPath = ep.resource.replace(config.publicBaseUrl, "");
+    const meta = actionMetaByPath[epPath];
+    return {
+      ...ep,
+      ...(meta ?? {}),
+      idempotencySupported: true,
+    };
+  });
+
   return {
     protocol: "x402",
     x402Version: 1,
@@ -966,7 +1035,19 @@ export function buildWellKnownX402(config: AppConfig) {
     assetSymbol: "USDC",
     payTo: config.payTo,
     facilitatorMode: config.facilitatorMode,
-    endpoints: bazaar.resources,
+    idempotency: {
+      header: "Idempotency-Key",
+      ttlSeconds: 600,
+      conflictStatus: 409,
+      replayHeader: "X-Idempotency-Replayed",
+      preventsDoubleCharge: true,
+    },
+    markdownNegotiation: {
+      acceptHeader: "text/markdown",
+      urlSuffix: ".md",
+      responseHeaders: ["Content-Type: text/markdown; charset=utf-8", "x-markdown-tokens", "Content-Signal"],
+    },
+    endpoints: enrichedEndpoints,
     discovery: {
       openapi: `${config.publicBaseUrl}/openapi.json`,
       llmsTxt: `${config.publicBaseUrl}/llms.txt`,
@@ -974,6 +1055,7 @@ export function buildWellKnownX402(config: AppConfig) {
       agentCard: `${config.publicBaseUrl}/.well-known/agent-card.json`,
       aiPlugin: `${config.publicBaseUrl}/.well-known/ai-plugin.json`,
       bazaar: `${config.publicBaseUrl}/api/v1/bazaar.json`,
+      researchFeed: `${config.publicBaseUrl}/feed.json`,
       recentFeed: `${config.publicBaseUrl}/feed/recent`,
     },
   };
@@ -1119,15 +1201,26 @@ export function buildSitemapXml(config: AppConfig): string {
     { loc: `${config.publicBaseUrl}/`, priority: "1.0" },
     { loc: `${config.publicBaseUrl}/directory`, priority: "0.95" },
     { loc: `${config.publicBaseUrl}/docs`, priority: "0.95" },
+    { loc: `${config.publicBaseUrl}/docs.md`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/guides`, priority: "0.95" },
+    { loc: `${config.publicBaseUrl}/guides.md`, priority: "0.9" },
+    { loc: `${config.publicBaseUrl}/research`, priority: "0.95" },
+    { loc: `${config.publicBaseUrl}/research.md`, priority: "0.9" },
+    { loc: `${config.publicBaseUrl}/feed.json`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/benchmarks`, priority: "0.95" },
+    { loc: `${config.publicBaseUrl}/benchmarks.md`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/install`, priority: "0.95" },
     { loc: `${config.publicBaseUrl}/skill.md`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/trust`, priority: "0.9" },
+    { loc: `${config.publicBaseUrl}/trust.md`, priority: "0.85" },
     ...GEO_GUIDES.map((g) => ({
       loc: `${config.publicBaseUrl}/guides/${g.slug}`,
       priority: "0.9",
     })),
+    ...RESEARCH_ARTICLES.flatMap((a) => [
+      { loc: `${config.publicBaseUrl}/research/${a.slug}`, priority: "0.95" },
+      { loc: `${config.publicBaseUrl}/research/${a.slug}.md`, priority: "0.9" },
+    ]),
     { loc: `${config.publicBaseUrl}/llms.txt`, priority: "1.0" },
     { loc: `${config.publicBaseUrl}/llms-full.txt`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/openapi.json`, priority: "0.9" },

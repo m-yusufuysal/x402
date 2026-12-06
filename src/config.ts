@@ -148,7 +148,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsedCacheTtl = Number(env.ORACLE_CACHE_TTL_MS ?? 15_000);
   const cacheTtlMs = Number.isFinite(parsedCacheTtl) && parsedCacheTtl >= 0 ? parsedCacheTtl : 15_000;
   const agentName = env.AGENT_NAME?.trim() || "BaseGuard Token Risk Oracle";
-  const agentVersion = env.AGENT_VERSION?.trim() || "1.0.0";
+  const agentVersion = env.AGENT_VERSION?.trim() || "1.2.0";
 
   const rawAgentId = env.ERC8004_AGENT_ID?.trim();
   const erc8004AgentId = rawAgentId ? Number(rawAgentId) : undefined;
