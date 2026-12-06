@@ -758,6 +758,24 @@ export function buildOpenApiSpec(config: AppConfig) {
           responses: {
             "200": {
               description: "Deterministic wallet compliance verdict with ownerJustification & SHA-256 attestation",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["schemaVersion", "deterministic", "tier", "target", "compliance", "attestation", "ownerJustification", "billing"],
+                    properties: {
+                      schemaVersion: { type: "string" },
+                      deterministic: { type: "boolean" },
+                      tier: { type: "string", enum: ["wallet-compliance"] },
+                      target: { type: "object", properties: { address: { type: "string" }, chain: { type: "string" }, chainId: { type: "number" } } },
+                      compliance: { type: "object", properties: { isSanctioned: { type: "boolean" }, verdict: { type: "string" }, riskScore: { type: "number" }, recommendedAction: { type: "string" }, riskFlags: { type: "array", items: { type: "string" } } } },
+                      attestation: { type: "object", properties: { algorithm: { type: "string" }, payloadHash: { type: "string" }, auditedAt: { type: "string" } } },
+                      ownerJustification: { type: "object" },
+                      billing: { type: "object" },
+                    },
+                  },
+                },
+              },
             },
             "402": { description: "HTTP 402 Payment Required with x402 USDC & X-PAYMENT-ETH-TX payment terms" },
             "400": { description: "Invalid request body (payment not settled)" },
@@ -795,7 +813,31 @@ export function buildOpenApiSpec(config: AppConfig) {
             },
           },
           responses: {
-            "200": { description: "Pre-sign drainer & revert simulation verdict with SHA-256 attestation" },
+            "200": {
+              description: "Pre-sign drainer & revert simulation verdict with SHA-256 attestation",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["schemaVersion", "deterministic", "tier", "target", "risk", "decodedCall", "simulation", "gasShield", "reasons", "attestation", "ownerJustification", "billing"],
+                    properties: {
+                      schemaVersion: { type: "string" },
+                      deterministic: { type: "boolean" },
+                      tier: { type: "string", enum: ["tx-firewall"] },
+                      target: { type: "object", properties: { to: { type: "string" }, from: { type: ["string", "null"] }, chain: { type: "string" }, chainId: { type: "number" } } },
+                      risk: { type: "object", properties: { score: { type: "number" }, verdict: { type: "string" }, recommendedAction: { type: "string" } } },
+                      decodedCall: { type: "object", properties: { selector: { type: ["string", "null"] }, signature: { type: "string" }, extractedSpender: { type: ["string", "null"] }, isUnlimitedApproval: { type: "boolean" }, isSetApprovalForAllTrue: { type: "boolean" } } },
+                      simulation: { type: "object", properties: { status: { type: "string" }, revertReason: { type: ["string", "null"] } } },
+                      gasShield: { type: "object" },
+                      reasons: { type: "array", items: { type: "string" } },
+                      attestation: { type: "object" },
+                      ownerJustification: { type: "object" },
+                      billing: { type: "object" },
+                    },
+                  },
+                },
+              },
+            },
             "402": { description: "HTTP 402 Payment Required" },
             "400": { description: "Invalid request body (payment not settled)" },
           },
@@ -828,7 +870,46 @@ export function buildOpenApiSpec(config: AppConfig) {
             },
           },
           responses: {
-            "200": { description: "Screened Base launch candidates with SHA-256 attestation" },
+            "200": {
+              description: "Screened Base launch candidates with SHA-256 attestation",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["schemaVersion", "deterministic", "tier", "chain", "chainId", "count", "tokens", "attestation", "ownerJustification", "billing"],
+                    properties: {
+                      schemaVersion: { type: "string" },
+                      deterministic: { type: "boolean" },
+                      tier: { type: "string", enum: ["launch-radar"] },
+                      chain: { type: "string" },
+                      chainId: { type: "number" },
+                      minLiquidityUsd: { type: "number" },
+                      count: { type: "number" },
+                      tokens: {
+                        type: "array",
+                        items: {
+                          type: "object",
+                          properties: {
+                            address: { type: "string" },
+                            symbol: { type: "string" },
+                            name: { type: "string" },
+                            dex: { type: "string" },
+                            priceUsd: { type: ["number", "null"] },
+                            liquidityUsd: { type: "number" },
+                            volume24hUsd: { type: "number" },
+                            flashloanTrapRisk: { type: "boolean" },
+                            safetyVerdict: { type: "string" },
+                          },
+                        },
+                      },
+                      attestation: { type: "object" },
+                      ownerJustification: { type: "object" },
+                      billing: { type: "object" },
+                    },
+                  },
+                },
+              },
+            },
             "402": { description: "HTTP 402 Payment Required" },
           },
         },
@@ -861,7 +942,33 @@ export function buildOpenApiSpec(config: AppConfig) {
             },
           },
           responses: {
-            "200": { description: "x402 endpoint trust score and payTo compliance verdict" },
+            "200": {
+              description: "x402 endpoint trust score and payTo compliance verdict",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["schemaVersion", "deterministic", "tier", "targetUrl", "reachable", "isValidX402", "trust", "attestation", "ownerJustification", "billing"],
+                    properties: {
+                      schemaVersion: { type: "string" },
+                      deterministic: { type: "boolean" },
+                      tier: { type: "string", enum: ["x402-trust-check"] },
+                      targetUrl: { type: "string" },
+                      reachable: { type: "boolean" },
+                      httpStatus: { type: ["number", "null"] },
+                      probeLatencyMs: { type: "number" },
+                      isValidX402: { type: "boolean" },
+                      extractedTerms: { type: "object" },
+                      payToCompliance: { type: "object" },
+                      trust: { type: "object", properties: { trustScore: { type: "number" }, verdict: { type: "string" }, recommendedAction: { type: "string" } } },
+                      attestation: { type: "object" },
+                      ownerJustification: { type: "object" },
+                      billing: { type: "object" },
+                    },
+                  },
+                },
+              },
+            },
             "402": { description: "HTTP 402 Payment Required" },
             "400": { description: "Invalid or unsafe URL (payment not settled)" },
           },
@@ -895,7 +1002,32 @@ export function buildOpenApiSpec(config: AppConfig) {
             },
           },
           responses: {
-            "200": { description: "Clean LLM-ready text with token savings telemetry" },
+            "200": {
+              description: "Clean LLM-ready text with token savings & prompt-injection telemetry",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["schemaVersion", "deterministic", "tier", "url", "httpStatus", "tokenSavings", "promptInjectionSignals", "content", "safeDelimitedContent", "attestation", "ownerJustification", "billing"],
+                    properties: {
+                      schemaVersion: { type: "string" },
+                      deterministic: { type: "boolean" },
+                      tier: { type: "string", enum: ["clean-extract"] },
+                      url: { type: "string" },
+                      httpStatus: { type: "number" },
+                      metadata: { type: "object", properties: { title: { type: ["string", "null"] }, description: { type: ["string", "null"] } } },
+                      tokenSavings: { type: "object", properties: { rawEstimatedTokens: { type: "number" }, cleanEstimatedTokens: { type: "number" }, tokensSaved: { type: "number" }, compressionRatio: { type: "number" } } },
+                      promptInjectionSignals: { type: "object" },
+                      content: { type: "string" },
+                      safeDelimitedContent: { type: "string" },
+                      attestation: { type: "object" },
+                      ownerJustification: { type: "object" },
+                      billing: { type: "object" },
+                    },
+                  },
+                },
+              },
+            },
             "402": { description: "HTTP 402 Payment Required" },
             "400": { description: "Invalid or unsafe URL (payment not settled)" },
           },
@@ -929,7 +1061,27 @@ export function buildOpenApiSpec(config: AppConfig) {
             },
           },
           responses: {
-            "200": { description: "Wallet alpha tier, balances, nonce, and sanctions screening" },
+            "200": {
+              description: "Wallet alpha tier, balances, nonce, and sanctions screening",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["schemaVersion", "deterministic", "tier", "target", "profile", "attestation", "ownerJustification", "billing"],
+                    properties: {
+                      schemaVersion: { type: "string" },
+                      deterministic: { type: "boolean" },
+                      tier: { type: "string", enum: ["wallet-alpha-profile"] },
+                      target: { type: "object", properties: { address: { type: "string" }, chain: { type: "string" }, chainId: { type: "number" }, accountType: { type: "string" } } },
+                      profile: { type: "object", properties: { walletTier: { type: "string" }, ethBalance: { type: "string" }, usdcBalance: { type: "string" }, outboundTxNonce: { type: "number" }, isSanctioned: { type: "boolean" }, riskFlags: { type: "array", items: { type: "string" } } } },
+                      attestation: { type: "object" },
+                      ownerJustification: { type: "object" },
+                      billing: { type: "object" },
+                    },
+                  },
+                },
+              },
+            },
             "402": { description: "HTTP 402 Payment Required" },
             "400": { description: "Invalid address (payment not settled)" },
           },
