@@ -1,7 +1,7 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "xyz.baseguard/x402-token-risk-oracle",
-  "description": "17 pay-per-call Base AI agent services ($0.001-$0.08): basename, liquidity, whale-flow, price, odds, gas, quick-vet & security.",
+  "description": "17 x402 Base AI agent services ($0.001-$0.08): basename, liquidity, whale-flow, price & security.",
   "version": "1.6.0",
   "websiteUrl": "https://baseguard.xyz",
   "repository": {
