@@ -622,70 +622,95 @@ export async function runLaunchRadar(params: {
     safetyVerdict: RiskVerdict;
   }> = [];
 
-  try {
-    const boostRes = await fetcher("https://api.dexscreener.com/token-boosts/latest/v1", {
-      signal: controller.signal,
-      headers: { Accept: "application/json" },
-    });
-    if (boostRes.ok) {
-      const boosts = (await boostRes.json()) as Array<{ chainId?: string; tokenAddress?: string }>;
-      const baseAddrs = Array.from(
-        new Set(
-          boosts
-            .filter((b) => b.chainId?.toLowerCase() === "base" && b.tokenAddress && /^0x[a-fA-F0-9]{40}$/.test(b.tokenAddress))
-            .map((b) => b.tokenAddress!)
-        )
-      ).slice(0, Math.min(15, params.limit * 3));
+  const ingestPairs = (
+    pairs: Array<{
+      chainId?: string;
+      dexId?: string;
+      baseToken?: { address?: string; symbol?: string; name?: string };
+      priceUsd?: string;
+      liquidity?: { usd?: number };
+      volume?: { h24?: number };
+    }>
+  ) => {
+    const byToken = new Map<string, (typeof candidates)[number]>();
+    for (const p of pairs) {
+      if (p.chainId?.toLowerCase() !== "base") continue;
+      const addr = p.baseToken?.address;
+      if (!addr || !/^0x[a-fA-F0-9]{40}$/.test(addr)) continue;
+      const liq = Number(p.liquidity?.usd ?? 0);
+      const vol = Number(p.volume?.h24 ?? 0);
+      if (liq < params.minLiquidityUsd) continue;
+      const existing = byToken.get(addr.toLowerCase());
+      if (!existing || liq > existing.liquidityUsd) {
+        const flashloanTrapRisk = liq < 10_000 || (liq > 0 && vol / liq > 25);
+        const safetyVerdict: RiskVerdict = flashloanTrapRisk
+          ? "HIGH_RISK"
+          : liq < 50_000
+            ? "CAUTION"
+            : "SAFE";
+        byToken.set(addr.toLowerCase(), {
+          address: getAddress(addr),
+          symbol: p.baseToken?.symbol || "TOKEN",
+          name: p.baseToken?.name || "Base Token",
+          dex: p.dexId || "base-dex",
+          priceUsd: Number.isFinite(Number(p.priceUsd)) ? Number(p.priceUsd) : null,
+          liquidityUsd: Math.round(liq * 100) / 100,
+          volume24hUsd: Math.round(vol * 100) / 100,
+          flashloanTrapRisk,
+          safetyVerdict,
+        });
+      }
+    }
+    return Array.from(byToken.values())
+      .sort((a, b) => b.liquidityUsd - a.liquidityUsd)
+      .slice(0, params.limit);
+  };
 
-      if (baseAddrs.length > 0) {
-        const pairRes = await fetcher(
-          `https://api.dexscreener.com/latest/dex/tokens/${baseAddrs.join(",")}`,
-          { signal: controller.signal, headers: { Accept: "application/json" } }
-        );
-        if (pairRes.ok) {
-          const pairData = (await pairRes.json()) as {
-            pairs?: Array<{
-              chainId?: string;
-              dexId?: string;
-              baseToken?: { address?: string; symbol?: string; name?: string };
-              priceUsd?: string;
-              liquidity?: { usd?: number };
-              volume?: { h24?: number };
-            }>;
-          };
-          const byToken = new Map<string, (typeof candidates)[number]>();
-          for (const p of pairData.pairs ?? []) {
-            if (p.chainId?.toLowerCase() !== "base") continue;
-            const addr = p.baseToken?.address;
-            if (!addr) continue;
-            const liq = Number(p.liquidity?.usd ?? 0);
-            const vol = Number(p.volume?.h24 ?? 0);
-            if (liq < params.minLiquidityUsd) continue;
-            const existing = byToken.get(addr.toLowerCase());
-            if (!existing || liq > existing.liquidityUsd) {
-              const flashloanTrapRisk = liq < 10_000 || (liq > 0 && vol / liq > 25);
-              const safetyVerdict: RiskVerdict = flashloanTrapRisk
-                ? "HIGH_RISK"
-                : liq < 50_000
-                  ? "CAUTION"
-                  : "SAFE";
-              byToken.set(addr.toLowerCase(), {
-                address: getAddress(addr),
-                symbol: p.baseToken?.symbol || "TOKEN",
-                name: p.baseToken?.name || "Base Token",
-                dex: p.dexId || "base-dex",
-                priceUsd: Number.isFinite(Number(p.priceUsd)) ? Number(p.priceUsd) : null,
-                liquidityUsd: Math.round(liq * 100) / 100,
-                volume24hUsd: Math.round(vol * 100) / 100,
-                flashloanTrapRisk,
-                safetyVerdict,
-              });
-            }
-          }
-          candidates = Array.from(byToken.values())
-            .sort((a, b) => b.liquidityUsd - a.liquidityUsd)
-            .slice(0, params.limit);
+  try {
+    const baseAddrSet = new Set<string>();
+    const collectBaseAddrs = async (url: string) => {
+      const res = await fetcher(url, {
+        signal: controller.signal,
+        headers: { Accept: "application/json" },
+      });
+      if (!res.ok) return;
+      const rows = (await res.json()) as Array<{ chainId?: string; tokenAddress?: string }>;
+      if (!Array.isArray(rows)) return;
+      for (const row of rows) {
+        if (row.chainId?.toLowerCase() === "base" && row.tokenAddress && /^0x[a-fA-F0-9]{40}$/.test(row.tokenAddress)) {
+          baseAddrSet.add(row.tokenAddress);
         }
+      }
+    };
+
+    // Primary: latest boosted tokens on Base
+    await collectBaseAddrs("https://api.dexscreener.com/token-boosts/latest/v1");
+    // Fallback 1: latest token profiles on Base
+    if (baseAddrSet.size < params.limit) {
+      await collectBaseAddrs("https://api.dexscreener.com/token-profiles/latest/v1");
+    }
+
+    const baseAddrs = Array.from(baseAddrSet).slice(0, Math.min(15, params.limit * 3));
+    if (baseAddrs.length > 0) {
+      const pairRes = await fetcher(
+        `https://api.dexscreener.com/latest/dex/tokens/${baseAddrs.join(",")}`,
+        { signal: controller.signal, headers: { Accept: "application/json" } }
+      );
+      if (pairRes.ok) {
+        const pairData = (await pairRes.json()) as { pairs?: Parameters<typeof ingestPairs>[0] };
+        candidates = ingestPairs(pairData.pairs ?? []);
+      }
+    }
+
+    // Fallback 2: active Base DEX pairs feed if recent boosts/profiles had no qualifying Base liquidity
+    if (candidates.length === 0) {
+      const searchRes = await fetcher("https://api.dexscreener.com/latest/dex/search?q=base%20WETH", {
+        signal: controller.signal,
+        headers: { Accept: "application/json" },
+      });
+      if (searchRes.ok) {
+        const searchData = (await searchRes.json()) as { pairs?: Parameters<typeof ingestPairs>[0] };
+        candidates = ingestPairs(searchData.pairs ?? []);
       }
     }
   } catch {
