@@ -2271,4 +2271,187 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       rmSync(v15TempDir, { recursive: true, force: true });
     }
   }, 30_000);
+
+  it("v1.5.0 hardening: ETH rail 503 omits settlement headers & releases lock, malformed PAYMENT-SIGNATURE logs accurate failureReason, dual-header precedence, and Idempotency-Key recovers after 503", async () => {
+    const hardFacApp = express();
+    hardFacApp.use(express.json());
+    hardFacApp.get("/supported", (_req, res) => {
+      res.json({ kinds: [{ x402Version: 1, scheme: "exact", network: "base-sepolia" }] });
+    });
+    hardFacApp.post("/verify", (_req, res) => {
+      res.json({ isValid: true, payer: buyerAddress });
+    });
+    hardFacApp.post("/settle", (_req, res) => {
+      res.json({
+        success: true,
+        transaction: `0x${"cd".repeat(32)}`,
+        network: "base-sepolia",
+        payer: buyerAddress,
+      });
+    });
+
+    const hardFacServer = await new Promise<Server>((resolvePromise) => {
+      const s = hardFacApp.listen(0, "127.0.0.1", () => resolvePromise(s));
+    });
+    const hardFacAddr = hardFacServer.address();
+    const hardFacPort = typeof hardFacAddr === "object" && hardFacAddr ? hardFacAddr.port : 0;
+
+    let allowMarketFeed = false;
+    const mockFetch = (async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (allowMarketFeed && url.includes("geckoterminal.com")) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              attributes: {
+                symbol: "SAFE",
+                name: "Safe Token",
+                price_usd: "19.75",
+                volume_usd: { h24: "500000" },
+                total_reserve_in_usd: "2000000",
+              },
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(JSON.stringify({ pairs: [], markets: [] }), {
+        status: 503,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    const validEthTxHash = `0x${"ef".repeat(32)}`;
+    const hardTempDir = mkdtempSync(join(tmpdir(), "x402-v15-hard-"));
+    const hardConfig = loadConfig({
+      PORT: "0",
+      PUBLIC_BASE_URL: "https://baseguard.xyz",
+      X402_PAY_TO: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      X402_NETWORK: "base-sepolia",
+      FACILITATOR_URL: `http://127.0.0.1:${hardFacPort}`,
+      ADMIN_API_KEY: "hard-secret-key",
+      METRICS_LOG_PATH: join(hardTempDir, "hard-telemetry.jsonl"),
+    });
+
+    const { app: hardApp } = createApp({
+      config: hardConfig,
+      inspector: createMockInspector(),
+      outboundFetch: mockFetch,
+      ethPaymentVerifier: {
+        async getTxAndReceipt(txHash) {
+          if (txHash.toLowerCase() === validEthTxHash.toLowerCase()) {
+            return {
+              from: buyerAddress as `0x${string}`,
+              to: hardConfig.payTo as `0x${string}`,
+              value: 50_000_000_000_000n,
+              status: "success",
+              logs: [],
+            };
+          }
+          return null;
+        },
+      },
+    });
+
+    const hardServer = await new Promise<Server>((resolvePromise) => {
+      const s = hardApp.listen(0, "127.0.0.1", () => resolvePromise(s));
+    });
+    const hardAddr = hardServer.address();
+    const hardPort = typeof hardAddr === "object" && hardAddr ? hardAddr.port : 0;
+    const hardBaseUrl = `http://127.0.0.1:${hardPort}`;
+    const HARDENING_TOKEN = "0x000000000000000000000000000000000000cAfe";
+
+    try {
+      // 1. ETH rail + 503 UpstreamDataUnavailableError must NOT emit X-Payment-Verified or PAYMENT-RESPONSE and must release tx lock
+      const eth503Res = await fetch(`${hardBaseUrl}/api/v1/live-token-price`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "User-Agent": "router402-eth/1.0",
+          "X-PAYMENT-ETH-TX": validEthTxHash,
+          "Idempotency-Key": "idem-503-recovery-key",
+        },
+        body: JSON.stringify({ address: HARDENING_TOKEN, chain: "base-sepolia" }),
+      });
+      expect(eth503Res.status).toBe(503);
+      expect(eth503Res.headers.get("X-Payment-Verified")).toBeNull();
+      expect(eth503Res.headers.get("PAYMENT-RESPONSE")).toBeNull();
+      expect(eth503Res.headers.get("X-PAYMENT-RESPONSE")).toBeNull();
+      expect(eth503Res.headers.get("X-BaseGuard-Schema-Valid")).toBeNull();
+      const eth503Json = (await eth503Res.json()) as { paymentSettled: boolean };
+      expect(eth503Json.paymentSettled).toBe(false);
+
+      // 2. Once upstream recovers, retrying with the SAME ETH tx & SAME Idempotency-Key succeeds with 200 OK + all headers
+      allowMarketFeed = true;
+      const eth200Res = await fetch(`${hardBaseUrl}/api/v1/live-token-price`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "User-Agent": "router402-eth/1.0",
+          "X-PAYMENT-ETH-TX": validEthTxHash,
+          "PAYMENT-SIGNATURE": "ignored-because-eth-rail-wins",
+          "Idempotency-Key": "idem-503-recovery-key",
+        },
+        body: JSON.stringify({ address: HARDENING_TOKEN, chain: "base-sepolia" }),
+      });
+      expect(eth200Res.status).toBe(200);
+      expect(eth200Res.headers.get("X-Payment-Verified")).toBe("true");
+      expect(eth200Res.headers.get("X-BaseGuard-Schema-Valid")).toBe("true");
+      expect(eth200Res.headers.get("PAYMENT-RESPONSE")).toBeTruthy();
+      expect(eth200Res.headers.get("X-PAYMENT-RESPONSE")).toBe(eth200Res.headers.get("PAYMENT-RESPONSE"));
+
+      // 3. Malformed PAYMENT-SIGNATURE logs accurate MALFORMED_PAYMENT_SIGNATURE failureReason and Invalid PAYMENT-SIGNATURE error
+      const malformedRes = await fetch(`${hardBaseUrl}/api/v1/quick-vet`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "User-Agent": "eliza-broken-v2/1.0",
+          "PAYMENT-SIGNATURE": "!!!not-valid-base64-json!!!",
+        },
+        body: JSON.stringify({ address: SAFE_TOKEN, chain: "base-sepolia" }),
+      });
+      expect(malformedRes.status).toBe(402);
+      const prHeader = malformedRes.headers.get("PAYMENT-REQUIRED");
+      expect(prHeader).toBeTruthy();
+      const decodedPr = JSON.parse(Buffer.from(prHeader!, "base64").toString("utf8")) as { error: string };
+      expect(decodedPr.error).toBe("Invalid PAYMENT-SIGNATURE header");
+
+      // 4. Verify forensic402Summary captured MALFORMED_PAYMENT_SIGNATURE and eth-tx precedence
+      const metricsRes = await fetch(`${hardBaseUrl}/api/v1/metrics`, {
+        headers: { Authorization: "Bearer hard-secret-key" },
+      });
+      expect(metricsRes.status).toBe(200);
+      const metricsJson = (await metricsRes.json()) as {
+        forensic402Summary: {
+          protocolBreakdown: {
+            "eth-tx": { paidRequests: number };
+            v2: { paymentFailures: number };
+          };
+          recent402Probes: Array<{
+            userAgent: string;
+            protocolHint: string;
+            failureReason: string | null;
+            type: string;
+          }>;
+        };
+      };
+      expect(metricsJson.forensic402Summary.protocolBreakdown["eth-tx"].paidRequests).toBe(1);
+      expect(metricsJson.forensic402Summary.protocolBreakdown.v2.paymentFailures).toBe(1);
+      const malformedProbe = metricsJson.forensic402Summary.recent402Probes.find(
+        (p) => p.userAgent === "eliza-broken-v2/1.0"
+      );
+      expect(malformedProbe).toBeDefined();
+      expect(malformedProbe?.type).toBe("PAYMENT_FAILED");
+      expect(malformedProbe?.protocolHint).toBe("x402-v2");
+      expect(malformedProbe?.failureReason).toBe("MALFORMED_PAYMENT_SIGNATURE");
+      const ethProbe = metricsJson.forensic402Summary.recent402Probes.find(
+        (p) => p.userAgent === "router402-eth/1.0" && p.type === "PAYMENT_SETTLED"
+      );
+      expect(ethProbe?.protocolHint).toBe("eth-tx");
+    } finally {
+      await new Promise<void>((resolvePromise) => hardServer.close(() => resolvePromise()));
+      await new Promise<void>((resolvePromise) => hardFacServer.close(() => resolvePromise()));
+      rmSync(hardTempDir, { recursive: true, force: true });
+    }
+  }, 30_000);
 });

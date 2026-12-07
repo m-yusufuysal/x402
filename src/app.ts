@@ -301,12 +301,12 @@ export function createApp(options: CreateAppOptions): {
     const rawV1Payment = req.header("X-PAYMENT");
     const rawEthTx = req.header("X-PAYMENT-ETH-TX");
     const hasPaymentHeader = Boolean(rawV2PaymentSig || rawV1Payment || rawEthTx);
-    const protocolHint: PaymentProtocolHint = rawV2PaymentSig
-      ? "x402-v2"
+    const protocolHint: PaymentProtocolHint = rawEthTx
+      ? "eth-tx"
       : rawV1Payment
         ? "x402-v1"
-        : rawEthTx
-          ? "eth-tx"
+        : rawV2PaymentSig
+          ? "x402-v2"
           : "unpaid-probe";
     const headerPayer =
       extractPayerFromXPaymentHeader(rawV1Payment) ??
@@ -1730,7 +1730,6 @@ ${entries}
       }
 
       res.locals.ethSettlement = verification;
-      res.setHeader("X-PAYMENT-RAIL", verification.paymentRail);
       const ethSettlementB64 = Buffer.from(
         JSON.stringify({
           success: true,
@@ -1741,12 +1740,13 @@ ${entries}
           paymentRail: verification.paymentRail,
         })
       ).toString("base64");
-      res.setHeader("X-PAYMENT-RESPONSE", ethSettlementB64);
-      res.setHeader("PAYMENT-RESPONSE", ethSettlementB64);
-      res.setHeader("X-Payment-Verified", "true");
       const origEthJson = res.json.bind(res);
       res.json = ((body: unknown) => {
         if (res.statusCode >= 200 && res.statusCode < 300) {
+          res.setHeader("X-PAYMENT-RAIL", verification.paymentRail);
+          res.setHeader("X-PAYMENT-RESPONSE", ethSettlementB64);
+          res.setHeader("PAYMENT-RESPONSE", ethSettlementB64);
+          res.setHeader("X-Payment-Verified", "true");
           res.setHeader("X-BaseGuard-Schema-Valid", "true");
         }
         return origEthJson(body);
@@ -1789,9 +1789,12 @@ ${entries}
             payload: decoded.payload,
           };
           req.headers["x-payment"] = Buffer.from(JSON.stringify(v1Payload)).toString("base64");
+        } else {
+          res.locals.forensicFailureReason = "MALFORMED_PAYMENT_SIGNATURE";
         }
       } catch {
         // Malformed header will be rejected with 402 by x402Middleware
+        res.locals.forensicFailureReason = "MALFORMED_PAYMENT_SIGNATURE";
       }
     }
 
@@ -1815,7 +1818,9 @@ ${entries}
       if (res.statusCode === 402 && body && typeof body === "object" && !Array.isArray(body)) {
         res.removeHeader("X-BaseGuard-Schema-Valid");
         const b = body as Record<string, unknown>;
-        res.locals.forensicFailureReason = typeof b.error === "string" ? b.error : null;
+        if (!res.locals.forensicFailureReason) {
+          res.locals.forensicFailureReason = typeof b.error === "string" ? b.error : null;
+        }
         const acceptsArr = Array.isArray(b.accepts)
           ? (b.accepts as Array<Record<string, unknown>>)
           : [];
@@ -1979,9 +1984,11 @@ ${entries}
           };
           const rawV1Error = typeof b.error === "string" ? b.error.trim() : "";
           const canonicalV2Error =
-            !rawV1Error || rawV1Error === "X-PAYMENT header is required"
-              ? "PAYMENT-SIGNATURE header is required"
-              : rawV1Error;
+            res.locals.forensicFailureReason === "MALFORMED_PAYMENT_SIGNATURE"
+              ? "Invalid PAYMENT-SIGNATURE header"
+              : !rawV1Error || rawV1Error === "X-PAYMENT header is required"
+                ? "PAYMENT-SIGNATURE header is required"
+                : rawV1Error;
           const v2PaymentRequired = {
             x402Version: 2,
             error: canonicalV2Error,
@@ -2589,7 +2596,7 @@ ${entries}
         priceUsd: "$0.002",
         payer,
         paymentRail,
-        rpcUrl: config.rpcUrl,
+        rpcUrl: parsed.data.chain === config.network ? config.rpcUrl : undefined,
         fetchImpl: options.outboundFetch,
       });
       res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
