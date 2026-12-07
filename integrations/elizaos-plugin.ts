@@ -145,15 +145,89 @@ export const txFirewallAction: ElizaPluginAction = {
   },
 };
 
+export const webExtractMdAction = {
+  name: "BASEGUARD_WEB_EXTRACT_MD",
+  similes: ["EXTRACT_MARKDOWN", "READ_WEBPAGE", "SCRAPE_MARKDOWN"],
+  description: "Fetch any public URL and convert it into clean LLM Markdown with prompt-injection screening ($0.002 USDC via x402).",
+  validate: async () => true,
+  handler: async (params: Record<string, unknown>, privateKey?: `0x${string}`) => {
+    const client = await createClient(privateKey);
+    const data = await client.webExtractMd({
+      url: String(params.url || ""),
+      maxChars: typeof params.maxChars === "number" ? params.maxChars : 12000,
+    });
+    const text = `Extracted Markdown from ${data.url ?? params.url} (saved ~${data.tokenSavings?.tokensSaved ?? 0} tokens)`;
+    return { text, data };
+  },
+};
+
+export const baseRpcReadAction = {
+  name: "BASEGUARD_BASE_RPC_READ",
+  similes: ["BASE_RPC", "ETH_CALL", "READ_BASE_STATE"],
+  description: "Execute read-only Base Mainnet JSON-RPC calls without an API key ($0.001 USDC via x402).",
+  validate: async () => true,
+  handler: async (params: Record<string, unknown>, privateKey?: `0x${string}`) => {
+    const client = await createClient(privateKey);
+    const data = await client.baseRpcRead({
+      method: String(params.method || "eth_blockNumber"),
+      params: Array.isArray(params.params) ? params.params : [],
+    });
+    const text = `Base RPC ${data.method}: ${JSON.stringify(data.result)}`;
+    return { text, data };
+  },
+};
+
+export const defiYieldRadarAction = {
+  name: "BASEGUARD_DEFI_YIELD_RADAR",
+  similes: ["FIND_DEFI_YIELD", "YIELD_RADAR", "BASE_APY"],
+  description: "Rank Base & multi-chain DeFi yield pools by TVL and risk-adjusted APY ($0.004 USDC via x402).",
+  validate: async () => true,
+  handler: async (params: Record<string, unknown>, privateKey?: `0x${string}`) => {
+    const client = await createClient(privateKey);
+    const data = await client.defiYieldRadar({
+      chain: typeof params.chain === "string" ? params.chain : "Base",
+      stablecoinOnly: Boolean(params.stablecoinOnly),
+      limit: typeof params.limit === "number" ? params.limit : 10,
+    });
+    const text = `Yield Radar (${data.count ?? 0} pools) top: ${data.pools?.[0]?.protocol ?? "none"} ${data.pools?.[0]?.apyPct ?? 0}%`;
+    return { text, data };
+  },
+};
+
+export const arbSimulateAction = {
+  name: "BASEGUARD_ARB_SIMULATE",
+  similes: ["SIMULATE_FLASHLOAN", "ARB_SIMULATE", "CHECK_ARB_REVERT"],
+  description: "Build executeArb calldata and simulate BaseGuardPublicArbExecutor (0x0896...937) via eth_call ($0.001 USDC via x402).",
+  validate: async () => true,
+  handler: async (params: Record<string, unknown>, privateKey?: `0x${string}`) => {
+    const client = await createClient(privateKey);
+    const data = await client.arbSimulate({
+      loanToken: String(params.loanToken || ""),
+      midToken: String(params.midToken || ""),
+      flashLoanAmountWei: String(params.flashLoanAmountWei || "1000000000"),
+      router1: String(params.router1 || ""),
+      router2: String(params.router2 || ""),
+      calldata1: typeof params.calldata1 === "string" ? params.calldata1 : "0x",
+      calldata2: typeof params.calldata2 === "string" ? params.calldata2 : "0x",
+    });
+    const text = `Arb Simulate: safeToBroadcast=${Boolean(data.simulation?.safeToBroadcast)} (${data.simulation?.status ?? "UNKNOWN"})`;
+    return { text, data };
+  },
+};
+
 export const baseGuardPlugin = {
   name: "baseguard-x402",
   description:
-    "Autonomous BaseGuard x402 plugin for Basename resolution, DEX liquidity/slippage quoting, whale flow signals, and pre-trade DeFi security on Base.",
+    "Autonomous BaseGuard x402 plugin for Basename resolution, DEX liquidity/slippage quoting, whale flow signals, web Markdown extraction, Base RPC reads, DeFi yield radar, flashloan simulation, and pre-trade DeFi security on Base.",
   actions: [
     basenameResolveAction,
     dexLiquidityQuoteAction,
     whaleFlowSignalAction,
     arbSpreadScannerAction,
+    arbSimulateAction,
+    webExtractMdAction,
+    baseRpcReadAction,
+    defiYieldRadarAction,
     quickVetTokenAction,
     txFirewallAction,
   ],

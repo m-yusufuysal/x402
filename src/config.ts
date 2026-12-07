@@ -78,6 +78,7 @@ export interface AppConfig {
   agentVersion: string;
   erc8004AgentId?: number;
   erc8004RegistryAddress?: string;
+  solanaPayTo?: string;
   adminApiKey?: string;
   metricsLogPath: string;
 }
@@ -182,6 +183,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const rawAgentId = env.ERC8004_AGENT_ID?.trim();
   const erc8004AgentId = rawAgentId ? Number(rawAgentId) : undefined;
   const erc8004RegistryAddress = env.ERC8004_REGISTRY_ADDRESS?.trim() || undefined;
+  const solanaPayTo = env.SOLANA_PAY_TO?.trim() || undefined;
   const adminApiKey = env.ADMIN_API_KEY?.trim() || undefined;
   const metricsLogPath = env.METRICS_LOG_PATH?.trim() || "./data/telemetry.jsonl";
 
@@ -219,6 +221,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     agentVersion,
     erc8004AgentId: Number.isFinite(erc8004AgentId) ? erc8004AgentId : undefined,
     erc8004RegistryAddress,
+    solanaPayTo,
     adminApiKey,
     metricsLogPath,
   };

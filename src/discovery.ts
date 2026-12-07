@@ -2251,6 +2251,10 @@ export function buildWellKnownX402(config: AppConfig) {
     assetSymbol: "USDC",
     payTo: config.payTo,
     facilitatorMode: config.facilitatorMode,
+    facilitators: ["coinbase", "payai", "fluxa"],
+    supportedNetworks: config.solanaPayTo
+      ? [config.networkMeta.caip2, "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"]
+      : [config.networkMeta.caip2],
     idempotency: {
       header: "Idempotency-Key",
       ttlSeconds: 600,

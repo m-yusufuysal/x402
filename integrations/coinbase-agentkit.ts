@@ -171,6 +171,64 @@ export class BaseGuardActionProvider {
           return JSON.stringify(await client.deepHoneypotAudit(args));
         },
       },
+      {
+        name: "baseguard_web_extract_md",
+        description:
+          "Fetch any public URL and convert it into clean LLM Markdown with prompt-injection defense ($0.002 USDC via x402).",
+        schema: z.object({
+          url: z.string().url().describe("Public http(s) URL"),
+          maxChars: z.number().int().min(500).max(40000).optional(),
+        }),
+        invoke: async (args) => {
+          const client = await this.getClient();
+          return JSON.stringify(await client.webExtractMd(args));
+        },
+      },
+      {
+        name: "baseguard_base_rpc_read",
+        description:
+          "Execute read-only Base Mainnet JSON-RPC calls (eth_blockNumber, eth_getBalance, eth_call, eth_getLogs) without an API key ($0.001 USDC via x402).",
+        schema: z.object({
+          method: z.string().describe("Read-only JSON-RPC method"),
+          params: z.array(z.unknown()).optional(),
+        }),
+        invoke: async (args) => {
+          const client = await this.getClient();
+          return JSON.stringify(await client.baseRpcRead(args));
+        },
+      },
+      {
+        name: "baseguard_defi_yield_radar",
+        description:
+          "Rank Base and multi-chain DeFi yield pools by TVL and risk-adjusted APY ($0.004 USDC via x402).",
+        schema: z.object({
+          chain: z.string().optional(),
+          stablecoinOnly: z.boolean().optional(),
+          limit: z.number().int().min(1).max(20).optional(),
+        }),
+        invoke: async (args) => {
+          const client = await this.getClient();
+          return JSON.stringify(await client.defiYieldRadar(args));
+        },
+      },
+      {
+        name: "baseguard_arb_simulate",
+        description:
+          "Build executeArb calldata and simulate BaseGuardPublicArbExecutor (0x0896...937) on Base via eth_call ($0.001 USDC via x402).",
+        schema: z.object({
+          loanToken: EvmAddr,
+          midToken: EvmAddr,
+          flashLoanAmountWei: z.string(),
+          router1: EvmAddr,
+          router2: EvmAddr,
+          calldata1: z.string().optional(),
+          calldata2: z.string().optional(),
+        }),
+        invoke: async (args) => {
+          const client = await this.getClient();
+          return JSON.stringify(await client.arbSimulate(args));
+        },
+      },
     ];
   }
 }

@@ -551,13 +551,17 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     try {
       const tools = await unpaidClient.listTools();
       expect(tools.tools.map((t) => t.name).sort()).toEqual([
+        "arb_simulate",
         "arb_spread_scanner",
         "audit_token_risk",
+        "base_rpc_read",
         "basename_resolve",
         "deep_honeypot_audit",
+        "defi_yield_radar",
         "dex_liquidity_quote",
         "get_oracle_status",
         "preview_token_audit",
+        "web_extract_md",
         "whale_flow_signal",
       ]);
 

@@ -4,11 +4,15 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import {
+  ARB_SIMULATE_PATH,
   ARB_SPREAD_SCANNER_PATH,
+  BASE_RPC_READ_PATH,
   BASENAME_RESOLVE_PATH,
   DEEP_ENDPOINT_PATH,
+  DEFI_YIELD_RADAR_PATH,
   DEX_LIQUIDITY_QUOTE_PATH,
   PAID_ENDPOINT_PATH,
+  WEB_EXTRACT_MD_PATH,
   WHALE_FLOW_SIGNAL_PATH,
 } from "./schemas.js";
 
@@ -485,6 +489,84 @@ export function createMcpOracleServer(options: McpOracleOptions = {}) {
     }
   );
 
+  // Tool 9: Paid x402 Web Extract Markdown ($0.002 USDC)
+  server.tool(
+    "web_extract_md",
+    'USE WHEN reading web pages or docs to fetch any public URL as clean LLM Markdown with prompt-injection defense ($0.002 USDC via x402). Example args: {"url":"https://baseguard.xyz/docs"}.',
+    {
+      url: z.string().url().describe("Public http(s) URL to extract as Markdown"),
+      maxChars: z.number().int().min(500).max(40000).optional(),
+    },
+    async ({ url, maxChars }) => {
+      const payload: Record<string, unknown> = { url };
+      if (maxChars !== undefined) payload.maxChars = maxChars;
+      return callPaidEndpoint(WEB_EXTRACT_MD_PATH, "Web Extract Markdown", payload);
+    }
+  );
+
+  // Tool 10: Paid x402 Base RPC Read ($0.001 USDC)
+  server.tool(
+    "base_rpc_read",
+    'USE WHEN querying live Base Mainnet state via read-only JSON-RPC without an API key ($0.001 USDC via x402). Example args: {"method":"eth_blockNumber","params":[]}.',
+    {
+      method: z.enum([
+        "eth_blockNumber",
+        "eth_getBalance",
+        "eth_getCode",
+        "eth_getTransactionCount",
+        "eth_gasPrice",
+        "eth_call",
+        "eth_feeHistory",
+        "eth_getLogs",
+      ]),
+      params: z.array(z.unknown()).optional(),
+      chain: z.enum(["base-sepolia", "base"]).optional(),
+    },
+    async ({ method, params, chain }) => {
+      const payload: Record<string, unknown> = { method, params: params ?? [] };
+      if (chain) payload.chain = chain;
+      return callPaidEndpoint(BASE_RPC_READ_PATH, "Base RPC Read", payload);
+    }
+  );
+
+  // Tool 11: Paid x402 DeFi Yield Radar ($0.004 USDC)
+  server.tool(
+    "defi_yield_radar",
+    'USE WHEN ranking Base & multi-chain DeFi yield pools by TVL and risk-adjusted APY ($0.004 USDC via x402). Example args: {"chain":"Base","stablecoinOnly":true,"limit":10}.',
+    {
+      chain: z.string().optional(),
+      minTvlUsd: z.number().optional(),
+      stablecoinOnly: z.boolean().optional(),
+      limit: z.number().int().min(1).max(20).optional(),
+    },
+    async ({ chain, minTvlUsd, stablecoinOnly, limit }) => {
+      const payload: Record<string, unknown> = {};
+      if (chain) payload.chain = chain;
+      if (minTvlUsd !== undefined) payload.minTvlUsd = minTvlUsd;
+      if (stablecoinOnly !== undefined) payload.stablecoinOnly = stablecoinOnly;
+      if (limit !== undefined) payload.limit = limit;
+      return callPaidEndpoint(DEFI_YIELD_RADAR_PATH, "DeFi Yield Radar", payload);
+    }
+  );
+
+  // Tool 12: Paid x402 Flashloan Arb Simulate ($0.001 USDC)
+  server.tool(
+    "arb_simulate",
+    'USE BEFORE broadcasting a flashloan arb tx to build executeArb calldata and simulate BaseGuardPublicArbExecutor (0x0896...937) via eth_call ($0.001 USDC via x402).',
+    {
+      loanToken: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
+      midToken: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
+      flashLoanAmountWei: z.string().regex(/^\d+$/),
+      router1: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
+      router2: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
+      calldata1: z.string().optional(),
+      calldata2: z.string().optional(),
+    },
+    async (args) => {
+      return callPaidEndpoint(ARB_SIMULATE_PATH, "Flashloan Arb Simulate", args);
+    }
+  );
+
   return server;
 }
 
@@ -493,7 +575,9 @@ const isDirectRun =
   process.argv[1] &&
   (process.argv[1].endsWith("mcp-server.ts") ||
     process.argv[1].endsWith("mcp-server.js") ||
-    process.argv[1].endsWith("baseguard-x402-mcp"));
+    process.argv[1].endsWith("baseguard-mcp") ||
+    process.argv[1].endsWith("baseguard-x402-mcp") ||
+    process.argv[1].endsWith("x402-token-risk-oracle"));
 
 if (isDirectRun) {
   const server = createMcpOracleServer();

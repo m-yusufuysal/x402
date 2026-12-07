@@ -454,4 +454,50 @@ export class BaseGuardClient {
   ): Promise<T> {
     return this.request("POST", "/api/v1/batch-risk-audit", { chain: this.defaultChain, ...input }, opts);
   }
+
+  /** $0.002 USDC — SSRF-safe HTML-to-clean-Markdown web extractor */
+  webExtractMd<T = Record<string, unknown>>(
+    input: { url: string; maxChars?: number; includeLinks?: boolean },
+    opts?: BaseGuardCallOptions
+  ): Promise<T> {
+    return this.request("POST", "/api/v1/web-extract-md", input, opts);
+  }
+
+  /** $0.001 USDC — Zero-API-key read-only Base Mainnet JSON-RPC bridge */
+  baseRpcRead<T = Record<string, unknown>>(
+    input: { method: string; params?: unknown[]; chain?: BaseGuardChain },
+    opts?: BaseGuardCallOptions
+  ): Promise<T> {
+    return this.request("POST", "/api/v1/base-rpc-read", { chain: this.defaultChain, ...input }, opts);
+  }
+
+  /** $0.004 USDC — Risk-adjusted Base & multi-chain DeFi yield radar */
+  defiYieldRadar<T = Record<string, unknown>>(
+    input: { chain?: string; minTvlUsd?: number; stablecoinOnly?: boolean; limit?: number } = {},
+    opts?: BaseGuardCallOptions
+  ): Promise<T> {
+    return this.request("POST", "/api/v1/defi-yield-radar", input, opts);
+  }
+
+  /** $0.001 USDC — Zero-revert eth_call simulation & calldata builder for BaseGuardPublicArbExecutor */
+  arbSimulate<T = Record<string, unknown>>(
+    input: {
+      loanToken: string;
+      midToken: string;
+      flashLoanAmountWei: string;
+      router1: string;
+      router2: string;
+      calldata1?: string;
+      calldata2?: string;
+      minMidOutWei?: string;
+      minProfitWei?: string;
+      maxBlock?: number;
+      recipient?: string;
+      from?: string;
+      chain?: BaseGuardChain;
+    },
+    opts?: BaseGuardCallOptions
+  ): Promise<T> {
+    return this.request("POST", "/api/v1/arb-simulate", { chain: this.defaultChain, ...input }, opts);
+  }
 }
