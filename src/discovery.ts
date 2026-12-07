@@ -864,6 +864,7 @@ export function buildLlmsTxt(config: AppConfig): string {
 
 ## Discovery Endpoints (Free — Markdown Negotiation Supported via \`Accept: text/markdown\` or \`.md\`)
 - Agent Card (ERC-8004 / A2A): \`GET ${config.publicBaseUrl}/.well-known/agent-card.json\`
+- Standard x402 Discovery & Ed25519 JWKS: \`GET ${config.publicBaseUrl}/.well-known/x402\` & \`GET ${config.publicBaseUrl}/.well-known/jwks.json\`
 - Remote MCP Server & Card: \`${config.publicBaseUrl}/mcp\` & \`GET ${config.publicBaseUrl}/.well-known/mcp/server-card.json\`
 - Coding-Agent Skill & 1-Line Install: \`GET ${config.publicBaseUrl}/skill.md\` & \`GET ${config.publicBaseUrl}/install\`
 - Scientific GEO Research Blog & JSON Feed: \`GET ${config.publicBaseUrl}/research\` (\`/research.md\`) & \`GET ${config.publicBaseUrl}/feed.json\`
@@ -876,8 +877,12 @@ ${RESEARCH_ARTICLES.map((a) => `  - ${a.shortTitle}: \`${config.publicBaseUrl}/r
 - Free Address Preview: \`GET ${config.publicBaseUrl}/api/v1/preview?address=${config.networkMeta.usdcAddress}\`
 - Retry Safety: Pass \`Idempotency-Key: <key>\` on any paid POST to replay the exact SHA-256 response without double-charging.
 
-## Paid Endpoints (18-Service Autonomous Agent Commerce Suite — Dual Rail: USDC x402 v2/v1 or Native ETH / WETH)
+## Paid Endpoints (22-Service Autonomous Agent Commerce Suite — Dual Rail: USDC x402 v2/v1 or Native ETH / WETH)
 1. **Basename Resolver ($0.001 USDC):** \`POST ${config.publicBaseUrl}${BASENAME_RESOLVE_PATH}\` — On-chain Base Mainnet L2Resolver forward (\`.base.eth\` -> \`0x\`) & reverse (\`0x\` -> \`.base.eth\`) lookup (300s hot cache).
+2. **Base RPC Read Bridge ($0.001 USDC):** \`POST ${config.publicBaseUrl}${BASE_RPC_READ_PATH}\` — Zero-API-key read-only Base Mainnet JSON-RPC (\`eth_blockNumber\`, \`eth_getBalance\`, \`eth_getCode\`, \`eth_call\`, \`eth_gasPrice\`, \`eth_feeHistory\`, bounded \`eth_getLogs\`).
+3. **Flashloan Arb Simulator ($0.001 USDC):** \`POST ${config.publicBaseUrl}${ARB_SIMULATE_PATH}\` — Builds \`executeArb\` calldata for verified \`BaseGuardPublicArbExecutor\` (\`0x0896...937\`) & runs live Base \`eth_call\` zero-revert simulation.
+4. **Web-to-Markdown Extractor ($0.002 USDC):** \`POST ${config.publicBaseUrl}${WEB_EXTRACT_MD_PATH}\` — SSRF-safe HTML-to-Markdown converter with headings, hyperlinks, token savings & prompt-injection defense.
+5. **DeFi Yield Radar ($0.004 USDC):** \`POST ${config.publicBaseUrl}${DEFI_YIELD_RADAR_PATH}\` — Risk-adjusted Base & multi-chain DeFi yield pool rankings by TVL & organic base APY.
 2. **Base Gas Oracle ($0.002 USDC):** \`POST ${config.publicBaseUrl}${BASE_GAS_ORACLE_PATH}\` — Live EIP-1559 baseFee, recommended priority fee, congestion & USD swap cost estimate.
 3. **Live Token Price ($0.002 USDC):** \`POST ${config.publicBaseUrl}${LIVE_TOKEN_PRICE_PATH}\` — Real-time Base token USD price, 24h change, 24h volume & deepest DEX liquidity.
 4. **DEX Liquidity Quote ($0.002 USDC):** \`POST ${config.publicBaseUrl}${DEX_LIQUIDITY_QUOTE_PATH}\` — Pool depth, constant-product slippage (bps), price impact %, execution risk & \`maxRecommendedTradeUsd\` (15s hot cache).

@@ -253,7 +253,7 @@ export function createApp(options: CreateAppOptions): {
   const bootTime = Date.now();
   const attestationSigner = createAttestationSigner(
     config.publicBaseUrl,
-    process.env.BASEGUARD_ATTESTATION_SEED || config.adminApiKey || config.payTo
+    process.env.BASEGUARD_ATTESTATION_SEED || config.adminApiKey
   );
 
   const app = express();
@@ -2396,6 +2396,47 @@ ${entries}
                 estimatedNetSpreadBps: 37.38,
                 estimatedNetProfitUsd: 18.67,
                 actionable: true,
+              },
+            },
+            [WEB_EXTRACT_MD_PATH]: {
+              body: { url: `${config.publicBaseUrl}/docs`, maxChars: 12000, includeLinks: true },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                tier: "web-extract-md",
+                tokenSavings: { tokensSaved: 3200, compressionRatio: 0.14 },
+                markdown: "# BaseGuard Docs...",
+              },
+            },
+            [BASE_RPC_READ_PATH]: {
+              body: { method: "eth_blockNumber", params: [], chain: config.network },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                tier: "base-rpc-read",
+                method: "eth_blockNumber",
+                result: "0x18a2f10",
+              },
+            },
+            [DEFI_YIELD_RADAR_PATH]: {
+              body: { chain: "Base", minTvlUsd: 100000, stablecoinOnly: false, limit: 10 },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                tier: "defi-yield-radar",
+                count: 10,
+                pools: [{ protocol: "aave-v3", symbol: "USDC", tvlUsd: 12000000, apyPct: 5.8 }],
+              },
+            },
+            [ARB_SIMULATE_PATH]: {
+              body: {
+                loanToken: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                midToken: "0x4200000000000000000000000000000000000006",
+                flashLoanAmountWei: "1000000000",
+                router1: "0x2626664c2603336E57B271c5C0b26F421741e481",
+                router2: "0xBE6D8f0d05cC4be24d5167a3eF062215bE6D18a5",
+              },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                tier: "arb-simulate",
+                simulation: { status: "SIMULATED_OK", willRevert: false, safeToBroadcast: true },
               },
             },
           };

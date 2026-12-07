@@ -3270,15 +3270,19 @@ export async function runBaseRpcRead(params: {
   const startedAt = Date.now();
   const netMeta = BASE_NETWORKS[params.network];
 
-  if (params.method === "eth_getLogs" && params.rpcParams[0] && typeof params.rpcParams[0] === "object") {
-    const filter = params.rpcParams[0] as Record<string, unknown>;
-    const fromHex = typeof filter.fromBlock === "string" ? filter.fromBlock : "";
-    const toHex = typeof filter.toBlock === "string" ? filter.toBlock : "";
-    if (/^0x[0-9a-f]+$/i.test(fromHex) && /^0x[0-9a-f]+$/i.test(toHex)) {
-      const span = BigInt(toHex) - BigInt(fromHex);
-      if (span < 0n || span > 2_000n) {
-        throw new Error("eth_getLogs block range must be between 0 and 2000 blocks.");
-      }
+  if (params.method === "eth_getLogs") {
+    const filter =
+      params.rpcParams[0] && typeof params.rpcParams[0] === "object"
+        ? (params.rpcParams[0] as Record<string, unknown>)
+        : null;
+    const fromHex = typeof filter?.fromBlock === "string" ? filter.fromBlock : "";
+    const toHex = typeof filter?.toBlock === "string" ? filter.toBlock : "";
+    if (!/^0x[0-9a-f]+$/i.test(fromHex) || !/^0x[0-9a-f]+$/i.test(toHex)) {
+      throw new Error("eth_getLogs requires explicit hex fromBlock and toBlock within 2000 blocks.");
+    }
+    const span = BigInt(toHex) - BigInt(fromHex);
+    if (span < 0n || span > 2_000n) {
+      throw new Error("eth_getLogs block range must be between 0 and 2000 blocks.");
     }
   }
 

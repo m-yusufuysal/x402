@@ -145,14 +145,18 @@ export const txFirewallAction: ElizaPluginAction = {
   },
 };
 
-export const webExtractMdAction = {
+export const webExtractMdAction: ElizaPluginAction = {
   name: "BASEGUARD_WEB_EXTRACT_MD",
   similes: ["EXTRACT_MARKDOWN", "READ_WEBPAGE", "SCRAPE_MARKDOWN"],
-  description: "Fetch any public URL and convert it into clean LLM Markdown with prompt-injection screening ($0.002 USDC via x402).",
-  validate: async () => true,
-  handler: async (params: Record<string, unknown>, privateKey?: `0x${string}`) => {
-    const client = await createClient(privateKey);
-    const data = await client.webExtractMd({
+  description:
+    "Pays $0.002 USDC via x402 to fetch any public URL and convert it into clean LLM Markdown with prompt-injection screening.",
+  validate: hasKey,
+  async handler(runtime, params) {
+    const client = await createElizaClient(runtime);
+    const data = await client.webExtractMd<{
+      url?: string;
+      tokenSavings?: { tokensSaved?: number };
+    }>({
       url: String(params.url || ""),
       maxChars: typeof params.maxChars === "number" ? params.maxChars : 12000,
     });
@@ -161,14 +165,15 @@ export const webExtractMdAction = {
   },
 };
 
-export const baseRpcReadAction = {
+export const baseRpcReadAction: ElizaPluginAction = {
   name: "BASEGUARD_BASE_RPC_READ",
   similes: ["BASE_RPC", "ETH_CALL", "READ_BASE_STATE"],
-  description: "Execute read-only Base Mainnet JSON-RPC calls without an API key ($0.001 USDC via x402).",
-  validate: async () => true,
-  handler: async (params: Record<string, unknown>, privateKey?: `0x${string}`) => {
-    const client = await createClient(privateKey);
-    const data = await client.baseRpcRead({
+  description:
+    "Pays $0.001 USDC via x402 to execute read-only Base Mainnet JSON-RPC calls without an API key.",
+  validate: hasKey,
+  async handler(runtime, params) {
+    const client = await createElizaClient(runtime);
+    const data = await client.baseRpcRead<{ method?: string; result?: unknown }>({
       method: String(params.method || "eth_blockNumber"),
       params: Array.isArray(params.params) ? params.params : [],
     });
@@ -177,14 +182,18 @@ export const baseRpcReadAction = {
   },
 };
 
-export const defiYieldRadarAction = {
+export const defiYieldRadarAction: ElizaPluginAction = {
   name: "BASEGUARD_DEFI_YIELD_RADAR",
   similes: ["FIND_DEFI_YIELD", "YIELD_RADAR", "BASE_APY"],
-  description: "Rank Base & multi-chain DeFi yield pools by TVL and risk-adjusted APY ($0.004 USDC via x402).",
-  validate: async () => true,
-  handler: async (params: Record<string, unknown>, privateKey?: `0x${string}`) => {
-    const client = await createClient(privateKey);
-    const data = await client.defiYieldRadar({
+  description:
+    "Pays $0.004 USDC via x402 to rank Base & multi-chain DeFi yield pools by TVL and risk-adjusted APY.",
+  validate: hasKey,
+  async handler(runtime, params) {
+    const client = await createElizaClient(runtime);
+    const data = await client.defiYieldRadar<{
+      count?: number;
+      pools?: Array<{ protocol?: string; apyPct?: number }>;
+    }>({
       chain: typeof params.chain === "string" ? params.chain : "Base",
       stablecoinOnly: Boolean(params.stablecoinOnly),
       limit: typeof params.limit === "number" ? params.limit : 10,
@@ -194,14 +203,17 @@ export const defiYieldRadarAction = {
   },
 };
 
-export const arbSimulateAction = {
+export const arbSimulateAction: ElizaPluginAction = {
   name: "BASEGUARD_ARB_SIMULATE",
   similes: ["SIMULATE_FLASHLOAN", "ARB_SIMULATE", "CHECK_ARB_REVERT"],
-  description: "Build executeArb calldata and simulate BaseGuardPublicArbExecutor (0x0896...937) via eth_call ($0.001 USDC via x402).",
-  validate: async () => true,
-  handler: async (params: Record<string, unknown>, privateKey?: `0x${string}`) => {
-    const client = await createClient(privateKey);
-    const data = await client.arbSimulate({
+  description:
+    "Pays $0.001 USDC via x402 to build executeArb calldata and simulate BaseGuardPublicArbExecutor (0x0896...937) via eth_call.",
+  validate: hasKey,
+  async handler(runtime, params) {
+    const client = await createElizaClient(runtime);
+    const data = await client.arbSimulate<{
+      simulation?: { safeToBroadcast?: boolean; status?: string };
+    }>({
       loanToken: String(params.loanToken || ""),
       midToken: String(params.midToken || ""),
       flashLoanAmountWei: String(params.flashLoanAmountWei || "1000000000"),
