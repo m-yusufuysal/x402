@@ -1,5 +1,5 @@
 /**
- * Coinbase AgentKit Action Provider for BaseGuard (v1.6.0)
+ * Coinbase AgentKit Action Provider for BaseGuard (v1.7.0)
  *
  * Exposes ready-to-use AgentKit actions for BaseGuard's high-frequency micro-endpoints
  * ($0.001–$0.003 USDC) and pre-trade security firewall ($0.003–$0.05 USDC) via x402 on Base.
@@ -108,6 +108,19 @@ export class BaseGuardActionProvider {
         invoke: async (args) => {
           const client = await this.getClient();
           return JSON.stringify(await client.whaleFlowSignal(args));
+        },
+      },
+      {
+        name: "baseguard_arb_spread_scanner",
+        description:
+          "Scan cross-DEX Base arbitrage spreads across active pools (>= $5k liquidity) and get a permissionless Morpho Blue 0%-fee flashloan blueprint with 85%/15% profit share ($0.003 USDC via x402).",
+        schema: z.object({
+          tokenAddress: EvmAddr.describe("Target Base ERC-20 token contract address"),
+          tradeSizeUsd: z.number().min(100).max(1_000_000).optional().default(5000),
+        }),
+        invoke: async (args) => {
+          const client = await this.getClient();
+          return JSON.stringify(await client.arbSpreadScanner(args));
         },
       },
       {

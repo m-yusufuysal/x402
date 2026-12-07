@@ -59,6 +59,10 @@ export interface AppConfig {
   batchPriceAtomicUsdc: number;
   compliancePriceUsd: string;
   compliancePriceAtomicUsdc: number;
+  arbSpreadScannerPriceUsd: string;
+  arbSpreadScannerPriceAtomicUsdc: number;
+  arbExecutorAddress: string | null;
+  arbProtocolFeeBps: number;
   facilitatorMode: "cdp" | "custom-url";
   facilitatorConfig: FacilitatorConfig;
   rpcUrl: string;
@@ -109,6 +113,19 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const batchPriceAtomicUsdc = parseUsdToMicroUsdc(batchPriceUsd);
   const compliancePriceUsd = env.X402_COMPLIANCE_PRICE_USD || "$0.02";
   const compliancePriceAtomicUsdc = parseUsdToMicroUsdc(compliancePriceUsd);
+  const arbSpreadScannerPriceUsd = env.X402_ARB_SPREAD_SCANNER_PRICE_USD || "$0.003";
+  const arbSpreadScannerPriceAtomicUsdc = parseUsdToMicroUsdc(arbSpreadScannerPriceUsd);
+
+  const rawArbExecutor = env.BASEGUARD_ARB_EXECUTOR_ADDRESS?.trim() || "";
+  let arbExecutorAddress: string | null = null;
+  if (rawArbExecutor) {
+    try {
+      arbExecutorAddress = getAddress(rawArbExecutor);
+    } catch {
+      throw new Error(`Invalid BASEGUARD_ARB_EXECUTOR_ADDRESS EVM address: "${rawArbExecutor}"`);
+    }
+  }
+  const arbProtocolFeeBps = 1500;
 
   const cdpApiKeyId = env.CDP_API_KEY_ID?.trim();
   const cdpApiKeySecret = env.CDP_API_KEY_SECRET?.trim();
@@ -148,7 +165,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsedCacheTtl = Number(env.ORACLE_CACHE_TTL_MS ?? 15_000);
   const cacheTtlMs = Number.isFinite(parsedCacheTtl) && parsedCacheTtl >= 0 ? parsedCacheTtl : 15_000;
   const agentName = env.AGENT_NAME?.trim() || "BaseGuard Token Risk Oracle";
-  const agentVersion = env.AGENT_VERSION?.trim() || "1.6.0";
+  const agentVersion = env.AGENT_VERSION?.trim() || "1.7.0";
 
   const rawAgentId = env.ERC8004_AGENT_ID?.trim();
   const erc8004AgentId = rawAgentId ? Number(rawAgentId) : undefined;
@@ -171,6 +188,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     batchPriceAtomicUsdc,
     compliancePriceUsd,
     compliancePriceAtomicUsdc,
+    arbSpreadScannerPriceUsd,
+    arbSpreadScannerPriceAtomicUsdc,
+    arbExecutorAddress,
+    arbProtocolFeeBps,
     facilitatorMode,
     facilitatorConfig,
     rpcUrl,

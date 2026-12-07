@@ -4,6 +4,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import {
+  ARB_SPREAD_SCANNER_PATH,
   BASENAME_RESOLVE_PATH,
   DEEP_ENDPOINT_PATH,
   DEX_LIQUIDITY_QUOTE_PATH,
@@ -67,7 +68,7 @@ export function createMcpOracleServer(options: McpOracleOptions = {}) {
 
   const server = new McpServer({
     name: "x402-token-risk-oracle",
-    version: "1.6.0",
+    version: "1.7.0",
   });
 
   // Tool 1: Free health & pricing discovery
@@ -453,6 +454,34 @@ export function createMcpOracleServer(options: McpOracleOptions = {}) {
       const payload: Record<string, unknown> = { tokenAddress };
       if (chain) payload.chain = chain;
       return callPaidEndpoint(WHALE_FLOW_SIGNAL_PATH, "Whale flow signal", payload);
+    }
+  );
+
+  // Tool 8: Paid x402 Cross-DEX Arbitrage Spread Scanner ($0.003 USDC)
+  server.tool(
+    "arb_spread_scanner",
+    'USE WHEN scanning cross-DEX Base arbitrage spreads and generating a permissionless Morpho Blue 0%-fee flashloan execution blueprint with 85%/15% profit share ($0.003 USDC via x402). Example args: {"tokenAddress":"0x4200000000000000000000000000000000000006","tradeSizeUsd":5000}.',
+    {
+      tokenAddress: z
+        .string()
+        .regex(/^0x[a-fA-F0-9]{40}$/)
+        .describe("Target Base ERC-20 token contract address"),
+      tradeSizeUsd: z
+        .number()
+        .min(100)
+        .max(1_000_000)
+        .optional()
+        .describe("Simulated flashloan/arbitrage trade size in USD (default: 5000)"),
+      chain: z
+        .enum(["base-sepolia", "base"])
+        .optional()
+        .describe("Optional Base network override (defaults to base)"),
+    },
+    async ({ tokenAddress, tradeSizeUsd, chain }) => {
+      const payload: Record<string, unknown> = { tokenAddress };
+      if (tradeSizeUsd !== undefined) payload.tradeSizeUsd = tradeSizeUsd;
+      if (chain) payload.chain = chain;
+      return callPaidEndpoint(ARB_SPREAD_SCANNER_PATH, "Arb spread scanner", payload);
     }
   );
 

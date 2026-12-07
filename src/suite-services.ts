@@ -1471,7 +1471,7 @@ export async function runUrlPhishingCheck(params: {
 // ============================================================================
 // FREE UNREDACTED SAMPLES (GET /api/v1/samples) — "Try Before You Pay"
 // ============================================================================
-export function buildFreeSamplesPayload(baseUrl: string) {
+export function buildFreeSamplesPayload(baseUrl: string, arbExecutorAddress: string | null = null) {
   const auditedAt = "2026-12-06T00:00:00.000Z";
   const quickVetCore = {
     tier: "quick-vet" as const,
@@ -1637,6 +1637,52 @@ export function buildFreeSamplesPayload(baseUrl: string) {
     summary:
       "ACCUMULATION detected on WETH: 61.2% buy pressure, 0.5898x 24h volume/liquidity velocity across $312,400,000 pooled liquidity.",
   };
+  const arbSpreadScannerCore = {
+    tier: "arb-spread-scanner" as const,
+    target: {
+      tokenAddress: "0x4200000000000000000000000000000000000006",
+      symbol: "WETH",
+      name: "Wrapped Ether",
+      chain: "base" as const,
+      chainId: 8453,
+    },
+    tradeSizeUsd: 5000,
+    poolCount: 4,
+    bestBuy: {
+      dex: "uniswap",
+      pairAddress: "0xd0b53D9277642d899DF5C87A3966A349A798F224",
+      priceUsd: 3420.0,
+      liquidityUsd: 42500000.0,
+    },
+    bestSell: {
+      dex: "aerodrome",
+      pairAddress: "0xcDAC0d6c6C59727a65F8712361583545920F7056",
+      priceUsd: 3454.2,
+      liquidityUsd: 38200000.0,
+    },
+    grossSpreadBps: 100,
+    estimatedDexFeesBps: 60,
+    estimatedSlippageBps: 2.62,
+    estimatedNetSpreadBps: 37.38,
+    estimatedGrossProfitUsd: 50.0,
+    estimatedNetProfitUsd: 18.67,
+    actionable: true,
+    executionBlueprint: {
+      executorContract: arbExecutorAddress,
+      status: arbExecutorAddress ? ("LIVE" as const) : ("DEPLOY_READY" as const),
+      flashloanProvider: "Morpho Blue (0% fee)" as const,
+      morphoAddress: "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb" as const,
+      protocolFeeBps: 1500,
+      callerShareBps: 8500,
+      entrypoint:
+        "executeArb((address,address,uint256,uint256,address,bytes,address,bytes,uint256,uint256,address))" as const,
+      whitelistedRouters: {
+        uniswapV3SwapRouter02: "0x2626664c2603336E57B271c5C0b26F421741e481",
+        aerodromeSlipstream: "0xBE6D8f0d05cC4be24d5167a3eF062215bE6D18a5",
+        aerodromeV2: "0xcF77a3Ba9A5CA399B7c97c74d54e5b1Beb874E43",
+      },
+    },
+  };
 
   const qvHash = sha256Payload(quickVetCore);
   const gasHash = sha256Payload(gasOracleCore);
@@ -1646,6 +1692,7 @@ export function buildFreeSamplesPayload(baseUrl: string) {
   const basenameHash = sha256Payload(basenameResolveCore);
   const dexQuoteHash = sha256Payload(dexLiquidityQuoteCore);
   const whaleFlowHash = sha256Payload(whaleFlowSignalCore);
+  const arbSpreadHash = sha256Payload(arbSpreadScannerCore);
 
   return {
     mode: "FREE_UNREDACTED_SAMPLES",
@@ -1733,6 +1780,17 @@ export function buildFreeSamplesPayload(baseUrl: string) {
           ...whaleFlowSignalCore,
           latencyMs: 16,
           attestation: { algorithm: "sha256", payloadHash: whaleFlowHash, auditedAt },
+        },
+      },
+      arbSpreadScanner: {
+        endpoint: `POST ${baseUrl}/api/v1/arb-spread-scanner`,
+        priceUsd: "$0.003",
+        response: {
+          schemaVersion: "1.0.0",
+          deterministic: true,
+          ...arbSpreadScannerCore,
+          latencyMs: 14,
+          attestation: { algorithm: "sha256", payloadHash: arbSpreadHash, auditedAt },
         },
       },
     },
@@ -1829,7 +1887,7 @@ export async function runLiveTokenPrice(params: {
           chainId?: string;
           dexId?: string;
           pairAddress?: string;
-          baseToken?: { symbol?: string; name?: string };
+          baseToken?: { address?: string; symbol?: string; name?: string };
           quoteToken?: { symbol?: string };
           priceUsd?: string;
           priceChange?: { h24?: number };
@@ -2155,6 +2213,7 @@ export async function runPredictionMarketOdds(params: {
 interface InternalMarketPair {
   dexId: string;
   pairAddress: string;
+  baseTokenAddress?: string;
   symbol: string;
   name: string;
   quoteSymbol: string;
@@ -2205,7 +2264,7 @@ async function fetchBaseMarketPairs(
           chainId?: string;
           dexId?: string;
           pairAddress?: string;
-          baseToken?: { symbol?: string; name?: string };
+          baseToken?: { address?: string; symbol?: string; name?: string };
           quoteToken?: { symbol?: string };
           priceUsd?: string;
           priceChange?: { m5?: number; h1?: number; h24?: number };
@@ -2229,6 +2288,7 @@ async function fetchBaseMarketPairs(
         pairs.push({
           dexId: p.dexId || "base-dex",
           pairAddress: p.pairAddress || "",
+          baseTokenAddress: p.baseToken?.address,
           symbol: p.baseToken?.symbol || "TOKEN",
           name: p.baseToken?.name || "Base Token",
           quoteSymbol: p.quoteToken?.symbol || "WETH",
@@ -2248,9 +2308,13 @@ async function fetchBaseMarketPairs(
         });
       }
       if (pairs.length > 0) {
-        symbol = pairs[0].symbol;
-        name = pairs[0].name;
-        priceUsd = pairs[0].priceUsd > 0 ? pairs[0].priceUsd : null;
+        const primaryPair =
+          pairs.find(
+            (p) => !p.baseTokenAddress || p.baseTokenAddress.toLowerCase() === checksummed.toLowerCase()
+          ) ?? pairs[0];
+        symbol = primaryPair.symbol;
+        name = primaryPair.name;
+        priceUsd = primaryPair.priceUsd > 0 ? primaryPair.priceUsd : null;
       }
     }
   } catch {
@@ -2826,6 +2890,194 @@ export async function runWhaleFlowSignal(params: {
       costUsd: params.priceUsd,
       protectedAgainst: ["whale-dump-entry", "distribution-trap"],
       humanReadableReason: `Paid ${params.priceUsd} for Base whale flow signal on ${marketData.symbol}: ${signal} (score ${whaleActivityScore}/100, buyPressure ${(buyPressureRatio * 100).toFixed(1)}%).`,
+      attestationRef: payloadHash,
+    },
+    billing: {
+      protocol: "x402" as const,
+      paymentRail: params.paymentRail,
+      network: params.paymentNetwork,
+      costUsd: params.priceUsd,
+      latencyMs,
+      payer: params.payer,
+    },
+  };
+}
+
+// ============================================================================
+// 14. POST /api/v1/arb-spread-scanner ($0.003 USDC) — Cross-DEX Arbitrage Scanner
+// ============================================================================
+const MORPHO_BLUE_BASE = "0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb" as const;
+const ARB_WHITELISTED_ROUTERS = {
+  uniswapV3SwapRouter02: "0x2626664c2603336E57B271c5C0b26F421741e481",
+  aerodromeSlipstream: "0xBE6D8f0d05cC4be24d5167a3eF062215bE6D18a5",
+  aerodromeV2: "0xcF77a3Ba9A5CA399B7c97c74d54e5b1Beb874E43",
+} as const;
+const ARB_ENTRYPOINT =
+  "executeArb((address,address,uint256,uint256,address,bytes,address,bytes,uint256,uint256,address))" as const;
+const ARB_ESTIMATED_DEX_FEES_BPS = 60;
+const ARB_ESTIMATED_GAS_USD = 0.02;
+
+export async function runArbSpreadScanner(params: {
+  tokenAddress: string;
+  tradeSizeUsd: number;
+  network: SupportedBaseNetwork;
+  paymentNetwork: SupportedBaseNetwork;
+  priceUsd: string;
+  arbExecutorAddress: string | null;
+  arbProtocolFeeBps: number;
+  payer: string | null;
+  paymentRail: "x402-usdc" | "eth-tx" | "weth-tx";
+  fetchImpl?: typeof fetch;
+}) {
+  const startedAt = Date.now();
+  const fetcher = params.fetchImpl ?? fetch;
+  const checksummed = getAddress(params.tokenAddress);
+  const netMeta = BASE_NETWORKS[params.network];
+  const cacheKey = `arbspread:${params.network}:${checksummed.toLowerCase()}:${params.tradeSizeUsd}:${params.arbExecutorAddress ?? "none"}:${params.arbProtocolFeeBps}`;
+
+  const cached = hotCacheGet<{ corePayload: any; payloadHash: string }>(cacheKey);
+  if (cached) {
+    const latencyMs = Date.now() - startedAt;
+    return {
+      schemaVersion: "1.0.0" as const,
+      deterministic: true as const,
+      ...cached.corePayload,
+      latencyMs,
+      attestation: {
+        algorithm: "sha256" as const,
+        payloadHash: cached.payloadHash,
+        auditedAt: new Date().toISOString(),
+      },
+      ownerJustification: {
+        costUsd: params.priceUsd,
+        protectedAgainst: ["unprofitable-arb-execution", "gas-burn-on-negative-spread"],
+        humanReadableReason: `Paid ${params.priceUsd} for Base cross-DEX arb spread scan on ${cached.corePayload.target.symbol} ($${params.tradeSizeUsd} size -> ${cached.corePayload.grossSpreadBps} bps gross, ${cached.corePayload.estimatedNetSpreadBps} bps net, actionable: ${cached.corePayload.actionable}).`,
+        attestationRef: cached.payloadHash,
+      },
+      billing: {
+        protocol: "x402" as const,
+        paymentRail: params.paymentRail,
+        network: params.paymentNetwork,
+        costUsd: params.priceUsd,
+        latencyMs,
+        payer: params.payer,
+        cacheHit: true,
+      },
+    };
+  }
+
+  const marketData = await fetchBaseMarketPairs(checksummed, fetcher);
+  const checksummedLower = checksummed.toLowerCase();
+  const validPools = marketData.pairs.filter(
+    (p) =>
+      (!p.baseTokenAddress || p.baseTokenAddress.toLowerCase() === checksummedLower) &&
+      Number.isFinite(p.liquidityUsd) &&
+      p.liquidityUsd >= 5_000 &&
+      Number.isFinite(p.priceUsd) &&
+      p.priceUsd > 0
+  );
+
+  if (validPools.length < 1) {
+    throw new UpstreamDataUnavailableError(
+      "arb-spread-scanner",
+      "Live Base DEX pool spread data (>= $5,000 liquidity) is currently unavailable for the requested token; payment was not settled."
+    );
+  }
+
+  const targetSymbol = validPools[0].symbol || marketData.symbol;
+  const targetName = validPools[0].name || marketData.name;
+
+  let bestBuyPool = validPools[0];
+  let bestSellPool = validPools[0];
+  for (const pool of validPools) {
+    if (pool.priceUsd < bestBuyPool.priceUsd) {
+      bestBuyPool = pool;
+    }
+    if (pool.priceUsd > bestSellPool.priceUsd) {
+      bestSellPool = pool;
+    }
+  }
+
+  const bestBuy = {
+    dex: bestBuyPool.dexId,
+    pairAddress: bestBuyPool.pairAddress,
+    priceUsd: bestBuyPool.priceUsd,
+    liquidityUsd: Math.round(bestBuyPool.liquidityUsd * 100) / 100,
+  };
+  const bestSell = {
+    dex: bestSellPool.dexId,
+    pairAddress: bestSellPool.pairAddress,
+    priceUsd: bestSellPool.priceUsd,
+    liquidityUsd: Math.round(bestSellPool.liquidityUsd * 100) / 100,
+  };
+
+  const grossSpreadBps =
+    Math.round((((bestSell.priceUsd - bestBuy.priceUsd) / bestBuy.priceUsd) * 10_000) * 100) / 100;
+  const estimatedDexFeesBps = ARB_ESTIMATED_DEX_FEES_BPS;
+  const bottleneckLiquidityUsd = Math.max(Math.min(bestBuy.liquidityUsd, bestSell.liquidityUsd), 1);
+  const rawSlippageBps =
+    ((2 * params.tradeSizeUsd) / (bottleneckLiquidityUsd + 2 * params.tradeSizeUsd)) * 10_000;
+  const estimatedSlippageBps = Math.max(1, Math.round(rawSlippageBps * 100) / 100);
+  const estimatedNetSpreadBps =
+    Math.round((grossSpreadBps - estimatedDexFeesBps - estimatedSlippageBps) * 100) / 100;
+  const estimatedGrossProfitUsd =
+    Math.round(((grossSpreadBps / 10_000) * params.tradeSizeUsd) * 100) / 100;
+  const estimatedNetProfitUsd =
+    Math.round((((estimatedNetSpreadBps / 10_000) * params.tradeSizeUsd) - ARB_ESTIMATED_GAS_USD) * 100) / 100;
+  const actionable = validPools.length >= 2 && estimatedNetProfitUsd > 0.05;
+
+  const executionBlueprint = {
+    executorContract: params.arbExecutorAddress,
+    status: params.arbExecutorAddress ? ("LIVE" as const) : ("DEPLOY_READY" as const),
+    flashloanProvider: "Morpho Blue (0% fee)" as const,
+    morphoAddress: MORPHO_BLUE_BASE,
+    protocolFeeBps: params.arbProtocolFeeBps,
+    callerShareBps: 10_000 - params.arbProtocolFeeBps,
+    entrypoint: ARB_ENTRYPOINT,
+    whitelistedRouters: { ...ARB_WHITELISTED_ROUTERS },
+  };
+
+  const corePayload = {
+    tier: "arb-spread-scanner" as const,
+    target: {
+      tokenAddress: checksummed,
+      symbol: targetSymbol,
+      name: targetName,
+      chain: params.network,
+      chainId: netMeta.chainId,
+    },
+    tradeSizeUsd: params.tradeSizeUsd,
+    poolCount: validPools.length,
+    bestBuy,
+    bestSell,
+    grossSpreadBps,
+    estimatedDexFeesBps,
+    estimatedSlippageBps,
+    estimatedNetSpreadBps,
+    estimatedGrossProfitUsd,
+    estimatedNetProfitUsd,
+    actionable,
+    executionBlueprint,
+  };
+
+  const payloadHash = sha256Payload(corePayload);
+  hotCacheSet(cacheKey, { corePayload, payloadHash }, 12_000);
+  const latencyMs = Date.now() - startedAt;
+
+  return {
+    schemaVersion: "1.0.0" as const,
+    deterministic: true as const,
+    ...corePayload,
+    latencyMs,
+    attestation: {
+      algorithm: "sha256" as const,
+      payloadHash,
+      auditedAt: new Date().toISOString(),
+    },
+    ownerJustification: {
+      costUsd: params.priceUsd,
+      protectedAgainst: ["unprofitable-arb-execution", "gas-burn-on-negative-spread"],
+      humanReadableReason: `Paid ${params.priceUsd} for Base cross-DEX arb spread scan on ${targetSymbol} ($${params.tradeSizeUsd} size -> ${grossSpreadBps} bps gross, ${estimatedNetSpreadBps} bps net, actionable: ${actionable}).`,
       attestationRef: payloadHash,
     },
     billing: {

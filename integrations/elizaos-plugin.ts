@@ -1,5 +1,5 @@
 /**
- * ElizaOS Plugin for BaseGuard x402 Micro-Endpoints & Security Suite (v1.6.0)
+ * ElizaOS Plugin for BaseGuard x402 Micro-Endpoints & Security Suite (v1.7.0)
  *
  * Registers autonomous x402 pay-per-call actions ($0.001–$0.05 USDC on Base)
  * for Basename resolution, DEX slippage/liquidity quoting, whale order-flow signals,
@@ -94,6 +94,22 @@ export const whaleFlowSignalAction: ElizaPluginAction = {
   },
 };
 
+export const arbSpreadScannerAction: ElizaPluginAction = {
+  name: "ARB_SPREAD_SCANNER_X402",
+  similes: ["SCAN_ARB_SPREAD", "FIND_DEX_ARBITRAGE", "FLASHLOAN_ARB_BLUEPRINT"],
+  description:
+    "Pays $0.003 USDC via x402 to scan cross-DEX Base arbitrage spreads and return a permissionless Morpho Blue 0%-fee flashloan blueprint (85%/15% profit split).",
+  validate: hasKey,
+  async handler(runtime, params) {
+    const client = await createElizaClient(runtime);
+    const tokenAddress = String(params.tokenAddress || params.address || "").trim();
+    const tradeSizeUsd = typeof params.tradeSizeUsd === "number" ? params.tradeSizeUsd : 5000;
+    const data = await client.arbSpreadScanner({ tokenAddress, tradeSizeUsd });
+    const text = `Arb Scan (${data.target.symbol}, $${data.tradeSizeUsd}): ${data.grossSpreadBps} bps gross / ${data.estimatedNetSpreadBps} bps net ($${data.estimatedNetProfitUsd} est. profit, actionable=${data.actionable}) across ${data.poolCount} Base pools.`;
+    return { text, data };
+  },
+};
+
 export const quickVetTokenAction: ElizaPluginAction = {
   name: "QUICK_VET_TOKEN_X402",
   similes: ["QUICK_VET_BASE_TOKEN", "FAST_SAFETY_CHECK"],
@@ -137,6 +153,7 @@ export const baseGuardPlugin = {
     basenameResolveAction,
     dexLiquidityQuoteAction,
     whaleFlowSignalAction,
+    arbSpreadScannerAction,
     quickVetTokenAction,
     txFirewallAction,
   ],

@@ -1,6 +1,7 @@
 import type { AppConfig } from "./config.js";
 import type { MetricsSummary } from "./metrics.js";
 import {
+  ARB_SPREAD_SCANNER_PATH,
   BASE_GAS_ORACLE_PATH,
   BASENAME_RESOLVE_PATH,
   BATCH_ENDPOINT_PATH,
@@ -399,7 +400,7 @@ description: Autonomous pay-per-call Base token security, EIP-1967 proxy impleme
 - **Network:** \`${config.network}\` (Chain ID \`${config.networkMeta.chainId}\`, USDC \`${config.networkMeta.usdcAddress}\`)
 - **Pay-To:** \`${config.payTo}\`
 
-## Paid Endpoints (17 Services, Zero API Keys — x402 v2/v1 USDC or Native ETH/WETH via \`X-PAYMENT-ETH-TX\`)
+## Paid Endpoints (18 Services, Zero API Keys — x402 v2/v1 USDC or Native ETH/WETH via \`X-PAYMENT-ETH-TX\`)
 1. \`POST ${baseUrl}${BASENAME_RESOLVE_PATH}\` ($0.001): Base ENS (\`.base.eth\`) forward & reverse resolver via Base Mainnet L2Resolver (300s hot cache).
 2. \`POST ${baseUrl}${BASE_GAS_ORACLE_PATH}\` ($0.002): Live Base EIP-1559 gas fee & USD swap cost oracle.
 3. \`POST ${baseUrl}${LIVE_TOKEN_PRICE_PATH}\` ($0.002): Real-time Base token USD price, 24h change, volume & deepest pool liquidity.
@@ -407,16 +408,17 @@ description: Autonomous pay-per-call Base token security, EIP-1967 proxy impleme
 5. \`POST ${baseUrl}${QUICK_VET_PATH}\` ($0.003): Ultra-fast micro-priced pre-trade token gate (\`ALLOW\`/\`CAUTION\`/\`BLOCK\`).
 6. \`POST ${baseUrl}${PREDICTION_ODDS_PATH}\` ($0.003): Live prediction market implied yes/no probabilities & 24h volume.
 7. \`POST ${baseUrl}${WHALE_FLOW_SIGNAL_PATH}\` ($0.003): 5m/1h/24h buy/sell order-flow pressure, volume/liquidity velocity & whale accumulation signal (20s hot cache).
-8. \`POST ${baseUrl}${URL_PHISHING_PATH}\` ($0.005): SSRF-hardened Web3 dApp phishing & wallet-drainer verifier.
-9. \`POST ${baseUrl}${X402_TRUST_PATH}\` ($0.005): Third-party x402 endpoint liveness, schema & \`payTo\` sanctions verifier.
-10. \`POST ${baseUrl}${CLEAN_EXTRACT_PATH}\` ($0.005): SSRF-safe HTML-to-clean-text extractor with prompt-injection defense.
-11. \`POST ${baseUrl}${PAID_ENDPOINT_PATH}\` (${config.priceUsd}): \`L1_BYTECODE_VM\` + \`L2_PROXY_IMPL\` + \`gasShield\` + \`mevAndFlashloanSignals\` + \`ownerJustification\` + SHA-256 attestation.
-12. \`POST ${baseUrl}${COMPLIANCE_ENDPOINT_PATH}\` (${config.compliancePriceUsd}): \`L6_THREAT_CONSENSUS\` real-time OFAC sanctions, AML/mixer, phishing & malicious deployer screening.
-13. \`POST ${baseUrl}${TX_FIREWALL_PATH}\` ($0.02): Pre-sign calldata & unlimited approval drainer firewall + live \`eth_call\` revert simulation.
-14. \`POST ${baseUrl}${WALLET_ALPHA_PATH}\` ($0.03): Base smart-money, whale & smart-account wallet profiler.
-15. \`POST ${baseUrl}${DEEP_ENDPOINT_PATH}\` (${config.deepPriceUsd}): Full BaseGuard 6-Layer Proprietary Consensus Engine (\`L1_BYTECODE_VM\`–\`L6_THREAT_CONSENSUS\`) + \`gasShield\` + \`mevAndFlashloanSignals\` + \`ownerJustification\`.
-16. \`POST ${baseUrl}${LAUNCH_RADAR_PATH}\` ($0.05): Live liquidity-filtered Base new token safety radar.
-17. \`POST ${baseUrl}${BATCH_ENDPOINT_PATH}\` (${config.batchPriceUsd}): Parallel batch audit for up to 10 Base tokens (20% discount).
+8. \`POST ${baseUrl}${ARB_SPREAD_SCANNER_PATH}\` (${config.arbSpreadScannerPriceUsd}): Cross-DEX Base arbitrage spread scanner & Morpho Blue 0%-fee flashloan executor blueprint (85%/15% profit share, 12s hot cache).
+9. \`POST ${baseUrl}${URL_PHISHING_PATH}\` ($0.005): SSRF-hardened Web3 dApp phishing & wallet-drainer verifier.
+10. \`POST ${baseUrl}${X402_TRUST_PATH}\` ($0.005): Third-party x402 endpoint liveness, schema & \`payTo\` sanctions verifier.
+11. \`POST ${baseUrl}${CLEAN_EXTRACT_PATH}\` ($0.005): SSRF-safe HTML-to-clean-text extractor with prompt-injection defense.
+12. \`POST ${baseUrl}${PAID_ENDPOINT_PATH}\` (${config.priceUsd}): \`L1_BYTECODE_VM\` + \`L2_PROXY_IMPL\` + \`gasShield\` + \`mevAndFlashloanSignals\` + \`ownerJustification\` + SHA-256 attestation.
+13. \`POST ${baseUrl}${COMPLIANCE_ENDPOINT_PATH}\` (${config.compliancePriceUsd}): \`L6_THREAT_CONSENSUS\` real-time OFAC sanctions, AML/mixer, phishing & malicious deployer screening.
+14. \`POST ${baseUrl}${TX_FIREWALL_PATH}\` ($0.02): Pre-sign calldata & unlimited approval drainer firewall + live \`eth_call\` revert simulation.
+15. \`POST ${baseUrl}${WALLET_ALPHA_PATH}\` ($0.03): Base smart-money, whale & smart-account wallet profiler.
+16. \`POST ${baseUrl}${DEEP_ENDPOINT_PATH}\` (${config.deepPriceUsd}): Full BaseGuard 6-Layer Proprietary Consensus Engine (\`L1_BYTECODE_VM\`–\`L6_THREAT_CONSENSUS\`) + \`gasShield\` + \`mevAndFlashloanSignals\` + \`ownerJustification\`.
+17. \`POST ${baseUrl}${LAUNCH_RADAR_PATH}\` ($0.05): Live liquidity-filtered Base new token safety radar.
+18. \`POST ${baseUrl}${BATCH_ENDPOINT_PATH}\` (${config.batchPriceUsd}): Parallel batch audit for up to 10 Base tokens (20% discount).
 
 ## MCP Setup
 \`\`\`json
@@ -506,7 +508,7 @@ npx skills add m-yusufuysal/x402</code></pre></div>
         </div>
 
         <div class="terminal-box">
-          <div class="terminal-head"><span>OPTION 4 // TYPESCRIPT SDK (ALL 17 PAID ENDPOINTS + x402-fetch)</span><span>TYPESCRIPT</span></div>
+          <div class="terminal-head"><span>OPTION 4 // TYPESCRIPT SDK (ALL 18 PAID ENDPOINTS + x402-fetch)</span><span>TYPESCRIPT</span></div>
           <div class="terminal-body"><pre><code>import { createSigner, wrapFetchWithPayment } from "x402-fetch";
 import { BaseGuardClient } from "./src/sdk/baseguard-client.js";
 
@@ -518,7 +520,8 @@ const bg = new BaseGuardClient({
 
 const name = await bg.basenameResolve({ query: "jesse.base.eth" });          // $0.001
 const quote = await bg.dexLiquidityQuote({ tokenAddress: "0x4200000000000000000000000000000000000006", tradeSizeUsd: 5000 }); // $0.002
-const flow = await bg.whaleFlowSignal({ tokenAddress: "0x4200000000000000000000000000000000000006" }); // $0.003</code></pre></div>
+const flow = await bg.whaleFlowSignal({ tokenAddress: "0x4200000000000000000000000000000000000006" }); // $0.003
+const arb = await bg.arbSpreadScanner({ tokenAddress: "0x4200000000000000000000000000000000000006", tradeSizeUsd: 5000 }); // $0.003</code></pre></div>
         </div>
 
         <div class="terminal-box">

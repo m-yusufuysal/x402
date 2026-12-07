@@ -1,7 +1,7 @@
 /**
- * BaseGuard Official TypeScript / ESM Client SDK (v1.6.0)
+ * BaseGuard Official TypeScript / ESM Client SDK (v1.7.0)
  *
- * Typed client for all 17 x402 pay-per-call Base endpoints ($0.001–$0.08 USDC)
+ * Typed client for all 18 x402 pay-per-call Base endpoints ($0.001–$0.08 USDC)
  * plus free discovery/health/samples endpoints.
  *
  * Works with standard `fetch` (for free endpoints or X-PAYMENT-ETH-TX rail)
@@ -104,6 +104,12 @@ export interface DexLiquidityQuoteResponse {
   volume24hUsd: number;
   latencyMs: number;
   attestation: BaseGuardAttestation;
+  ownerJustification: {
+    costUsd: string;
+    protectedAgainst: string[];
+    humanReadableReason: string;
+    attestationRef: string;
+  };
   billing: BaseGuardBilling;
 }
 
@@ -136,6 +142,69 @@ export interface WhaleFlowSignalResponse {
   summary: string;
   latencyMs: number;
   attestation: BaseGuardAttestation;
+  ownerJustification: {
+    costUsd: string;
+    protectedAgainst: string[];
+    humanReadableReason: string;
+    attestationRef: string;
+  };
+  billing: BaseGuardBilling;
+}
+
+export interface ArbSpreadScannerResponse {
+  schemaVersion: "1.0.0";
+  deterministic: true;
+  tier: "arb-spread-scanner";
+  target: {
+    tokenAddress: string;
+    symbol: string;
+    name: string;
+    chain: BaseGuardChain;
+    chainId: number;
+  };
+  tradeSizeUsd: number;
+  poolCount: number;
+  bestBuy: {
+    dex: string;
+    pairAddress: string;
+    priceUsd: number;
+    liquidityUsd: number;
+  };
+  bestSell: {
+    dex: string;
+    pairAddress: string;
+    priceUsd: number;
+    liquidityUsd: number;
+  };
+  grossSpreadBps: number;
+  estimatedDexFeesBps: number;
+  estimatedSlippageBps: number;
+  estimatedNetSpreadBps: number;
+  estimatedGrossProfitUsd: number;
+  estimatedNetProfitUsd: number;
+  actionable: boolean;
+  executionBlueprint: {
+    executorContract: string | null;
+    status: "LIVE" | "DEPLOY_READY";
+    flashloanProvider: "Morpho Blue (0% fee)";
+    morphoAddress: string;
+    protocolFeeBps: number;
+    callerShareBps: number;
+    entrypoint: string;
+    whitelistedRouters: {
+      uniswapV3SwapRouter02: string;
+      aerodromeSlipstream: string;
+      aerodromeV2: string;
+    };
+  };
+  latencyMs: number;
+  attestation: BaseGuardAttestation;
+  ownerJustification: {
+    costUsd: string;
+    protectedAgainst: string[];
+    humanReadableReason: string;
+    attestationRef: string;
+  };
   billing: BaseGuardBilling;
 }
 
@@ -224,7 +293,7 @@ export class BaseGuardClient {
   }
 
   // ---------------------------------------------------------------------------
-  // 17 Paid x402 Endpoints ($0.001–$0.08 USDC)
+  // 18 Paid x402 Endpoints ($0.001–$0.08 USDC)
   // ---------------------------------------------------------------------------
 
   /** $0.001 USDC — Base ENS (.base.eth) forward & reverse resolver */
@@ -256,6 +325,19 @@ export class BaseGuardClient {
     return this.request(
       "POST",
       "/api/v1/whale-flow-signal",
+      { chain: this.defaultChain, ...input },
+      opts
+    );
+  }
+
+  /** $0.003 USDC — Cross-DEX Base arbitrage spread scanner & Morpho Blue flashloan blueprint */
+  arbSpreadScanner(
+    input: { tokenAddress: string; tradeSizeUsd?: number; chain?: BaseGuardChain },
+    opts?: BaseGuardCallOptions
+  ): Promise<ArbSpreadScannerResponse> {
+    return this.request(
+      "POST",
+      "/api/v1/arb-spread-scanner",
       { chain: this.defaultChain, ...input },
       opts
     );

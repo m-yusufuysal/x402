@@ -2,6 +2,7 @@ import type { RecentFeedItem } from "./cache.js";
 import type { AppConfig } from "./config.js";
 import type { MetricsSummary } from "./metrics.js";
 import {
+  ARB_SPREAD_SCANNER_PATH,
   BASE_GAS_ORACLE_PATH,
   BASENAME_RESOLVE_PATH,
   BATCH_ENDPOINT_PATH,
@@ -796,20 +797,21 @@ export function renderLandingHtml(
 
   const bodyHtml = `
     <section class="hero">
-      <span class="tag">17-ENDPOINT AUTONOMOUS AGENT COMMERCE SUITE // $0.001–$0.08 // BASE MAINNET 8453</span>
+      <span class="tag">18-ENDPOINT AUTONOMOUS AGENT COMMERCE SUITE // $0.001–$0.08 // BASE MAINNET 8453</span>
       <h1>The Pay-Per-Call Engine Every <em>Autonomous Agent Trusts.</em></h1>
       <p class="lead">
-        17 production microservices on Base Mainnet starting at <strong>$0.001 USDC</strong> —
+        18 production microservices on Base Mainnet starting at <strong>$0.001 USDC</strong> —
         <strong>Basename Resolver ($0.001)</strong>, <strong>Base Gas Oracle ($0.002)</strong>,
         <strong>DEX Liquidity Quote ($0.002)</strong>, <strong>Whale Flow Signal ($0.003)</strong>,
-        <strong>Quick-Vet Token Gate ($0.003)</strong>, <strong>Pre-Sign Drainer Tx Firewall ($0.02)</strong>,
+        <strong>Cross-DEX Arb Spread Scanner ($0.003)</strong>, <strong>Quick-Vet Token Gate ($0.003)</strong>,
+        <strong>Pre-Sign Drainer Tx Firewall ($0.02)</strong>,
         and <strong>6-Layer Deep Honeypot &amp; MEV Audits</strong>. Zero API keys.
         Inspect real unredacted outputs at <a href="/api/v1/samples"><code>GET /api/v1/samples</code></a>
         before paying via <code>x402 v2/v1 (USDC)</code> or <code>X-PAYMENT-ETH-TX (ETH/WETH)</code>.
       </p>
 
       <div class="trust-badges">
-        <span class="trust-badge"><b>●</b> 17 Paid x402 v2 Services</span>
+        <span class="trust-badge"><b>●</b> 18 Paid x402 v2 Services</span>
         <span class="trust-badge"><b>✓</b> Micro-Priced from $0.001</span>
         <span class="trust-badge"><b>✓</b> Free Real Samples (/api/v1/samples)</span>
         <span class="trust-badge"><b>✓</b> x402scan + Official MCP Registry</span>
@@ -1037,6 +1039,13 @@ export function renderLandingHtml(
           <h3>Whale Flow Signal</h3>
           <p class="muted"><code>POST ${WHALE_FLOW_SIGNAL_PATH}</code></p>
           <p class="muted">Real-time 5m/1h/24h buy/sell pressure, volume-to-liquidity velocity, and <code>STRONG_ACCUMULATION</code> to <code>HEAVY_SELLOFF</code> signals (20s hot cache).</p>
+        </div>
+        <div class="card card-featured">
+          <span class="tag tag-gold">18 // CROSS-DEX ARB + FLASHLOAN</span>
+          <div class="price">${escapeHtml(config.arbSpreadScannerPriceUsd)} <small>USDC or ETH/WETH</small></div>
+          <h3>Arb Spread Scanner</h3>
+          <p class="muted"><code>POST ${ARB_SPREAD_SCANNER_PATH}</code></p>
+          <p class="muted">Cross-DEX Base spread scanner (&ge; $5k pools) with net profit after fees, slippage &amp; gas, plus a Morpho Blue 0%-fee flashloan blueprint (85%/15% split, 12s hot cache).</p>
         </div>
       </div>
     </section>

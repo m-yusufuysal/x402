@@ -3,6 +3,9 @@ import { GEO_GUIDES } from "./guides.js";
 import { RESEARCH_ARTICLES } from "./research.js";
 import { FEATURED_BASE_TOKENS } from "./web.js";
 import {
+  ARB_SPREAD_SCANNER_DESCRIPTION,
+  ARB_SPREAD_SCANNER_INPUT_SCHEMA,
+  ARB_SPREAD_SCANNER_PATH,
   BASE_GAS_INPUT_SCHEMA,
   BASE_GAS_ORACLE_DESCRIPTION,
   BASE_GAS_ORACLE_PATH,
@@ -333,6 +336,22 @@ export function buildAgentCard(config: AppConfig) {
         inputModes: ["application/json"],
         outputModes: ["application/json"],
         inputSchema: WHALE_FLOW_SIGNAL_INPUT_SCHEMA,
+      },
+      {
+        id: "arb-spread-scanner",
+        name: "Cross-DEX Base Arbitrage Spread Scanner & Flashloan Blueprint",
+        description: ARB_SPREAD_SCANNER_DESCRIPTION,
+        tags: ["arbitrage", "dex", "spread", "flashloan", "morpho-blue", "mev", "base", "x402"],
+        pricing: {
+          model: "pay-per-call",
+          protocol: "x402",
+          amountUsd: config.arbSpreadScannerPriceUsd,
+          currency: "USDC",
+          network: config.network,
+        },
+        inputModes: ["application/json"],
+        outputModes: ["application/json"],
+        inputSchema: ARB_SPREAD_SCANNER_INPUT_SCHEMA,
       },
     ],
     registrations,
@@ -719,6 +738,25 @@ export function buildBazaarManifest(config: AppConfig) {
         guarantees: { deterministic: true, typicalLatencyMs: 240, attestation: "sha256" },
         inputSchema: { type: "http", method: "POST", ...WHALE_FLOW_SIGNAL_INPUT_SCHEMA },
       },
+      {
+        resource: `${config.publicBaseUrl}${ARB_SPREAD_SCANNER_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description: ARB_SPREAD_SCANNER_DESCRIPTION,
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: config.arbSpreadScannerPriceUsd,
+          maxAmountRequired: String(config.arbSpreadScannerPriceAtomicUsdc),
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 220, attestation: "sha256" },
+        inputSchema: { type: "http", method: "POST", ...ARB_SPREAD_SCANNER_INPUT_SCHEMA },
+      },
     ],
   };
 }
@@ -750,7 +788,7 @@ ${RESEARCH_ARTICLES.map((a) => `  - ${a.shortTitle}: \`${config.publicBaseUrl}/r
 - Free Address Preview: \`GET ${config.publicBaseUrl}/api/v1/preview?address=${config.networkMeta.usdcAddress}\`
 - Retry Safety: Pass \`Idempotency-Key: <key>\` on any paid POST to replay the exact SHA-256 response without double-charging.
 
-## Paid Endpoints (17-Service Autonomous Agent Commerce Suite — Dual Rail: USDC x402 v2/v1 or Native ETH / WETH)
+## Paid Endpoints (18-Service Autonomous Agent Commerce Suite — Dual Rail: USDC x402 v2/v1 or Native ETH / WETH)
 1. **Basename Resolver ($0.001 USDC):** \`POST ${config.publicBaseUrl}${BASENAME_RESOLVE_PATH}\` — On-chain Base Mainnet L2Resolver forward (\`.base.eth\` -> \`0x\`) & reverse (\`0x\` -> \`.base.eth\`) lookup (300s hot cache).
 2. **Base Gas Oracle ($0.002 USDC):** \`POST ${config.publicBaseUrl}${BASE_GAS_ORACLE_PATH}\` — Live EIP-1559 baseFee, recommended priority fee, congestion & USD swap cost estimate.
 3. **Live Token Price ($0.002 USDC):** \`POST ${config.publicBaseUrl}${LIVE_TOKEN_PRICE_PATH}\` — Real-time Base token USD price, 24h change, 24h volume & deepest DEX liquidity.
@@ -758,16 +796,17 @@ ${RESEARCH_ARTICLES.map((a) => `  - ${a.shortTitle}: \`${config.publicBaseUrl}/r
 5. **Quick-Vet Pre-Trade Gate ($0.003 USDC):** \`POST ${config.publicBaseUrl}${QUICK_VET_PATH}\` — Ultra-fast \`ALLOW\`/\`CAUTION\`/\`BLOCK\` verdict with proxy, mint & blacklist flags.
 6. **Prediction Market Odds ($0.003 USDC):** \`POST ${config.publicBaseUrl}${PREDICTION_ODDS_PATH}\` — Live implied probabilities, yes/no odds & 24h volume search.
 7. **Whale Flow Signal ($0.003 USDC):** \`POST ${config.publicBaseUrl}${WHALE_FLOW_SIGNAL_PATH}\` — 5m/1h/24h buy/sell pressure, volume-to-liquidity velocity & accumulation/distribution signal (20s hot cache).
-8. **URL Phishing & Drainer Check ($0.005 USDC):** \`POST ${config.publicBaseUrl}${URL_PHISHING_PATH}\` — SSRF-hardened dApp HTTPS/HSTS/CSP, homograph brand spoofing & wallet-drainer script verifier.
-9. **x402 Endpoint Trust Check ($0.005 USDC):** \`POST ${config.publicBaseUrl}${X402_TRUST_PATH}\` — SSRF-safe third-party x402 liveness, HTTP 402 schema validity & \`payTo\` sanctions verifier.
-10. **Clean Web Text Extractor ($0.005 USDC):** \`POST ${config.publicBaseUrl}${CLEAN_EXTRACT_PATH}\` — SSRF-safe HTML-to-clean-text extractor with indirect prompt-injection screening & token savings telemetry.
-11. **Standard Pre-Execution & Gas-Shield Audit (${config.priceUsd} USDC):** \`POST ${config.publicBaseUrl}${PAID_ENDPOINT_PATH}\` — \`L1_BYTECODE_VM\` + \`L2_PROXY_IMPL\`, \`gasShield\`, \`mevAndFlashloanSignals\`, \`ownerJustification\`, SHA-256 attestation.
-12. **Wallet OFAC & AML Compliance (${config.compliancePriceUsd} USDC):** \`POST ${config.publicBaseUrl}${COMPLIANCE_ENDPOINT_PATH}\` — \`L6_THREAT_CONSENSUS\` OFAC sanctions, AML/mixer, cybercrime & malicious deployer screening.
-13. **Pre-Sign Tx & Drainer Firewall ($0.02 USDC):** \`POST ${config.publicBaseUrl}${TX_FIREWALL_PATH}\` — Decodes \`approve\`/\`setApprovalForAll\`/\`permit\`/\`transferFrom\`, detects unlimited \`MAX_UINT256\` approvals, screens spenders via \`L6_THREAT_CONSENSUS\`, and simulates \`eth_call\` reverts.
-14. **Wallet Alpha & Whale Profiler ($0.03 USDC):** \`POST ${config.publicBaseUrl}${WALLET_ALPHA_PATH}\` — Base smart-money/whale/smart-account classifier (ETH/USDC balance, nonce, contract detection, sanctions flags).
-15. **Deep 6-Layer Sniper & MEV Audit (${config.deepPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${DEEP_ENDPOINT_PATH}\` — Full 6-layer \`consensusLayers\` (\`L1\`–\`L6\`), live transfer/swap simulation, DEX reserves, deployer graph, \`gasShield\`, \`mevAndFlashloanSignals\`, \`ownerJustification\`.
-16. **Live Base Launch Radar ($0.05 USDC):** \`POST ${config.publicBaseUrl}${LAUNCH_RADAR_PATH}\` — Liquidity-filtered active Base new token radar with flashloan trap screening.
-17. **Parallel Batch Audit (${config.batchPriceUsd} USDC — up to 10 tokens):** \`POST ${config.publicBaseUrl}${BATCH_ENDPOINT_PATH}\` — Concurrent batch scanning (20% unit discount, <30ms cached).
+8. **Cross-DEX Arb Spread Scanner (${config.arbSpreadScannerPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${ARB_SPREAD_SCANNER_PATH}\` — Multi-pool Base DEX spread scanner & permissionless Morpho Blue 0%-fee flashloan executor blueprint (85%/15% profit share, 12s hot cache).
+9. **URL Phishing & Drainer Check ($0.005 USDC):** \`POST ${config.publicBaseUrl}${URL_PHISHING_PATH}\` — SSRF-hardened dApp HTTPS/HSTS/CSP, homograph brand spoofing & wallet-drainer script verifier.
+10. **x402 Endpoint Trust Check ($0.005 USDC):** \`POST ${config.publicBaseUrl}${X402_TRUST_PATH}\` — SSRF-safe third-party x402 liveness, HTTP 402 schema validity & \`payTo\` sanctions verifier.
+11. **Clean Web Text Extractor ($0.005 USDC):** \`POST ${config.publicBaseUrl}${CLEAN_EXTRACT_PATH}\` — SSRF-safe HTML-to-clean-text extractor with indirect prompt-injection screening & token savings telemetry.
+12. **Standard Pre-Execution & Gas-Shield Audit (${config.priceUsd} USDC):** \`POST ${config.publicBaseUrl}${PAID_ENDPOINT_PATH}\` — \`L1_BYTECODE_VM\` + \`L2_PROXY_IMPL\`, \`gasShield\`, \`mevAndFlashloanSignals\`, \`ownerJustification\`, SHA-256 attestation.
+13. **Wallet OFAC & AML Compliance (${config.compliancePriceUsd} USDC):** \`POST ${config.publicBaseUrl}${COMPLIANCE_ENDPOINT_PATH}\` — \`L6_THREAT_CONSENSUS\` OFAC sanctions, AML/mixer, cybercrime & malicious deployer screening.
+14. **Pre-Sign Tx & Drainer Firewall ($0.02 USDC):** \`POST ${config.publicBaseUrl}${TX_FIREWALL_PATH}\` — Decodes \`approve\`/\`setApprovalForAll\`/\`permit\`/\`transferFrom\`, detects unlimited \`MAX_UINT256\` approvals, screens spenders via \`L6_THREAT_CONSENSUS\`, and simulates \`eth_call\` reverts.
+15. **Wallet Alpha & Whale Profiler ($0.03 USDC):** \`POST ${config.publicBaseUrl}${WALLET_ALPHA_PATH}\` — Base smart-money/whale/smart-account classifier (ETH/USDC balance, nonce, contract detection, sanctions flags).
+16. **Deep 6-Layer Sniper & MEV Audit (${config.deepPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${DEEP_ENDPOINT_PATH}\` — Full 6-layer \`consensusLayers\` (\`L1\`–\`L6\`), live transfer/swap simulation, DEX reserves, deployer graph, \`gasShield\`, \`mevAndFlashloanSignals\`, \`ownerJustification\`.
+17. **Live Base Launch Radar ($0.05 USDC):** \`POST ${config.publicBaseUrl}${LAUNCH_RADAR_PATH}\` — Liquidity-filtered active Base new token radar with flashloan trap screening.
+18. **Parallel Batch Audit (${config.batchPriceUsd} USDC — up to 10 tokens):** \`POST ${config.publicBaseUrl}${BATCH_ENDPOINT_PATH}\` — Concurrent batch scanning (20% unit discount, <30ms cached).
 
 ## Dual Payment Rails (\`${config.network}\`, Chain ID \`${config.networkMeta.chainId}\`)
 - **Rail 1 (Primary — x402 v1 USDC):** Sign EIP-3009 \`TransferWithAuthorization\` for USDC (\`${config.networkMeta.usdcAddress}\`) to \`${config.payTo}\` via \`X-PAYMENT\` header (Coinbase CDP Facilitator).
@@ -1826,6 +1865,95 @@ export function buildOpenApiSpec(config: AppConfig) {
           },
         },
       },
+      [ARB_SPREAD_SCANNER_PATH]: {
+        post: {
+          operationId: "arbSpreadScanner",
+          summary: `Cross-DEX Base arbitrage spread scanner & Morpho Blue 0%-fee flashloan blueprint (${config.arbSpreadScannerPriceUsd} USDC)`,
+          description: ARB_SPREAD_SCANNER_DESCRIPTION,
+          "x-x402-pricing": {
+            priceUsd: config.arbSpreadScannerPriceUsd,
+            maxAmountRequired: String(config.arbSpreadScannerPriceAtomicUsdc),
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["tokenAddress"],
+                  properties: {
+                    tokenAddress: { type: "string", example: "0x4200000000000000000000000000000000000006" },
+                    tradeSizeUsd: { type: "number", minimum: 100, maximum: 1000000, default: 5000, example: 5000 },
+                    chain: { type: "string", enum: ["base", "base-sepolia"], default: "base" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "Cross-DEX arbitrage spread metrics and permissionless flashloan execution blueprint",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: [
+                      "schemaVersion",
+                      "deterministic",
+                      "tier",
+                      "target",
+                      "tradeSizeUsd",
+                      "poolCount",
+                      "bestBuy",
+                      "bestSell",
+                      "grossSpreadBps",
+                      "estimatedDexFeesBps",
+                      "estimatedSlippageBps",
+                      "estimatedNetSpreadBps",
+                      "estimatedGrossProfitUsd",
+                      "estimatedNetProfitUsd",
+                      "actionable",
+                      "executionBlueprint",
+                      "latencyMs",
+                      "attestation",
+                      "ownerJustification",
+                      "billing",
+                    ],
+                    properties: {
+                      schemaVersion: { type: "string" },
+                      deterministic: { type: "boolean" },
+                      tier: { type: "string", enum: ["arb-spread-scanner"] },
+                      target: { type: "object" },
+                      tradeSizeUsd: { type: "number" },
+                      poolCount: { type: "number" },
+                      bestBuy: { type: "object" },
+                      bestSell: { type: "object" },
+                      grossSpreadBps: { type: "number" },
+                      estimatedDexFeesBps: { type: "number" },
+                      estimatedSlippageBps: { type: "number" },
+                      estimatedNetSpreadBps: { type: "number" },
+                      estimatedGrossProfitUsd: { type: "number" },
+                      estimatedNetProfitUsd: { type: "number" },
+                      actionable: { type: "boolean" },
+                      executionBlueprint: { type: "object" },
+                      latencyMs: { type: "number" },
+                      attestation: { type: "object" },
+                      ownerJustification: { type: "object" },
+                      billing: { type: "object" },
+                    },
+                  },
+                },
+              },
+            },
+            "402": { description: "HTTP 402 Payment Required" },
+            "400": { description: "Invalid tokenAddress or tradeSizeUsd (payment not settled)" },
+            "503": { description: "Live Base DEX pool spread data unavailable (payment not settled)" },
+          },
+        },
+      },
     },
   };
 }
@@ -1947,6 +2075,11 @@ export function buildWellKnownX402(config: AppConfig) {
       whenToUse: "USE WHEN evaluating real-time Base token 5m/1h/24h buy/sell order-flow pressure, volume/liquidity velocity, and whale accumulation vs distribution ($0.003).",
       exampleRequest: { tokenAddress: "0x4200000000000000000000000000000000000006", chain: config.network },
       exampleResponse: { signal: "ACCUMULATION", whaleActivityScore: 72, buyPressureRatio: 0.612, volumeToLiquidityRatio: 0.5898 },
+    },
+    [ARB_SPREAD_SCANNER_PATH]: {
+      whenToUse: `USE WHEN scanning cross-DEX Base arbitrage spreads across active pools (>= $5k liquidity) and generating a permissionless Morpho Blue 0%-fee flashloan blueprint with 85%/15% profit share (${config.arbSpreadScannerPriceUsd}).`,
+      exampleRequest: { tokenAddress: "0x4200000000000000000000000000000000000006", tradeSizeUsd: 5000, chain: config.network },
+      exampleResponse: { poolCount: 4, grossSpreadBps: 100, estimatedNetSpreadBps: 37.38, estimatedNetProfitUsd: 18.67, actionable: true },
     },
   };
 

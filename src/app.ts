@@ -32,6 +32,10 @@ import {
   type ChainInspector,
 } from "./oracle.js";
 import {
+  ARB_SPREAD_SCANNER_DESCRIPTION,
+  ARB_SPREAD_SCANNER_INPUT_SCHEMA,
+  ARB_SPREAD_SCANNER_PATH,
+  ArbSpreadScannerRequestSchema,
   BASE_GAS_INPUT_SCHEMA,
   BASE_GAS_ORACLE_DESCRIPTION,
   BASE_GAS_ORACLE_PATH,
@@ -100,6 +104,7 @@ import {
   UpstreamDataUnavailableError,
   assertSafePublicUrlWithDns,
   buildFreeSamplesPayload,
+  runArbSpreadScanner,
   runBaseGasOracle,
   runBasenameResolve,
   runCleanExtract,
@@ -284,6 +289,7 @@ export function createApp(options: CreateAppOptions): {
     [BASENAME_RESOLVE_PATH]: 1_000,
     [DEX_LIQUIDITY_QUOTE_PATH]: 2_000,
     [WHALE_FLOW_SIGNAL_PATH]: 3_000,
+    [ARB_SPREAD_SCANNER_PATH]: config.arbSpreadScannerPriceAtomicUsdc,
   };
 
   // Memory-Bounded Per-IP Token-Bucket Rate Limiter (Anti-DDoS & RPC Quota Protection)
@@ -568,6 +574,15 @@ export function createApp(options: CreateAppOptions): {
       path: WHALE_FLOW_SIGNAL_PATH,
       priceUsd: "$0.003",
       exampleBody: { tokenAddress: "0x4200000000000000000000000000000000000006", chain: config.network },
+    },
+    {
+      path: ARB_SPREAD_SCANNER_PATH,
+      priceUsd: config.arbSpreadScannerPriceUsd,
+      exampleBody: {
+        tokenAddress: "0x4200000000000000000000000000000000000006",
+        tradeSizeUsd: 5000,
+        chain: config.network,
+      },
     },
   ];
   for (const ep of paidGetDescriptors) {
@@ -1128,6 +1143,20 @@ ${entries}
                 examples: [{ tokenAddress: "0x4200000000000000000000000000000000000006" }],
               },
             },
+            {
+              name: "arb_spread_scanner",
+              description: `USE WHEN scanning cross-DEX Base arbitrage spreads and generating a permissionless Morpho Blue 0%-fee flashloan execution blueprint with 85%/15% profit share (${config.arbSpreadScannerPriceUsd} USDC via x402 POST ${config.publicBaseUrl}${ARB_SPREAD_SCANNER_PATH}). Example: {"tokenAddress":"0x4200000000000000000000000000000000000006","tradeSizeUsd":5000}.`,
+              inputSchema: {
+                type: "object",
+                required: ["tokenAddress"],
+                properties: {
+                  tokenAddress: { type: "string", description: "Base ERC-20 token contract address" },
+                  tradeSizeUsd: { type: "number", minimum: 100, maximum: 1000000, default: 5000 },
+                  chain: { type: "string", enum: ["base", "base-sepolia"] },
+                },
+                examples: [{ tokenAddress: "0x4200000000000000000000000000000000000006", tradeSizeUsd: 5000 }],
+              },
+            },
           ],
         },
       });
@@ -1225,6 +1254,7 @@ ${entries}
         basename_resolve: { endpoint: BASENAME_RESOLVE_PATH, price: "$0.001" },
         dex_liquidity_quote: { endpoint: DEX_LIQUIDITY_QUOTE_PATH, price: "$0.002" },
         whale_flow_signal: { endpoint: WHALE_FLOW_SIGNAL_PATH, price: "$0.003" },
+        arb_spread_scanner: { endpoint: ARB_SPREAD_SCANNER_PATH, price: config.arbSpreadScannerPriceUsd },
       };
       if (toolName && toolName in paidMcpToolMap) {
         const { endpoint, price } = paidMcpToolMap[toolName];
@@ -1477,7 +1507,7 @@ ${entries}
   // Free unredacted real samples ("Try Before You Pay") for autonomous agents
   app.get("/api/v1/samples", (_req: Request, res: Response) => {
     res.setHeader("Cache-Control", "public, max-age=300");
-    res.json(buildFreeSamplesPayload(config.publicBaseUrl));
+    res.json(buildFreeSamplesPayload(config.publicBaseUrl, config.arbExecutorAddress));
   });
 
   // ---------------------------------------------------------------------------
@@ -1503,6 +1533,7 @@ ${entries}
     [BASENAME_RESOLVE_PATH]: "$0.001",
     [DEX_LIQUIDITY_QUOTE_PATH]: "$0.002",
     [WHALE_FLOW_SIGNAL_PATH]: "$0.003",
+    [ARB_SPREAD_SCANNER_PATH]: config.arbSpreadScannerPriceUsd,
   };
 
   function buildAlternativeEthRailInfo(priceUsd: string) {
@@ -1729,6 +1760,18 @@ ${entries}
           discoverable: true,
           inputSchema: WHALE_FLOW_SIGNAL_INPUT_SCHEMA,
           resource: `${config.publicBaseUrl}${WHALE_FLOW_SIGNAL_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${ARB_SPREAD_SCANNER_PATH}`]: {
+        price: config.arbSpreadScannerPriceUsd,
+        network: config.network,
+        config: {
+          description: ARB_SPREAD_SCANNER_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: ARB_SPREAD_SCANNER_INPUT_SCHEMA,
+          resource: `${config.publicBaseUrl}${ARB_SPREAD_SCANNER_PATH}` as `${string}://${string}`,
         },
       },
     },
@@ -2121,6 +2164,22 @@ ${entries}
                 signal: "ACCUMULATION",
                 whaleActivityScore: 72,
                 buyPressureRatio: 0.612,
+              },
+            },
+            [ARB_SPREAD_SCANNER_PATH]: {
+              body: {
+                tokenAddress: "0x4200000000000000000000000000000000000006",
+                tradeSizeUsd: 5000,
+                chain: config.network,
+              },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                tier: "arb-spread-scanner",
+                poolCount: 4,
+                grossSpreadBps: 100,
+                estimatedNetSpreadBps: 37.38,
+                estimatedNetProfitUsd: 18.67,
+                actionable: true,
               },
             },
           };
@@ -2866,6 +2925,40 @@ ${entries}
         network: parsed.data.chain,
         paymentNetwork: config.network,
         priceUsd: "$0.003",
+        payer,
+        paymentRail,
+        fetchImpl: options.outboundFetch,
+      });
+      res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tier-18 Paid Endpoint: POST /api/v1/arb-spread-scanner ($0.003 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(ARB_SPREAD_SCANNER_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = ArbSpreadScannerRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Arb Spread Scanner request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const result = await runArbSpreadScanner({
+        tokenAddress: parsed.data.tokenAddress,
+        tradeSizeUsd: parsed.data.tradeSizeUsd,
+        network: parsed.data.chain,
+        paymentNetwork: config.network,
+        priceUsd: config.arbSpreadScannerPriceUsd,
+        arbExecutorAddress: config.arbExecutorAddress,
+        arbProtocolFeeBps: config.arbProtocolFeeBps,
         payer,
         paymentRail,
         fetchImpl: options.outboundFetch,

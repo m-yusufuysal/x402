@@ -115,6 +115,14 @@ export const WhaleFlowSignalRequestSchema = z.object({
 
 export type WhaleFlowSignalRequest = z.infer<typeof WhaleFlowSignalRequestSchema>;
 
+export const ArbSpreadScannerRequestSchema = z.object({
+  tokenAddress: EvmAddressSchema,
+  tradeSizeUsd: z.number().min(100).max(1_000_000).optional().default(5000),
+  chain: z.enum(["base-sepolia", "base"]).optional().default("base"),
+});
+
+export type ArbSpreadScannerRequest = z.infer<typeof ArbSpreadScannerRequestSchema>;
+
 export type RiskSeverity = "INFO" | "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
 export type RiskVerdict = "SAFE" | "CAUTION" | "HIGH_RISK" | "CRITICAL";
 export type SignalRiskLevel = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
@@ -314,6 +322,10 @@ export const PREDICTION_ODDS_PATH = "/api/v1/prediction-market-odds";
 export const BASENAME_RESOLVE_PATH = "/api/v1/basename-resolve";
 export const DEX_LIQUIDITY_QUOTE_PATH = "/api/v1/dex-liquidity-quote";
 export const WHALE_FLOW_SIGNAL_PATH = "/api/v1/whale-flow-signal";
+export const ARB_SPREAD_SCANNER_PATH = "/api/v1/arb-spread-scanner";
+
+export const ARB_SPREAD_SCANNER_DESCRIPTION =
+  "Cross-DEX Base arbitrage spread scanner & permissionless Morpho Blue 0%-fee flashloan execution blueprint ($0.003 USDC via x402 or ETH/WETH). Compares active Base DEX pools (>= $5k liquidity), computes net spread & profit after DEX fees, slippage, and L2 gas, and returns an atomic 85%/15% profit-share executor blueprint with 12s hot caching and Paid-on-Proof 503 protection.";
 
 export const BASENAME_RESOLVE_DESCRIPTION =
   "Ultra-cheap on-chain Base ENS (.base.eth) forward and reverse resolver ($0.001 USDC via x402 or ETH/WETH). Queries Base Mainnet L2Resolver via direct eth_call with 300s hot caching and SHA-256 attestation. Try free sample: GET https://baseguard.xyz/api/v1/samples.";
@@ -575,6 +587,30 @@ export const WHALE_FLOW_SIGNAL_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig
       required: true,
       description: "Target Base ERC-20 token contract address (0x-prefixed 40 hex chars).",
       example: "0x4200000000000000000000000000000000000006",
+    },
+    chain: {
+      type: "string",
+      required: false,
+      enum: ["base-sepolia", "base"],
+      description: "Target Base network (default: base).",
+    },
+  },
+};
+
+export const ARB_SPREAD_SCANNER_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["inputSchema"]> = {
+  bodyType: "json",
+  bodyFields: {
+    tokenAddress: {
+      type: "string",
+      required: true,
+      description: "Target Base ERC-20 token contract address to scan across active Base DEX pools (0x-prefixed 40 hex chars).",
+      example: "0x4200000000000000000000000000000000000006",
+    },
+    tradeSizeUsd: {
+      type: "number",
+      required: false,
+      description: "Simulated flashloan/arbitrage trade size in USD (100 to 1,000,000, default: 5000).",
+      example: 5000,
     },
     chain: {
       type: "string",

@@ -551,6 +551,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     try {
       const tools = await unpaidClient.listTools();
       expect(tools.tools.map((t) => t.name).sort()).toEqual([
+        "arb_spread_scanner",
         "audit_token_risk",
         "basename_resolve",
         "deep_honeypot_audit",
@@ -745,7 +746,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     const x402Res = await fetch(`${baseUrl}/.well-known/x402.json`);
     expect(x402Res.status).toBe(200);
     const x402Json = (await x402Res.json()) as { endpoints: unknown[] };
-    expect(x402Json.endpoints.length).toBe(17);
+    expect(x402Json.endpoints.length).toBe(18);
 
     const llmsFullRes = await fetch(`${baseUrl}/llms-full.txt`);
     expect(llmsFullRes.status).toBe(200);
@@ -1746,7 +1747,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     const mcpJson = (await mcpRes.json()) as {
       result: { tools: Array<{ name: string; description: string; inputSchema: { examples?: unknown[] } }> };
     };
-    expect(mcpJson.result.tools.length).toBe(19);
+    expect(mcpJson.result.tools.length).toBe(20);
     const samplesRes = await fetch(`${baseUrl}/api/v1/samples`);
     expect(samplesRes.status).toBe(200);
     const samplesJson = (await samplesRes.json()) as { mode: string; samples: Record<string, unknown> };
@@ -1784,7 +1785,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     expect(x402Json.idempotency.header).toBe("Idempotency-Key");
     expect(x402Json.idempotency.preventsDoubleCharge).toBe(true);
     expect(x402Json.markdownNegotiation.acceptHeader).toBe("text/markdown");
-    expect(x402Json.endpoints.length).toBe(17);
+    expect(x402Json.endpoints.length).toBe(18);
     for (const ep of x402Json.endpoints) {
       expect(ep.whenToUse?.startsWith("USE ")).toBe(true);
       expect(ep.exampleRequest).toBeDefined();
@@ -2074,11 +2075,11 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     const v15BaseUrl = `http://127.0.0.1:${v15Port}`;
 
     try {
-      // Version consistency check (1.6.0)
+      // Version consistency check (1.7.0)
       const healthRes = await fetch(`${v15BaseUrl}/api/v1/health`);
       expect(healthRes.status).toBe(200);
       const healthJson = (await healthRes.json()) as { version: string };
-      expect(healthJson.version).toBe("1.6.0");
+      expect(healthJson.version).toBe("1.7.0");
 
       // (a) Verify 402 PAYMENT-REQUIRED canonical error & Bazaar schema across all 14 paid endpoints
       const all14Endpoints = [
@@ -2793,16 +2794,16 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         info: { version: string };
         paths: Record<string, { post?: { "x-x402-pricing"?: { priceUsd: string; maxAmountRequired: string } } }>;
       };
-      expect(openapiJson.info.version).toBe("1.6.0");
+      expect(openapiJson.info.version).toBe("1.7.0");
       const paidOpenApiPaths = Object.entries(openapiJson.paths).filter(([, v]) => Boolean(v.post?.["x-x402-pricing"]));
-      expect(paidOpenApiPaths.length).toBe(17);
+      expect(paidOpenApiPaths.length).toBe(18);
 
-      // Verify 100% price consistency between /.well-known/x402.json and /openapi.json across all 17 paid endpoints
+      // Verify 100% price consistency between /.well-known/x402.json and /openapi.json across all 18 paid endpoints
       const wkX402Res = await fetch(`${v16BaseUrl}/.well-known/x402.json`);
       const wkX402Json = (await wkX402Res.json()) as {
         endpoints: Array<{ resource: string; pricing: { priceUsd: string; maxAmountRequired: string } }>;
       };
-      expect(wkX402Json.endpoints.length).toBe(17);
+      expect(wkX402Json.endpoints.length).toBe(18);
       for (const ep of wkX402Json.endpoints) {
         const pathname = new URL(ep.resource).pathname;
         const oaPricing = openapiJson.paths[pathname]?.post?.["x-x402-pricing"];
@@ -2812,13 +2813,13 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
 
       const agentRes = await fetch(`${v16BaseUrl}/.well-known/agent.json`);
       const agentJson = (await agentRes.json()) as { version: string; skills: Array<{ id: string }> };
-      expect(agentJson.version).toBe("1.6.0");
-      expect(agentJson.skills.length).toBe(17);
+      expect(agentJson.version).toBe("1.7.0");
+      expect(agentJson.skills.length).toBe(18);
 
       // BaseGuardClient SDK works for free endpoints + throws BaseGuardApiError on unpaid 402 + succeeds with x402 fetch
       const sdkFree = new BaseGuardClient({ baseUrl: v16BaseUrl, defaultChain: "base-sepolia" });
       const sdkHealth = await sdkFree.health<{ version: string }>();
-      expect(sdkHealth.version).toBe("1.6.0");
+      expect(sdkHealth.version).toBe("1.7.0");
       const sdkSamples = await sdkFree.samples<{ samples: Record<string, unknown> }>();
       expect(sdkSamples.samples.basenameResolve).toBeDefined();
 
@@ -2837,6 +2838,478 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       await new Promise<void>((resolvePromise) => v16Server.close(() => resolvePromise()));
       await v16Fac.close();
       rmSync(v16TempDir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it("v1.7.0: supports arb-spread-scanner ($0.003), Morpho Blue 15%/85% blueprint, Paid-on-Proof 503, 18-endpoint consistency, 20 MCP tools, and SDK method", async () => {
+    const v17TempDir = mkdtempSync(join(tmpdir(), "x402-v17-test-"));
+    const v17Fac = await startLocalFacilitator();
+    const MOCK_TOKEN_ARB = "0x3333333333333333333333333333333333333333";
+    const MOCK_TOKEN_SINGLE = "0x4444444444444444444444444444444444444444";
+    const MOCK_TOKEN_NO_POOLS = "0x5555555555555555555555555555555555555555";
+    const LIVE_EXECUTOR_ADDR = "0x9999999999999999999999999999999999999999";
+
+    const v17OutboundFetch: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.toLowerCase().includes(MOCK_TOKEN_ARB.toLowerCase())) {
+        return new Response(
+          JSON.stringify({
+            pairs: [
+              {
+                chainId: "base",
+                dexId: "uniswap",
+                pairAddress: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                baseToken: { address: MOCK_TOKEN_ARB, symbol: "ARBTEST", name: "Arb Test Token" },
+                quoteToken: { symbol: "USDC" },
+                priceUsd: "100.00",
+                liquidity: { usd: 5_000_000 },
+                volume: { h24: 12_000_000 },
+              },
+              {
+                chainId: "base",
+                dexId: "aerodrome",
+                pairAddress: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                baseToken: { address: MOCK_TOKEN_ARB, symbol: "ARBTEST", name: "Arb Test Token" },
+                quoteToken: { symbol: "USDC" },
+                priceUsd: "102.00",
+                liquidity: { usd: 6_000_000 },
+                volume: { h24: 9_000_000 },
+              },
+              // Quote-token polluter (queried token is quoteToken, NOT baseToken) — must be filtered out
+              {
+                chainId: "base",
+                dexId: "uniswap",
+                pairAddress: "0x9999999999999999999999999999999999999991",
+                baseToken: {
+                  address: "0x9999999999999999999999999999999999999999",
+                  symbol: "MEMECOIN",
+                  name: "Quote Polluter Token",
+                },
+                quoteToken: { symbol: "ARBTEST" },
+                priceUsd: "0.05",
+                liquidity: { usd: 25_000_000 },
+                volume: { h24: 40_000_000 },
+              },
+              // Below $5k liquidity — must be filtered out
+              {
+                chainId: "base",
+                dexId: "thin-dex",
+                pairAddress: "0xcccccccccccccccccccccccccccccccccccccccc",
+                baseToken: { symbol: "ARBTEST", name: "Arb Test Token" },
+                quoteToken: { symbol: "USDC" },
+                priceUsd: "150.00",
+                liquidity: { usd: 2_000 },
+                volume: { h24: 1_000 },
+              },
+              // Non-base pool — must be filtered out
+              {
+                chainId: "ethereum",
+                dexId: "uniswap",
+                pairAddress: "0xdddddddddddddddddddddddddddddddddddddddd",
+                baseToken: { symbol: "ARBTEST", name: "Arb Test Token" },
+                quoteToken: { symbol: "USDC" },
+                priceUsd: "200.00",
+                liquidity: { usd: 900_000 },
+                volume: { h24: 1_000_000 },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.toLowerCase().includes(MOCK_TOKEN_SINGLE.toLowerCase())) {
+        return new Response(
+          JSON.stringify({
+            pairs: [
+              {
+                chainId: "base",
+                dexId: "uniswap",
+                pairAddress: "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                baseToken: { symbol: "SINGLE", name: "Single Pool Token" },
+                quoteToken: { symbol: "WETH" },
+                priceUsd: "10.00",
+                liquidity: { usd: 100_000 },
+                volume: { h24: 25_000 },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.toLowerCase().includes(MOCK_TOKEN_NO_POOLS.toLowerCase())) {
+        return new Response(
+          JSON.stringify({
+            pairs: [
+              {
+                chainId: "base",
+                dexId: "dust-dex",
+                pairAddress: "0xffffffffffffffffffffffffffffffffffffffff",
+                baseToken: { symbol: "DUST", name: "Dust Pool Token" },
+                quoteToken: { symbol: "WETH" },
+                priceUsd: "1.00",
+                liquidity: { usd: 1_500 },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(JSON.stringify({ error: "not mocked" }), { status: 503 });
+    };
+
+    const v17Config = loadConfig({
+      PORT: "0",
+      PUBLIC_BASE_URL: "http://127.0.0.1:4021",
+      X402_PAY_TO: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      X402_NETWORK: "base-sepolia",
+      FACILITATOR_URL: v17Fac.url,
+      METRICS_LOG_PATH: join(v17TempDir, "telemetry.jsonl"),
+    });
+    const { app: v17App } = createApp({
+      config: v17Config,
+      inspector: createMockInspector(),
+      outboundFetch: v17OutboundFetch,
+    });
+    const v17Server = await new Promise<Server>((resolvePromise) => {
+      const s = v17App.listen(0, "127.0.0.1", () => resolvePromise(s));
+    });
+    const v17Addr = v17Server.address();
+    const v17Port = typeof v17Addr === "object" && v17Addr ? v17Addr.port : 0;
+    const v17BaseUrl = `http://127.0.0.1:${v17Port}`;
+    v17Config.publicBaseUrl = v17BaseUrl;
+
+    try {
+      // (a) Unpaid 402 v2 challenge + extensions.bazaar + amount "3000" + GET 405
+      const getRes = await fetch(`${v17BaseUrl}/api/v1/arb-spread-scanner`);
+      expect(getRes.status).toBe(405);
+      expect(getRes.headers.get("allow")).toBe("POST");
+
+      const r402 = await fetch(`${v17BaseUrl}/api/v1/arb-spread-scanner`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tokenAddress: MOCK_TOKEN_ARB, tradeSizeUsd: 5000 }),
+      });
+      expect(r402.status).toBe(402);
+      const prHeader = r402.headers.get("payment-required");
+      expect(prHeader).toBeTruthy();
+      const prDecoded = JSON.parse(Buffer.from(prHeader!, "base64").toString("utf8")) as {
+        x402Version: number;
+        accepts: Array<{ amount: string; network: string }>;
+        extensions?: { bazaar?: { info?: { input?: unknown } } };
+      };
+      expect(prDecoded.x402Version).toBe(2);
+      expect(prDecoded.accepts[0].amount).toBe("3000");
+      expect(prDecoded.extensions?.bazaar?.info?.input).toBeDefined();
+
+      const signer = await createSigner("base-sepolia", buyerKey);
+      const { createPaymentHeader } = await import("x402/client");
+      const buildV2SigFor = async (path: string, bodyObj: Record<string, unknown>) => {
+        const challenge = await fetch(`${v17BaseUrl}${path}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(bodyObj),
+        });
+        const v1Req = ((await challenge.json()) as { accepts: Array<Record<string, unknown>> }).accepts[0];
+        const v1Header = await createPaymentHeader(signer, 1, v1Req as never);
+        const v1Decoded = JSON.parse(Buffer.from(v1Header, "base64").toString("utf8")) as {
+          scheme: string;
+          payload: unknown;
+        };
+        return Buffer.from(
+          JSON.stringify({
+            x402Version: 2,
+            accepted: {
+              scheme: v1Decoded.scheme,
+              network: "eip155:84532",
+              amount: v1Req.maxAmountRequired,
+              asset: v1Req.asset,
+              payTo: v1Req.payTo,
+              maxTimeoutSeconds: v1Req.maxTimeoutSeconds,
+              extra: v1Req.extra,
+            },
+            payload: v1Decoded.payload,
+          }),
+          "utf8"
+        ).toString("base64");
+      };
+
+      // (b) Invalid body -> 400 (payment not settled), including upper boundary > 1_000_000
+      const badSig = await buildV2SigFor("/api/v1/arb-spread-scanner", { tokenAddress: MOCK_TOKEN_ARB, tradeSizeUsd: 50 });
+      const badRes = await fetch(`${v17BaseUrl}/api/v1/arb-spread-scanner`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "PAYMENT-SIGNATURE": badSig },
+        body: JSON.stringify({ tokenAddress: MOCK_TOKEN_ARB, tradeSizeUsd: 50 }),
+      });
+      expect(badRes.status).toBe(400);
+      expect(badRes.headers.get("PAYMENT-RESPONSE")).toBeNull();
+
+      const badMaxSig = await buildV2SigFor("/api/v1/arb-spread-scanner", {
+        tokenAddress: MOCK_TOKEN_ARB,
+        tradeSizeUsd: 1_000_001,
+      });
+      const badMaxRes = await fetch(`${v17BaseUrl}/api/v1/arb-spread-scanner`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "PAYMENT-SIGNATURE": badMaxSig },
+        body: JSON.stringify({ tokenAddress: MOCK_TOKEN_ARB, tradeSizeUsd: 1_000_001 }),
+      });
+      expect(badMaxRes.status).toBe(400);
+      expect(badMaxRes.headers.get("PAYMENT-RESPONSE")).toBeNull();
+
+      // (c) Paid x402 v2 arb-spread-scanner -> 200 OK + Morpho Blue 15%/85% blueprint
+      const arbSig = await buildV2SigFor("/api/v1/arb-spread-scanner", { tokenAddress: MOCK_TOKEN_ARB, tradeSizeUsd: 5000 });
+      const arbRes = await fetch(`${v17BaseUrl}/api/v1/arb-spread-scanner`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "PAYMENT-SIGNATURE": arbSig },
+        body: JSON.stringify({ tokenAddress: MOCK_TOKEN_ARB, tradeSizeUsd: 5000 }),
+      });
+      expect(arbRes.status).toBe(200);
+      expect(arbRes.headers.get("PAYMENT-RESPONSE")).toBeTruthy();
+      expect(arbRes.headers.get("X-Payment-Verified")).toBe("true");
+      expect(arbRes.headers.get("X-BaseGuard-Schema-Valid")).toBe("true");
+      const arbJson = (await arbRes.json()) as {
+        tier: string;
+        target: { symbol: string; name: string };
+        poolCount: number;
+        bestBuy: { dex: string; priceUsd: number; liquidityUsd: number };
+        bestSell: { dex: string; priceUsd: number; liquidityUsd: number };
+        grossSpreadBps: number;
+        estimatedDexFeesBps: number;
+        estimatedSlippageBps: number;
+        estimatedNetSpreadBps: number;
+        estimatedGrossProfitUsd: number;
+        estimatedNetProfitUsd: number;
+        actionable: boolean;
+        executionBlueprint: {
+          executorContract: string | null;
+          status: string;
+          flashloanProvider: string;
+          morphoAddress: string;
+          protocolFeeBps: number;
+          callerShareBps: number;
+          entrypoint: string;
+          whitelistedRouters: Record<string, string>;
+        };
+        attestation: { algorithm: string; payloadHash: string };
+        ownerJustification: { costUsd: string };
+        billing: { costUsd: string; cacheHit?: boolean };
+      };
+      expect(arbJson.tier).toBe("arb-spread-scanner");
+      expect(arbJson.target.symbol).toBe("ARBTEST");
+      expect(arbJson.poolCount).toBe(2);
+      expect(arbJson.bestBuy.dex).toBe("uniswap");
+      expect(arbJson.bestBuy.priceUsd).toBe(100);
+      expect(arbJson.bestSell.dex).toBe("aerodrome");
+      expect(arbJson.bestSell.priceUsd).toBe(102);
+      expect(arbJson.grossSpreadBps).toBe(200);
+      expect(arbJson.estimatedDexFeesBps).toBe(60);
+      expect(arbJson.estimatedSlippageBps).toBeGreaterThan(0);
+      expect(arbJson.estimatedNetSpreadBps).toBeGreaterThan(0);
+      expect(arbJson.estimatedGrossProfitUsd).toBe(100);
+      expect(arbJson.estimatedNetProfitUsd).toBeGreaterThan(0.05);
+      expect(arbJson.actionable).toBe(true);
+      expect(arbJson.executionBlueprint.executorContract).toBeNull();
+      expect(arbJson.executionBlueprint.status).toBe("DEPLOY_READY");
+      expect(arbJson.executionBlueprint.flashloanProvider).toBe("Morpho Blue (0% fee)");
+      expect(arbJson.executionBlueprint.morphoAddress).toBe("0xBBBBBbbBBb9cC5e90e3b3Af64bdAF62C37EEFFCb");
+      expect(arbJson.executionBlueprint.protocolFeeBps).toBe(1500);
+      expect(arbJson.executionBlueprint.callerShareBps).toBe(8500);
+      expect(arbJson.executionBlueprint.entrypoint).toBe(
+        "executeArb((address,address,uint256,uint256,address,bytes,address,bytes,uint256,uint256,address))"
+      );
+      expect(arbJson.executionBlueprint.whitelistedRouters.uniswapV3SwapRouter02).toBe(
+        "0x2626664c2603336E57B271c5C0b26F421741e481"
+      );
+      expect(arbJson.attestation.algorithm).toBe("sha256");
+      expect(arbJson.billing.costUsd).toBe("$0.003");
+
+      // (c.2) Hot cache hit on repeat call within 12s
+      const arbCachedSig = await buildV2SigFor("/api/v1/arb-spread-scanner", { tokenAddress: MOCK_TOKEN_ARB, tradeSizeUsd: 5000 });
+      const arbCachedRes = await fetch(`${v17BaseUrl}/api/v1/arb-spread-scanner`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "PAYMENT-SIGNATURE": arbCachedSig },
+        body: JSON.stringify({ tokenAddress: MOCK_TOKEN_ARB, tradeSizeUsd: 5000 }),
+      });
+      expect(arbCachedRes.status).toBe(200);
+      const arbCachedJson = (await arbCachedRes.json()) as { billing: { cacheHit?: boolean } };
+      expect(arbCachedJson.billing.cacheHit).toBe(true);
+
+      // (c.3) Single qualifying pool -> actionable: false, grossSpreadBps: 0
+      const singleSig = await buildV2SigFor("/api/v1/arb-spread-scanner", { tokenAddress: MOCK_TOKEN_SINGLE });
+      const singleRes = await fetch(`${v17BaseUrl}/api/v1/arb-spread-scanner`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "PAYMENT-SIGNATURE": singleSig },
+        body: JSON.stringify({ tokenAddress: MOCK_TOKEN_SINGLE }),
+      });
+      expect(singleRes.status).toBe(200);
+      const singleJson = (await singleRes.json()) as { poolCount: number; grossSpreadBps: number; actionable: boolean };
+      expect(singleJson.poolCount).toBe(1);
+      expect(singleJson.grossSpreadBps).toBe(0);
+      expect(singleJson.actionable).toBe(false);
+
+      // (c.4) Boundary tradeSizeUsd (100 and 1_000_000) + Idempotency-Key zero-double-charge replay
+      const minBoundarySig = await buildV2SigFor("/api/v1/arb-spread-scanner", {
+        tokenAddress: MOCK_TOKEN_ARB,
+        tradeSizeUsd: 100,
+      });
+      const idemKey = "arb-v17-idem-key-001";
+      const minRes1 = await fetch(`${v17BaseUrl}/api/v1/arb-spread-scanner`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "PAYMENT-SIGNATURE": minBoundarySig,
+          "Idempotency-Key": idemKey,
+        },
+        body: JSON.stringify({ tokenAddress: MOCK_TOKEN_ARB, tradeSizeUsd: 100 }),
+      });
+      expect(minRes1.status).toBe(200);
+      const minJson1 = (await minRes1.json()) as { tradeSizeUsd: number; attestation: { payloadHash: string } };
+      expect(minJson1.tradeSizeUsd).toBe(100);
+      const minRes2 = await fetch(`${v17BaseUrl}/api/v1/arb-spread-scanner`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": idemKey,
+        },
+        body: JSON.stringify({ tokenAddress: MOCK_TOKEN_ARB, tradeSizeUsd: 100 }),
+      });
+      expect(minRes2.status).toBe(200);
+      const minJson2 = (await minRes2.json()) as { attestation: { payloadHash: string } };
+      expect(minJson2.attestation.payloadHash).toBe(minJson1.attestation.payloadHash);
+
+      const maxBoundarySig = await buildV2SigFor("/api/v1/arb-spread-scanner", {
+        tokenAddress: MOCK_TOKEN_ARB,
+        tradeSizeUsd: 1_000_000,
+      });
+      const maxRes = await fetch(`${v17BaseUrl}/api/v1/arb-spread-scanner`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "PAYMENT-SIGNATURE": maxBoundarySig },
+        body: JSON.stringify({ tokenAddress: MOCK_TOKEN_ARB, tradeSizeUsd: 1_000_000 }),
+      });
+      expect(maxRes.status).toBe(200);
+      expect(((await maxRes.json()) as { tradeSizeUsd: number }).tradeSizeUsd).toBe(1_000_000);
+
+      // (d) Paid-on-Proof HTTP 503 ($0 charged) when no pools >= $5k liquidity
+      const arb503Sig = await buildV2SigFor("/api/v1/arb-spread-scanner", { tokenAddress: MOCK_TOKEN_NO_POOLS });
+      const arb503Res = await fetch(`${v17BaseUrl}/api/v1/arb-spread-scanner`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "PAYMENT-SIGNATURE": arb503Sig },
+        body: JSON.stringify({ tokenAddress: MOCK_TOKEN_NO_POOLS }),
+      });
+      expect(arb503Res.status).toBe(503);
+      expect(arb503Res.headers.get("PAYMENT-RESPONSE")).toBeNull();
+      expect(((await arb503Res.json()) as { paymentSettled: boolean }).paymentSettled).toBe(false);
+
+      // (e) LIVE executor status over real HTTP when BASEGUARD_ARB_EXECUTOR_ADDRESS is set + invalid address throws
+      expect(() =>
+        loadConfig({
+          PORT: "0",
+          PUBLIC_BASE_URL: v17BaseUrl,
+          X402_PAY_TO: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+          X402_NETWORK: "base-sepolia",
+          BASEGUARD_ARB_EXECUTOR_ADDRESS: "not-an-evm-address",
+        })
+      ).toThrow(/BASEGUARD_ARB_EXECUTOR_ADDRESS/);
+
+      const liveCfg = loadConfig({
+        PORT: "0",
+        PUBLIC_BASE_URL: "http://127.0.0.1:4022",
+        X402_PAY_TO: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+        X402_NETWORK: "base-sepolia",
+        FACILITATOR_URL: v17Fac.url,
+        METRICS_LOG_PATH: join(v17TempDir, "telemetry-live.jsonl"),
+        BASEGUARD_ARB_EXECUTOR_ADDRESS: LIVE_EXECUTOR_ADDR.toLowerCase(),
+      });
+      expect(liveCfg.arbExecutorAddress).toBe(LIVE_EXECUTOR_ADDR);
+      expect(liveCfg.arbProtocolFeeBps).toBe(1500);
+      expect(liveCfg.arbSpreadScannerPriceUsd).toBe("$0.003");
+      expect(liveCfg.arbSpreadScannerPriceAtomicUsdc).toBe(3000);
+
+      const { app: liveApp } = createApp({
+        config: liveCfg,
+        inspector: createMockInspector(),
+        outboundFetch: v17OutboundFetch,
+      });
+      const liveServer = await new Promise<Server>((resolvePromise) => {
+        const s = liveApp.listen(0, "127.0.0.1", () => resolvePromise(s));
+      });
+      const livePort = (liveServer.address() as { port: number }).port;
+      const liveBaseUrl = `http://127.0.0.1:${livePort}`;
+      liveCfg.publicBaseUrl = liveBaseUrl;
+      try {
+        const liveSamples = (await (await fetch(`${liveBaseUrl}/api/v1/samples`)).json()) as {
+          samples: {
+            arbSpreadScanner: {
+              response: { executionBlueprint: { status: string; executorContract: string | null } };
+            };
+          };
+        };
+        expect(liveSamples.samples.arbSpreadScanner.response.executionBlueprint.status).toBe("LIVE");
+        expect(liveSamples.samples.arbSpreadScanner.response.executionBlueprint.executorContract).toBe(
+          LIVE_EXECUTOR_ADDR
+        );
+
+        const livePaidFetch = wrapFetchWithPayment(fetch, signer);
+        const liveRes = await livePaidFetch(`${liveBaseUrl}/api/v1/arb-spread-scanner`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tokenAddress: MOCK_TOKEN_ARB, tradeSizeUsd: 5000 }),
+        });
+        expect(liveRes.status).toBe(200);
+        const liveJson = (await liveRes.json()) as {
+          executionBlueprint: { status: string; executorContract: string | null };
+        };
+        expect(liveJson.executionBlueprint.status).toBe("LIVE");
+        expect(liveJson.executionBlueprint.executorContract).toBe(LIVE_EXECUTOR_ADDR);
+      } finally {
+        await new Promise<void>((resolvePromise) => liveServer.close(() => resolvePromise()));
+      }
+
+      // (f) Samples, Remote MCP (20 tools), and BaseGuardClient.arbSpreadScanner SDK method
+      const samplesJson = (await (await fetch(`${v17BaseUrl}/api/v1/samples`)).json()) as {
+        samples: Record<string, unknown>;
+      };
+      expect(samplesJson.samples.arbSpreadScanner).toBeDefined();
+
+      const mcpToolsRes = await fetch(`${v17BaseUrl}/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 170, method: "tools/list" }),
+      });
+      const mcpToolsJson = (await mcpToolsRes.json()) as {
+        result: { tools: Array<{ name: string }> };
+      };
+      expect(mcpToolsJson.result.tools.length).toBe(20);
+      expect(mcpToolsJson.result.tools.some((t) => t.name === "arb_spread_scanner")).toBe(true);
+
+      const x402WrappedFetch = wrapFetchWithPayment(fetch, signer);
+      const sdkPaid = new BaseGuardClient({
+        baseUrl: v17BaseUrl,
+        defaultChain: "base-sepolia",
+        fetchImpl: x402WrappedFetch,
+      });
+      const sdkArb = await sdkPaid.arbSpreadScanner({ tokenAddress: MOCK_TOKEN_ARB, tradeSizeUsd: 5000 });
+      expect(sdkArb.tier).toBe("arb-spread-scanner");
+      expect(sdkArb.actionable).toBe(true);
+      expect(sdkArb.executionBlueprint.protocolFeeBps).toBe(1500);
+      expect(sdkArb.executionBlueprint.callerShareBps).toBe(8500);
+      expect(sdkArb.ownerJustification.costUsd).toBe("$0.003");
+      expect(sdkArb.ownerJustification.attestationRef).toBe(sdkArb.attestation.payloadHash);
+
+      // (g) Zero vendor leaks in arb response + server.json description <= 100 chars
+      const arbSerialized = JSON.stringify(arbJson);
+      for (const forbidden of ["GoPlus", "Honeypot.is", "DexScreener", "Blockscout", "Polymarket", "Chainlink"]) {
+        expect(arbSerialized.toLowerCase()).not.toContain(forbidden.toLowerCase());
+      }
+      const serverJson = JSON.parse(readFileSync(join(process.cwd(), "server.json"), "utf8")) as {
+        version: string;
+        description: string;
+      };
+      expect(serverJson.version).toBe("1.7.0");
+      expect(serverJson.description.length).toBeLessThanOrEqual(100);
+    } finally {
+      await new Promise<void>((resolvePromise) => v17Server.close(() => resolvePromise()));
+      await v17Fac.close();
+      rmSync(v17TempDir, { recursive: true, force: true });
     }
   }, 30_000);
 });

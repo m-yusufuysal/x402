@@ -439,7 +439,7 @@ export class MetricsTracker {
         paidRequests: st.paidRequests,
         walletCapableSignal: st.walletCapableSignal,
         walletSignature: st.walletSignature,
-        endpoints: Array.from(st.endpoints).slice(0, 17),
+        endpoints: Array.from(st.endpoints).slice(0, 18),
         lastSeenAt: st.lastSeenAt,
       })
     );
