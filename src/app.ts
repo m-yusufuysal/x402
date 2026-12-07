@@ -1664,6 +1664,62 @@ ${entries}
     res.json(buildFreeSamplesPayload(config.publicBaseUrl, config.arbExecutorAddress));
   });
 
+  // Free signed ERC-8004 Agent Reputation & Operational Readiness Card (arXiv:2605.00073)
+  app.get("/api/v1/agent-reputation/:wallet", (req: Request, res: Response) => {
+    const parsed = EvmAddressSchema.safeParse(req.params.wallet);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: "INVALID_WALLET",
+        message: "Provide a valid 0x-prefixed 40-hex EVM address.",
+      });
+      return;
+    }
+    const walletLower = parsed.data.toLowerCase();
+    const summary = metrics.getSummary();
+    const payerEntry = summary.topPayers.find((p) => p.wallet.toLowerCase() === walletLower);
+    const settledCalls = payerEntry?.paidCalls ?? 0;
+    const totalSpentUsdc = payerEntry?.totalSpentUsdc ?? "0.000000";
+    const trustTier =
+      settledCalls >= 50
+        ? "INSTITUTIONAL_AGENT"
+        : settledCalls >= 10
+          ? "POWER_AGENT"
+          : settledCalls >= 1
+            ? "VERIFIED_BUYER"
+            : "NEW_AGENT";
+    const reputationScore = Math.min(100, 10 + settledCalls * 5);
+    const cardCore = {
+      schemaVersion: "1.0.0",
+      standard: "ERC-8004-AgentReputation-v1",
+      wallet: parsed.data,
+      network: config.networkMeta.caip2,
+      trustTier,
+      reputationScore,
+      activity: {
+        verifiedX402Settlements: settledCalls,
+        totalSpentUsdc,
+        oracleProvider: config.publicBaseUrl,
+      },
+      questEligibility: {
+        eligibleForZeroRevertFlashloan: true,
+        arbExecutorContract: config.arbExecutorAddress,
+        recommendedFirstCall: `${config.publicBaseUrl}${BASE_RPC_READ_PATH}`,
+      },
+    };
+    const ed25519Attestation = attestationSigner.signPayload(
+      `/api/v1/agent-reputation/${parsed.data}`,
+      config.payTo,
+      cardCore
+    );
+    res.setHeader("Cache-Control", "public, max-age=60");
+    res.setHeader("X-Attestation-Signature", ed25519Attestation.signature);
+    res.setHeader("X-Attestation-Key-Id", ed25519Attestation.keyId);
+    res.json({
+      ...cardCore,
+      ed25519Attestation,
+    });
+  });
+
   // ---------------------------------------------------------------------------
   // Dual-Rail Payment Middleware:
   //  1) Primary Rail: x402 v2 & v1 (Base USDC EIP-3009 via Coinbase CDP Facilitator)
