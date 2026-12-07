@@ -7,6 +7,44 @@ export type TelemetryEventType =
   | "PAYMENT_FAILED"
   | "FREE_REQUEST";
 
+export type PaymentProtocolHint = "x402-v2" | "x402-v1" | "eth-tx" | "unpaid-probe";
+
+export const WALLET_CAPABLE_AGENT_SIGNATURES = [
+  "agentic-router",
+  "p402",
+  "router402",
+  "x402-fetch",
+  "agentcash",
+  "coinbase",
+  "eliza",
+  "mcp",
+  "cdp",
+] as const;
+
+export function detectWalletCapableSignal(userAgent: string | null | undefined): string | null {
+  if (!userAgent) return null;
+  const lower = userAgent.toLowerCase();
+  for (const sig of WALLET_CAPABLE_AGENT_SIGNATURES) {
+    if (lower.includes(sig)) return sig;
+  }
+  return null;
+}
+
+export function sanitizeForensicText(
+  value: string | null | undefined,
+  maxLen = 200
+): string | null {
+  if (!value) return null;
+  const cleaned = value
+    .replace(/0x[a-fA-F0-9]{64}/g, "[REDACTED_HEX]")
+    .replace(/\b[a-fA-F0-9]{64}\b/g, "[REDACTED_HEX]")
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [REDACTED]")
+    .replace(/[\r\n\t]+/g, " ")
+    .trim();
+  if (!cleaned) return null;
+  return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen)}…` : cleaned;
+}
+
 export interface TelemetryEvent {
   timestamp: string;
   type: TelemetryEventType;
@@ -19,6 +57,11 @@ export interface TelemetryEvent {
   network: string;
   txHash: string | null;
   userAgent: string | null;
+  protocolHint?: PaymentProtocolHint;
+  hasPaymentHeader?: boolean;
+  walletCapableSignal?: boolean;
+  walletSignature?: string | null;
+  failureReason?: string | null;
 }
 
 export interface EndpointMetrics {
@@ -28,6 +71,47 @@ export interface EndpointMetrics {
   conversionRate: number;
   revenueMicroUsdc: number;
   revenueUsdc: string;
+}
+
+export interface Forensic402UserAgentEntry {
+  userAgent: string;
+  challenges402: number;
+  paymentFailures: number;
+  paidRequests: number;
+  walletCapableSignal: boolean;
+  walletSignature: string | null;
+  endpoints: string[];
+  lastSeenAt: string;
+}
+
+export interface Forensic402ProbeEntry {
+  timestamp: string;
+  type: "402_CHALLENGE" | "PAYMENT_FAILED" | "PAYMENT_SETTLED";
+  endpoint: string;
+  userAgent: string;
+  protocolHint: PaymentProtocolHint;
+  hasPaymentHeader: boolean;
+  walletCapableSignal: boolean;
+  walletSignature: string | null;
+  failureReason: string | null;
+}
+
+export interface ProtocolBucketMetrics {
+  challenges402: number;
+  paymentFailures: number;
+  paidRequests: number;
+}
+
+export interface Forensic402Summary {
+  top402UserAgents: Forensic402UserAgentEntry[];
+  walletCapableNonPayers: Forensic402UserAgentEntry[];
+  protocolBreakdown: {
+    v2: ProtocolBucketMetrics;
+    v1: ProtocolBucketMetrics;
+    "eth-tx": ProtocolBucketMetrics;
+    "unpaid-probe": ProtocolBucketMetrics;
+  };
+  recent402Probes: Forensic402ProbeEntry[];
 }
 
 export interface MetricsSummary {
@@ -52,6 +136,7 @@ export interface MetricsSummary {
     totalSpentUsdc: string;
   }>;
   recentSettlements: TelemetryEvent[];
+  forensic402Summary: Forensic402Summary;
 }
 
 const MAX_IN_MEMORY_EVENTS = 50_000;
@@ -128,14 +213,24 @@ export class MetricsTracker {
   }
 
   public record(event: TelemetryEvent): void {
-    this.events.push(event);
+    const safeUserAgent = sanitizeForensicText(event.userAgent, 256);
+    const detectedSig = event.walletSignature ?? detectWalletCapableSignal(safeUserAgent);
+    const safeEvent: TelemetryEvent = {
+      ...event,
+      userAgent: safeUserAgent,
+      walletSignature: detectedSig,
+      walletCapableSignal:
+        event.walletCapableSignal !== undefined ? event.walletCapableSignal : detectedSig !== null,
+      failureReason: sanitizeForensicText(event.failureReason, 180),
+    };
+    this.events.push(safeEvent);
     if (this.events.length > MAX_IN_MEMORY_EVENTS) {
       this.events.shift();
     }
     if (this.baseLogPath) {
       try {
-        const rotatedPath = getRotatedLogPath(this.baseLogPath, utcDateStamp(event.timestamp));
-        appendFileSync(rotatedPath, `${JSON.stringify(event)}\n`, "utf8");
+        const rotatedPath = getRotatedLogPath(this.baseLogPath, utcDateStamp(safeEvent.timestamp));
+        appendFileSync(rotatedPath, `${JSON.stringify(safeEvent)}\n`, "utf8");
       } catch {
         // Never fail API request on log append error
       }
@@ -164,6 +259,26 @@ export class MetricsTracker {
     const dayRevenue = new Map<string, number>();
     const settlements: TelemetryEvent[] = [];
 
+    const uaStats = new Map<
+      string,
+      {
+        challenges402: number;
+        paymentFailures: number;
+        paidRequests: number;
+        walletCapableSignal: boolean;
+        walletSignature: string | null;
+        endpoints: Set<string>;
+        lastSeenAt: string;
+      }
+    >();
+    const protocolBreakdown: Forensic402Summary["protocolBreakdown"] = {
+      v2: { challenges402: 0, paymentFailures: 0, paidRequests: 0 },
+      v1: { challenges402: 0, paymentFailures: 0, paidRequests: 0 },
+      "eth-tx": { challenges402: 0, paymentFailures: 0, paidRequests: 0 },
+      "unpaid-probe": { challenges402: 0, paymentFailures: 0, paidRequests: 0 },
+    };
+    const forensicProbes: Forensic402ProbeEntry[] = [];
+
     for (const ev of this.events) {
       totalLatency += ev.latencyMs;
       const normPath = ev.path.replace(/\/+$/, "").toLowerCase() || "/";
@@ -175,6 +290,72 @@ export class MetricsTracker {
         }
         return ep;
       };
+
+      if (
+        ev.type === "402_CHALLENGE" ||
+        ev.type === "PAYMENT_FAILED" ||
+        ev.type === "PAYMENT_SETTLED"
+      ) {
+        const uaLabel = sanitizeForensicText(ev.userAgent, 256) || "unknown";
+        const sig = ev.walletSignature ?? detectWalletCapableSignal(uaLabel);
+        const walletSignal = ev.walletCapableSignal ?? sig !== null;
+        const proto: PaymentProtocolHint =
+          ev.protocolHint ??
+          (ev.type === "402_CHALLENGE" ? "unpaid-probe" : "x402-v1");
+        const hasPaymentHeader = ev.hasPaymentHeader ?? proto !== "unpaid-probe";
+
+        let uaEntry = uaStats.get(uaLabel);
+        if (!uaEntry) {
+          uaEntry = {
+            challenges402: 0,
+            paymentFailures: 0,
+            paidRequests: 0,
+            walletCapableSignal: walletSignal,
+            walletSignature: sig,
+            endpoints: new Set<string>(),
+            lastSeenAt: ev.timestamp,
+          };
+          uaStats.set(uaLabel, uaEntry);
+        }
+        if (walletSignal) {
+          uaEntry.walletCapableSignal = true;
+          if (sig && !uaEntry.walletSignature) uaEntry.walletSignature = sig;
+        }
+        uaEntry.endpoints.add(normPath);
+        uaEntry.lastSeenAt = ev.timestamp;
+
+        const protoBucket =
+          proto === "x402-v2"
+            ? protocolBreakdown.v2
+            : proto === "x402-v1"
+              ? protocolBreakdown.v1
+              : proto === "eth-tx"
+                ? protocolBreakdown["eth-tx"]
+                : protocolBreakdown["unpaid-probe"];
+
+        if (ev.type === "402_CHALLENGE") {
+          uaEntry.challenges402 += 1;
+          protoBucket.challenges402 += 1;
+        } else if (ev.type === "PAYMENT_FAILED") {
+          uaEntry.paymentFailures += 1;
+          protoBucket.paymentFailures += 1;
+        } else if (ev.type === "PAYMENT_SETTLED") {
+          uaEntry.paidRequests += 1;
+          protoBucket.paidRequests += 1;
+        }
+
+        forensicProbes.push({
+          timestamp: ev.timestamp,
+          type: ev.type,
+          endpoint: normPath,
+          userAgent: uaLabel,
+          protocolHint: proto,
+          hasPaymentHeader,
+          walletCapableSignal: walletSignal,
+          walletSignature: sig,
+          failureReason: sanitizeForensicText(ev.failureReason, 180),
+        });
+      }
 
       switch (ev.type) {
         case "402_CHALLENGE":
@@ -250,6 +431,32 @@ export class MetricsTracker {
         totalSpentUsdc: (stats.microUsdc / 1_000_000).toFixed(6),
       }));
 
+    const allUaEntries: Forensic402UserAgentEntry[] = Array.from(uaStats.entries()).map(
+      ([userAgent, st]) => ({
+        userAgent,
+        challenges402: st.challenges402,
+        paymentFailures: st.paymentFailures,
+        paidRequests: st.paidRequests,
+        walletCapableSignal: st.walletCapableSignal,
+        walletSignature: st.walletSignature,
+        endpoints: Array.from(st.endpoints).slice(0, 14),
+        lastSeenAt: st.lastSeenAt,
+      })
+    );
+
+    const top402UserAgents = [...allUaEntries]
+      .sort(
+        (a, b) =>
+          b.challenges402 + b.paymentFailures - (a.challenges402 + a.paymentFailures) ||
+          b.paidRequests - a.paidRequests
+      )
+      .slice(0, 20);
+
+    const walletCapableNonPayers = allUaEntries
+      .filter((e) => e.walletCapableSignal && e.paidRequests === 0 && e.challenges402 + e.paymentFailures > 0)
+      .sort((a, b) => b.challenges402 + b.paymentFailures - (a.challenges402 + a.paymentFailures))
+      .slice(0, 20);
+
     return {
       startedAt: this.startedAt,
       total402Challenges,
@@ -268,6 +475,12 @@ export class MetricsTracker {
       activeLogFile: this.getActiveLogFile(),
       topPayers,
       recentSettlements: settlements.slice(-20).reverse(),
+      forensic402Summary: {
+        top402UserAgents,
+        walletCapableNonPayers,
+        protocolBreakdown,
+        recent402Probes: forensicProbes.slice(-25).reverse(),
+      },
     };
   }
 }

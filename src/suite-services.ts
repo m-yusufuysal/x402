@@ -90,6 +90,18 @@ export class SsrfBlockedError extends Error {
   }
 }
 
+export class UpstreamDataUnavailableError extends Error {
+  public readonly service: string;
+  public readonly retryAfterSeconds: number;
+
+  constructor(service: string, message: string, retryAfterSeconds = 5) {
+    super(message);
+    this.name = "UpstreamDataUnavailableError";
+    this.service = service;
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
 export type DnsLookupFn = (
   hostname: string
 ) => Promise<Array<{ address: string; family: number }>>;
@@ -589,8 +601,10 @@ export async function runLaunchRadar(params: {
   priceUsd: string;
   payer: string | null;
   paymentRail: "x402-usdc" | "eth-tx" | "weth-tx";
+  fetchImpl?: typeof fetch;
 }) {
   const startedAt = Date.now();
+  const fetcher = params.fetchImpl ?? fetch;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 4_500);
 
@@ -607,7 +621,7 @@ export async function runLaunchRadar(params: {
   }> = [];
 
   try {
-    const boostRes = await fetch("https://api.dexscreener.com/token-boosts/latest/v1", {
+    const boostRes = await fetcher("https://api.dexscreener.com/token-boosts/latest/v1", {
       signal: controller.signal,
       headers: { Accept: "application/json" },
     });
@@ -622,7 +636,7 @@ export async function runLaunchRadar(params: {
       ).slice(0, Math.min(15, params.limit * 3));
 
       if (baseAddrs.length > 0) {
-        const pairRes = await fetch(
+        const pairRes = await fetcher(
           `https://api.dexscreener.com/latest/dex/tokens/${baseAddrs.join(",")}`,
           { signal: controller.signal, headers: { Accept: "application/json" } }
         );
@@ -673,9 +687,16 @@ export async function runLaunchRadar(params: {
       }
     }
   } catch {
-    // Fallback gracefully to canonical active Base assets if upstream feed throttles
+    // Handled below via Paid-on-Proof 503 defect protection
   } finally {
     clearTimeout(timer);
+  }
+
+  if (candidates.length === 0) {
+    throw new UpstreamDataUnavailableError(
+      "launch-radar",
+      "No active Base token launches matched the upstream liquidity feed right now; payment was not settled."
+    );
   }
 
   const corePayload = {
@@ -1480,9 +1501,61 @@ export function buildFreeSamplesPayload(baseUrl: string) {
     reasons: ["Unlimited ERC-20 MAX_UINT256 approval requested; prefer exact swap amount."],
   };
 
+  const liveTokenPriceCore = {
+    tier: "live-token-price" as const,
+    target: {
+      address: "0x4200000000000000000000000000000000000006",
+      symbol: "WETH",
+      name: "Wrapped Ether",
+      chain: "base" as const,
+      chainId: 8453,
+    },
+    market: {
+      priceUsd: 3425.18,
+      priceChange24hPct: 2.14,
+      volume24hUsd: 184250000.5,
+      totalLiquidityUsd: 312400000.0,
+      topPool: {
+        dex: "uniswap-v3",
+        pairAddress: "0xd0b53D9277642d899DF5C87A3966A349A798F224",
+        quoteSymbol: "USDC",
+        liquidityUsd: 98500000.0,
+      },
+    },
+  };
+  const predictionMarketOddsCore = {
+    tier: "prediction-market-odds" as const,
+    query: "bitcoin",
+    count: 2,
+    markets: [
+      {
+        id: "sample-btc-150k-2026",
+        question: "Will Bitcoin reach $150,000 before December 31, 2026?",
+        slug: "will-bitcoin-reach-150k-2026",
+        outcomes: ["Yes", "No"],
+        probabilities: [0.42, 0.58],
+        volume24hUsd: 1845200.25,
+        liquidityUsd: 6420000.0,
+        endDate: "2026-12-31T23:59:59Z",
+      },
+      {
+        id: "sample-eth-etf-staking-2026",
+        question: "Will spot ETH staking ETF inflows exceed $5B in Q4 2026?",
+        slug: "eth-staking-etf-inflows-q4-2026",
+        outcomes: ["Yes", "No"],
+        probabilities: [0.64, 0.36],
+        volume24hUsd: 912400.75,
+        liquidityUsd: 2980000.0,
+        endDate: "2026-12-31T23:59:59Z",
+      },
+    ],
+  };
+
   const qvHash = sha256Payload(quickVetCore);
   const gasHash = sha256Payload(gasOracleCore);
   const fwHash = sha256Payload(txFirewallCore);
+  const priceHash = sha256Payload(liveTokenPriceCore);
+  const oddsHash = sha256Payload(predictionMarketOddsCore);
 
   return {
     mode: "FREE_UNREDACTED_SAMPLES",
@@ -1520,6 +1593,26 @@ export function buildFreeSamplesPayload(baseUrl: string) {
           attestation: { algorithm: "sha256", payloadHash: fwHash, auditedAt },
         },
       },
+      liveTokenPrice: {
+        endpoint: `POST ${baseUrl}/api/v1/live-token-price`,
+        priceUsd: "$0.002",
+        response: {
+          schemaVersion: "1.0.0",
+          deterministic: true,
+          ...liveTokenPriceCore,
+          attestation: { algorithm: "sha256", payloadHash: priceHash, auditedAt },
+        },
+      },
+      predictionMarketOdds: {
+        endpoint: `POST ${baseUrl}/api/v1/prediction-market-odds`,
+        priceUsd: "$0.003",
+        response: {
+          schemaVersion: "1.0.0",
+          deterministic: true,
+          ...predictionMarketOddsCore,
+          attestation: { algorithm: "sha256", payloadHash: oddsHash, auditedAt },
+        },
+      },
     },
   };
 }
@@ -1528,6 +1621,30 @@ export function buildFreeSamplesPayload(baseUrl: string) {
 // ============================================================================
 // 9. POST /api/v1/live-token-price ($0.002 USDC) — Real-Time Base Token Price
 // ============================================================================
+const BASE_CHAINLINK_FEEDS: Record<string, { feed: Address; decimals: number; symbol: string; name: string }> = {
+  "0x4200000000000000000000000000000000000006": {
+    feed: "0x71041dddad3595F9CEd3DcCFBe3D1F4b0a16Bb70",
+    decimals: 8,
+    symbol: "WETH",
+    name: "Wrapped Ether",
+  },
+  "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913": {
+    feed: "0x7e860098F58bBFC8648a4311b374B1D669a2bc6B",
+    decimals: 8,
+    symbol: "USDC",
+    name: "USD Coin",
+  },
+};
+
+const PRICE_FEED_ABI = parseAbi([
+  "function latestRoundData() view returns (uint80 roundId, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound)",
+]);
+
+const ERC20_META_ABI = parseAbi([
+  "function symbol() view returns (string)",
+  "function name() view returns (string)",
+]);
+
 export async function runLiveTokenPrice(params: {
   address: string;
   network: SupportedBaseNetwork;
@@ -1535,12 +1652,15 @@ export async function runLiveTokenPrice(params: {
   priceUsd: string;
   payer: string | null;
   paymentRail: "x402-usdc" | "eth-tx" | "weth-tx";
+  rpcUrl?: string;
+  fetchImpl?: typeof fetch;
 }) {
   const startedAt = Date.now();
+  const fetcher = params.fetchImpl ?? fetch;
   const checksummed = getAddress(params.address);
   const cacheKey = `price:${params.network}:${checksummed.toLowerCase()}`;
   const cached = hotCacheGet<{ corePayload: any; payloadHash: string }>(cacheKey);
-  if (cached) {
+  if (cached && cached.corePayload?.market?.priceUsd !== null) {
     return {
       schemaVersion: "1.0.0" as const,
       deterministic: true as const,
@@ -1549,7 +1669,7 @@ export async function runLiveTokenPrice(params: {
       ownerJustification: {
         costUsd: params.priceUsd,
         protectedAgainst: ["stale-price-execution", "thin-pool-slippage"],
-        humanReadableReason: `Paid ${params.priceUsd} for live Base market quote on ${cached.corePayload.target.symbol} (price: ${cached.corePayload.market.priceUsd ?? "unavailable"} USD, liquidity: $${cached.corePayload.market.totalLiquidityUsd}).`,
+        humanReadableReason: `Paid ${params.priceUsd} for live Base market quote on ${cached.corePayload.target.symbol} (price: ${cached.corePayload.market.priceUsd} USD, liquidity: $${cached.corePayload.market.totalLiquidityUsd}).`,
         attestationRef: cached.payloadHash,
       },
       billing: {
@@ -1564,8 +1684,6 @@ export async function runLiveTokenPrice(params: {
     };
   }
   const netMeta = BASE_NETWORKS[params.network];
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4_500);
 
   let priceUsd: number | null = null;
   let priceChange24hPct: number | null = null;
@@ -1575,9 +1693,12 @@ export async function runLiveTokenPrice(params: {
   let name = "Base Token";
   let topPool: { dex: string; pairAddress: string; quoteSymbol: string; liquidityUsd: number } | null = null;
 
+  // Source 1: Primary Base DEX market aggregator
+  const primaryController = new AbortController();
+  const primaryTimer = setTimeout(() => primaryController.abort(), 3_500);
   try {
-    const res = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${checksummed}`, {
-      signal: controller.signal,
+    const res = await fetcher(`https://api.dexscreener.com/latest/dex/tokens/${checksummed}`, {
+      signal: primaryController.signal,
       headers: { Accept: "application/json" },
     });
     if (res.ok) {
@@ -1604,7 +1725,8 @@ export async function runLiveTokenPrice(params: {
         const best = basePairs[0];
         symbol = best.baseToken?.symbol || symbol;
         name = best.baseToken?.name || name;
-        priceUsd = Number.isFinite(Number(best.priceUsd)) ? Number(best.priceUsd) : null;
+        const parsedPrice = Number(best.priceUsd);
+        priceUsd = Number.isFinite(parsedPrice) && parsedPrice > 0 ? parsedPrice : null;
         priceChange24hPct = Number.isFinite(Number(best.priceChange?.h24))
           ? Number(best.priceChange?.h24)
           : null;
@@ -1617,9 +1739,94 @@ export async function runLiveTokenPrice(params: {
       }
     }
   } catch {
-    // Graceful null fallback if upstream feed times out
+    // Fall through to backup market feed + Base Mainnet RPC fallback
   } finally {
-    clearTimeout(timer);
+    clearTimeout(primaryTimer);
+  }
+
+  // Source 2: Secondary Base token market feed fallback if primary is slow or empty
+  if (priceUsd === null) {
+    const backupController = new AbortController();
+    const backupTimer = setTimeout(() => backupController.abort(), 3_500);
+    try {
+      const backupRes = await fetcher(
+        `https://api.geckoterminal.com/api/v2/networks/base/tokens/${checksummed.toLowerCase()}`,
+        {
+          signal: backupController.signal,
+          headers: { Accept: "application/json" },
+        }
+      );
+      if (backupRes.ok) {
+        const backupJson = (await backupRes.json()) as {
+          data?: {
+            attributes?: {
+              symbol?: string;
+              name?: string;
+              price_usd?: string | number;
+              volume_usd?: { h24?: string | number };
+              total_reserve_in_usd?: string | number;
+            };
+          };
+        };
+        const attrs = backupJson.data?.attributes;
+        if (attrs) {
+          const parsedPrice = Number(attrs.price_usd);
+          if (Number.isFinite(parsedPrice) && parsedPrice > 0) {
+            priceUsd = parsedPrice;
+            symbol = attrs.symbol || symbol;
+            name = attrs.name || name;
+            const parsedVol = Number(attrs.volume_usd?.h24 ?? 0);
+            const parsedLiq = Number(attrs.total_reserve_in_usd ?? 0);
+            if (Number.isFinite(parsedVol) && parsedVol > 0) volume24hUsd = parsedVol;
+            if (Number.isFinite(parsedLiq) && parsedLiq > 0) totalLiquidityUsd = parsedLiq;
+          }
+        }
+      }
+    } catch {
+      // Fall through to Base Mainnet RPC fallback
+    } finally {
+      clearTimeout(backupTimer);
+    }
+  }
+
+  // Source 3: Base Mainnet RPC on-chain price oracle + ERC-20 metadata fallback
+  if (priceUsd === null && params.network === "base") {
+    const onchainFeed = BASE_CHAINLINK_FEEDS[checksummed.toLowerCase()];
+    if (onchainFeed) {
+      try {
+        const client = makeClient("base", params.rpcUrl);
+        const [, answer] = await client.readContract({
+          address: onchainFeed.feed,
+          abi: PRICE_FEED_ABI,
+          functionName: "latestRoundData",
+        });
+        const parsedOnchainPrice = Number(formatUnits(answer, onchainFeed.decimals));
+        if (Number.isFinite(parsedOnchainPrice) && parsedOnchainPrice > 0) {
+          priceUsd = Math.round(parsedOnchainPrice * 1_000_000) / 1_000_000;
+          symbol = onchainFeed.symbol;
+          name = onchainFeed.name;
+          try {
+            const [rpcSym, rpcName] = await Promise.all([
+              client.readContract({ address: checksummed, abi: ERC20_META_ABI, functionName: "symbol" }).catch(() => null),
+              client.readContract({ address: checksummed, abi: ERC20_META_ABI, functionName: "name" }).catch(() => null),
+            ]);
+            if (rpcSym) symbol = rpcSym;
+            if (rpcName) name = rpcName;
+          } catch {
+            // Keep canonical metadata
+          }
+        }
+      } catch {
+        // Handled below via Paid-on-Proof 503 defect protection
+      }
+    }
+  }
+
+  if (priceUsd === null) {
+    throw new UpstreamDataUnavailableError(
+      "live-token-price",
+      "Live Base token price data is currently unavailable for the requested contract; payment was not settled."
+    );
   }
 
   const corePayload = {
@@ -1674,11 +1881,13 @@ export async function runPredictionMarketOdds(params: {
   priceUsd: string;
   payer: string | null;
   paymentRail: "x402-usdc" | "eth-tx" | "weth-tx";
+  fetchImpl?: typeof fetch;
 }) {
   const startedAt = Date.now();
+  const fetcher = params.fetchImpl ?? fetch;
   const cacheKey = `odds:${(params.query ?? "").toLowerCase().trim()}:${params.limit}`;
   const cached = hotCacheGet<{ corePayload: any; payloadHash: string }>(cacheKey);
-  if (cached) {
+  if (cached && Array.isArray(cached.corePayload?.markets) && cached.corePayload.markets.length > 0) {
     return {
       schemaVersion: "1.0.0" as const,
       deterministic: true as const,
@@ -1716,7 +1925,7 @@ export async function runPredictionMarketOdds(params: {
   }> = [];
 
   try {
-    const res = await fetch(
+    const res = await fetcher(
       "https://gamma-api.polymarket.com/markets?active=true&closed=false&order=volume24hr&ascending=false&limit=40",
       { signal: controller.signal, headers: { Accept: "application/json" } }
     );
@@ -1775,9 +1984,16 @@ export async function runPredictionMarketOdds(params: {
       });
     }
   } catch {
-    // Graceful empty fallback if upstream times out
+    // Handled below via Paid-on-Proof 503 defect protection
   } finally {
     clearTimeout(timer);
+  }
+
+  if (markets.length === 0) {
+    throw new UpstreamDataUnavailableError(
+      "prediction-market-odds",
+      "Live prediction market odds are currently unavailable or returned zero active markets; payment was not settled."
+    );
   }
 
   const corePayload = {

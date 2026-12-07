@@ -1992,4 +1992,283 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       rmSync(advTempDir, { recursive: true, force: true });
     }
   }, 30_000);
+
+  it("v1.5.0: supports x402 v2 PAYMENT-SIGNATURE -> PAYMENT-RESPONSE, forensic402Summary, Paid-on-Proof 503 ($0 charge), and expanded /api/v1/samples", async () => {
+    let v15SettleCount = 0;
+    const v15FacApp = express();
+    v15FacApp.use(express.json());
+    v15FacApp.get("/supported", (_req, res) => {
+      res.json({ kinds: [{ x402Version: 1, scheme: "exact", network: "base-sepolia" }] });
+    });
+    v15FacApp.post("/verify", (_req, res) => {
+      res.json({ isValid: true, payer: buyerAddress });
+    });
+    v15FacApp.post("/settle", (_req, res) => {
+      v15SettleCount += 1;
+      res.json({
+        success: true,
+        transaction: `0x${"ab".repeat(32)}`,
+        network: "base-sepolia",
+        payer: buyerAddress,
+      });
+    });
+
+    const v15FacServer = await new Promise<Server>((resolvePromise) => {
+      const s = v15FacApp.listen(0, "127.0.0.1", () => resolvePromise(s));
+    });
+    const v15FacAddr = v15FacServer.address();
+    const v15FacPort = typeof v15FacAddr === "object" && v15FacAddr ? v15FacAddr.port : 0;
+
+    let upstreamMode: "EMPTY" | "SECONDARY_ONLY" = "EMPTY";
+    const mockOutboundFetch = (async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (upstreamMode === "SECONDARY_ONLY" && url.includes("geckoterminal.com")) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              attributes: {
+                symbol: "SAFE",
+                name: "Safe Base Token",
+                price_usd: "42.5",
+                volume_usd: { h24: "1250000" },
+                total_reserve_in_usd: "5500000",
+              },
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(JSON.stringify({ pairs: [], markets: [] }), {
+        status: 503,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    const v15TempDir = mkdtempSync(join(tmpdir(), "x402-v15-test-"));
+    const v15Config = loadConfig({
+      PORT: "0",
+      PUBLIC_BASE_URL: "https://baseguard.xyz",
+      X402_PAY_TO: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      X402_NETWORK: "base-sepolia",
+      FACILITATOR_URL: `http://127.0.0.1:${v15FacPort}`,
+      ADMIN_API_KEY: "v15-secret-key",
+      METRICS_LOG_PATH: join(v15TempDir, "v15-telemetry.jsonl"),
+    });
+
+    const { app: v15App } = createApp({
+      config: v15Config,
+      inspector: createMockInspector(),
+      outboundFetch: mockOutboundFetch,
+    });
+
+    const v15Server = await new Promise<Server>((resolvePromise) => {
+      const s = v15App.listen(0, "127.0.0.1", () => resolvePromise(s));
+    });
+    const v15Addr = v15Server.address();
+    const v15Port = typeof v15Addr === "object" && v15Addr ? v15Addr.port : 0;
+    const v15BaseUrl = `http://127.0.0.1:${v15Port}`;
+
+    try {
+      // Version consistency check (1.5.0)
+      const healthRes = await fetch(`${v15BaseUrl}/api/v1/health`);
+      expect(healthRes.status).toBe(200);
+      const healthJson = (await healthRes.json()) as { version: string };
+      expect(healthJson.version).toBe("1.5.0");
+
+      // (a) Verify 402 PAYMENT-REQUIRED canonical error & Bazaar schema across all 14 paid endpoints
+      const all14Endpoints = [
+        "/api/v1/token-risk-audit",
+        "/api/v1/deep-honeypot-audit",
+        "/api/v1/batch-risk-audit",
+        "/api/v1/wallet-compliance-check",
+        "/api/v1/tx-firewall",
+        "/api/v1/launch-radar",
+        "/api/v1/x402-trust-check",
+        "/api/v1/clean-extract",
+        "/api/v1/wallet-alpha-profile",
+        "/api/v1/quick-vet",
+        "/api/v1/base-gas-oracle",
+        "/api/v1/url-phishing-check",
+        "/api/v1/live-token-price",
+        "/api/v1/prediction-market-odds",
+      ];
+      for (const ep of all14Endpoints) {
+        const probeRes = await fetch(`${v15BaseUrl}${ep}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "User-Agent": "agentic-router/2.0" },
+          body: JSON.stringify({}),
+        });
+        expect(probeRes.status).toBe(402);
+        const payReqHeader = probeRes.headers.get("PAYMENT-REQUIRED");
+        expect(payReqHeader).toBeTruthy();
+        const decodedReq = JSON.parse(Buffer.from(payReqHeader!, "base64").toString("utf8")) as {
+          x402Version: number;
+          error: string;
+          extensions?: { bazaar?: { info?: { input?: unknown; output?: { example?: unknown } }; schema?: unknown } };
+        };
+        expect(decodedReq.x402Version).toBe(2);
+        expect(decodedReq.error).toBe("PAYMENT-SIGNATURE header is required");
+        expect(decodedReq.extensions?.bazaar?.info?.input).toBeDefined();
+        expect(decodedReq.extensions?.bazaar?.info?.output?.example).toBeDefined();
+        expect(decodedReq.extensions?.bazaar?.schema).toBeDefined();
+      }
+
+      // (a) x402 v2 PAYMENT-SIGNATURE -> 200 OK + BOTH PAYMENT-RESPONSE & X-PAYMENT-RESPONSE + trust headers
+      const signer = await createSigner("base-sepolia", buyerKey);
+      const { createPaymentHeader } = await import("x402/client");
+      const probe402 = await fetch(`${v15BaseUrl}${PAID_ENDPOINT_PATH}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "User-Agent": "p402-agent/1.0" },
+        body: JSON.stringify({ address: SAFE_TOKEN, chain: "base-sepolia" }),
+      });
+      const reqs402 = (await probe402.json()) as { accepts: Array<Record<string, unknown>> };
+      const v1Signed = await createPaymentHeader(signer, 1, reqs402.accepts[0] as never);
+      const v1Decoded = JSON.parse(Buffer.from(v1Signed, "base64").toString("utf8")) as {
+        scheme: string;
+        payload: unknown;
+      };
+      const v2Header = Buffer.from(
+        JSON.stringify({
+          x402Version: 2,
+          accepted: { scheme: v1Decoded.scheme, network: "eip155:84532" },
+          payload: v1Decoded.payload,
+        })
+      ).toString("base64");
+
+      const v2PaidRes = await fetch(`${v15BaseUrl}${PAID_ENDPOINT_PATH}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "User-Agent": "x402-fetch/2.0",
+          "PAYMENT-SIGNATURE": v2Header,
+        },
+        body: JSON.stringify({ address: SAFE_TOKEN, chain: "base-sepolia" }),
+      });
+      expect(v2PaidRes.status).toBe(200);
+      const xPayResp = v2PaidRes.headers.get("X-PAYMENT-RESPONSE");
+      const v2PayResp = v2PaidRes.headers.get("PAYMENT-RESPONSE");
+      expect(xPayResp).toBeTruthy();
+      expect(v2PayResp).toBe(xPayResp);
+      expect(v2PaidRes.headers.get("X-Payment-Verified")).toBe("true");
+      expect(v2PaidRes.headers.get("X-BaseGuard-Schema-Valid")).toBe("true");
+      const receipt = decodeXPaymentResponse(v2PayResp!);
+      expect(receipt.success).toBe(true);
+      expect(v15SettleCount).toBe(1);
+
+      // Malformed PAYMENT-SIGNATURE probe with sensitive 64-hex in User-Agent (must be redacted in forensic probes)
+      const fakePrivKey = `0x${"fe".repeat(32)}`;
+      const badV2Res = await fetch(`${v15BaseUrl}${PAID_ENDPOINT_PATH}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "User-Agent": `coinbase-agent/${fakePrivKey}`,
+          "PAYMENT-SIGNATURE": Buffer.from("not-json").toString("base64"),
+        },
+        body: JSON.stringify({ address: SAFE_TOKEN }),
+      });
+      expect(badV2Res.status).toBe(402);
+
+      // (c) Paid-on-Proof defect protection: upstream empty/503 -> HTTP 503 + $0 charge (settleCount unchanged!)
+      const settlesBefore503 = v15SettleCount;
+      const defectCalls: Array<{ path: string; body: Record<string, unknown> }> = [
+        { path: "/api/v1/live-token-price", body: { address: SAFE_TOKEN, chain: "base-sepolia" } },
+        { path: "/api/v1/launch-radar", body: { limit: 5, minLiquidityUsd: 5000 } },
+        { path: "/api/v1/prediction-market-odds", body: { query: "bitcoin", limit: 3 } },
+      ];
+      for (const call of defectCalls) {
+        const res503 = await fetch(`${v15BaseUrl}${call.path}`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "PAYMENT-SIGNATURE": v2Header,
+          },
+          body: JSON.stringify(call.body),
+        });
+        expect(res503.status).toBe(503);
+        expect(res503.headers.get("X-PAYMENT-RESPONSE")).toBeNull();
+        expect(res503.headers.get("PAYMENT-RESPONSE")).toBeNull();
+        expect(res503.headers.get("Retry-After")).toBeTruthy();
+        const errBody = (await res503.json()) as { error: string; paymentSettled: boolean };
+        expect(errBody.error).toBe("UPSTREAM_DATA_UNAVAILABLE");
+        expect(errBody.paymentSettled).toBe(false);
+      }
+      expect(v15SettleCount).toBe(settlesBefore503); // ZERO settlements on 503!
+
+      // Secondary fallback for live-token-price recovers when primary fails -> 200 OK + settles
+      upstreamMode = "SECONDARY_ONLY";
+      const recoveredRes = await fetch(`${v15BaseUrl}/api/v1/live-token-price`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "PAYMENT-SIGNATURE": v2Header,
+        },
+        body: JSON.stringify({ address: SAFE_TOKEN, chain: "base-sepolia" }),
+      });
+      expect(recoveredRes.status).toBe(200);
+      expect(recoveredRes.headers.get("PAYMENT-RESPONSE")).toBeTruthy();
+      const recoveredJson = (await recoveredRes.json()) as { market: { priceUsd: number } };
+      expect(recoveredJson.market.priceUsd).toBe(42.5);
+      expect(v15SettleCount).toBe(settlesBefore503 + 1);
+
+      // (b) Verify forensic402Summary in admin-protected /api/v1/metrics
+      const metricsRes = await fetch(`${v15BaseUrl}/api/v1/metrics`, {
+        headers: { Authorization: "Bearer v15-secret-key" },
+      });
+      expect(metricsRes.status).toBe(200);
+      const metricsJson = (await metricsRes.json()) as {
+        totalPaidRequests: number;
+        forensic402Summary: {
+          top402UserAgents: Array<{ userAgent: string; challenges402: number; walletCapableSignal: boolean }>;
+          walletCapableNonPayers: Array<{ userAgent: string; walletSignature: string | null; paidRequests: number }>;
+          protocolBreakdown: {
+            v2: { paidRequests: number; paymentFailures: number };
+            "unpaid-probe": { challenges402: number };
+          };
+          recent402Probes: Array<{ userAgent: string; protocolHint: string }>;
+        };
+      };
+      expect(metricsJson.totalPaidRequests).toBe(2); // only v2PaidRes + recoveredRes (zero 503s charged!)
+      expect(metricsJson.forensic402Summary.top402UserAgents.length).toBeGreaterThan(0);
+      expect(metricsJson.forensic402Summary.top402UserAgents.length).toBeLessThanOrEqual(20);
+      const nonPayerUas = metricsJson.forensic402Summary.walletCapableNonPayers.map((x) => x.userAgent);
+      expect(nonPayerUas).toContain("agentic-router/2.0");
+      expect(nonPayerUas).toContain("p402-agent/1.0");
+      expect(nonPayerUas).not.toContain("x402-fetch/2.0"); // paid, so NOT a non-payer!
+      expect(metricsJson.forensic402Summary.protocolBreakdown.v2.paidRequests).toBeGreaterThanOrEqual(2);
+      expect(metricsJson.forensic402Summary.protocolBreakdown.v2.paymentFailures).toBeGreaterThanOrEqual(1);
+      expect(metricsJson.forensic402Summary.protocolBreakdown["unpaid-probe"].challenges402).toBeGreaterThanOrEqual(15);
+      expect(metricsJson.forensic402Summary.recent402Probes.length).toBeLessThanOrEqual(25);
+      // Ensure private-key-like 64-hex string was redacted from forensic logs
+      const probesSerialized = JSON.stringify(metricsJson.forensic402Summary.recent402Probes);
+      expect(probesSerialized).not.toContain(fakePrivKey);
+      expect(probesSerialized).toContain("[REDACTED_HEX]");
+
+      // (d) Verify /api/v1/samples includes unredacted SHA-256 verifiable liveTokenPrice & predictionMarketOdds
+      const samplesRes = await fetch(`${v15BaseUrl}/api/v1/samples`);
+      expect(samplesRes.status).toBe(200);
+      const samplesJson = (await samplesRes.json()) as {
+        samples: Record<string, { endpoint: string; priceUsd: string; response: Record<string, any> }>;
+      };
+      expect(samplesJson.samples.liveTokenPrice).toBeDefined();
+      expect(samplesJson.samples.predictionMarketOdds).toBeDefined();
+      expect(samplesJson.samples.liveTokenPrice.response.market.priceUsd).toBeGreaterThan(0);
+      expect(samplesJson.samples.predictionMarketOdds.response.markets.length).toBeGreaterThan(0);
+      // Verify SHA-256 attestation hashes match canonical core payloads
+      for (const sampleKey of ["liveTokenPrice", "predictionMarketOdds"]) {
+        const resp = samplesJson.samples[sampleKey].response;
+        const { schemaVersion: _sv, deterministic: _det, attestation, ...core } = resp;
+        const expectedHash = `0x${createHash("sha256").update(JSON.stringify(core)).digest("hex")}`;
+        expect(attestation.payloadHash).toBe(expectedHash);
+      }
+      // Trade-secret check on samples
+      const samplesText = JSON.stringify(samplesJson).toLowerCase();
+      for (const forbidden of ["dexscreener", "polymarket", "geckoterminal", "coingecko", "goplus"]) {
+        expect(samplesText).not.toContain(forbidden);
+      }
+    } finally {
+      await new Promise<void>((resolvePromise) => v15Server.close(() => resolvePromise()));
+      await new Promise<void>((resolvePromise) => v15FacServer.close(() => resolvePromise()));
+      rmSync(v15TempDir, { recursive: true, force: true });
+    }
+  }, 30_000);
 });

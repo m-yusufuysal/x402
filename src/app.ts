@@ -18,8 +18,10 @@ import {
 } from "./discovery.js";
 import {
   MetricsTracker,
+  detectWalletCapableSignal,
   extractPayerFromXPaymentHeader,
   extractSettlementFromResponseHeader,
+  type PaymentProtocolHint,
 } from "./metrics.js";
 import {
   auditBatchContractRisk,
@@ -83,6 +85,7 @@ import {
 } from "./schemas.js";
 import {
   SsrfBlockedError,
+  UpstreamDataUnavailableError,
   assertSafePublicUrlWithDns,
   buildFreeSamplesPayload,
   runBaseGasOracle,
@@ -223,7 +226,7 @@ export function createApp(options: CreateAppOptions): {
     );
     res.setHeader(
       "Access-Control-Expose-Headers",
-      "PAYMENT-REQUIRED, X-PAYMENT-RESPONSE, PAYMENT-RESPONSE, X-PAYMENT-RAIL, X-Idempotency-Replayed, Idempotency-Key, x-markdown-tokens, Content-Signal, X-RateLimit-Limit, X-RateLimit-Remaining, Retry-After, X-Agent-Card, X-LLMs-Txt, X-x402-Bazaar, X-OpenAPI-Spec, X-Oracle-Latency-Ms, X-Oracle-Cache"
+      "PAYMENT-REQUIRED, X-PAYMENT-RESPONSE, PAYMENT-RESPONSE, X-Payment-Verified, X-BaseGuard-Schema-Valid, X-PAYMENT-RAIL, X-Idempotency-Replayed, Idempotency-Key, x-markdown-tokens, Content-Signal, X-RateLimit-Limit, X-RateLimit-Remaining, Retry-After, X-Agent-Card, X-LLMs-Txt, X-x402-Bazaar, X-OpenAPI-Spec, X-Oracle-Latency-Ms, X-Oracle-Cache"
     );
     res.setHeader("X-Agent-Card", `${config.publicBaseUrl}/.well-known/agent-card.json`);
     res.setHeader("X-LLMs-Txt", `${config.publicBaseUrl}/llms.txt`);
@@ -287,29 +290,49 @@ export function createApp(options: CreateAppOptions): {
     next();
   });
 
-  // Telemetry & Revenue Tracking Middleware
+  // Telemetry & Revenue Tracking Middleware (with 402 Forensic Reverse-Engineering)
   app.use((req: Request, res: Response, next: NextFunction) => {
     const start = Date.now();
     const normalizedPath = req.path.replace(/\/+$/, "").toLowerCase() || "/";
     const isPaidEndpoint =
       req.method.toUpperCase() === "POST" && normalizedPath in paidMicroUsdcMap;
     const paidAmountMicroUsdc = paidMicroUsdcMap[normalizedPath] ?? config.priceAtomicUsdc;
-    const xPaymentHeader = req.header("X-PAYMENT") || req.header("X-PAYMENT-ETH-TX");
-    const headerPayer = extractPayerFromXPaymentHeader(req.header("X-PAYMENT"));
+    const rawV2PaymentSig = req.header("PAYMENT-SIGNATURE");
+    const rawV1Payment = req.header("X-PAYMENT");
+    const rawEthTx = req.header("X-PAYMENT-ETH-TX");
+    const hasPaymentHeader = Boolean(rawV2PaymentSig || rawV1Payment || rawEthTx);
+    const protocolHint: PaymentProtocolHint = rawV2PaymentSig
+      ? "x402-v2"
+      : rawV1Payment
+        ? "x402-v1"
+        : rawEthTx
+          ? "eth-tx"
+          : "unpaid-probe";
+    const headerPayer =
+      extractPayerFromXPaymentHeader(rawV1Payment) ??
+      extractPayerFromXPaymentHeader(rawV2PaymentSig);
 
     res.on("finish", () => {
       const latencyMs = Date.now() - start;
       const userAgent = req.header("User-Agent") || null;
+      const walletSignature = detectWalletCapableSignal(userAgent);
+      const walletCapableSignal = walletSignature !== null;
 
       if (isPaidEndpoint) {
         if (res.getHeader("X-Idempotency-Replayed") === "true") {
           return;
         }
-        const settlement = extractSettlementFromResponseHeader(res.getHeader("X-PAYMENT-RESPONSE"));
+        const settlement = extractSettlementFromResponseHeader(
+          res.getHeader("PAYMENT-RESPONSE") || res.getHeader("X-PAYMENT-RESPONSE")
+        );
+        const failureReason =
+          typeof res.locals.forensicFailureReason === "string"
+            ? res.locals.forensicFailureReason
+            : null;
         if (res.statusCode === 402) {
           metrics.record({
             timestamp: new Date().toISOString(),
-            type: xPaymentHeader ? "PAYMENT_FAILED" : "402_CHALLENGE",
+            type: hasPaymentHeader ? "PAYMENT_FAILED" : "402_CHALLENGE",
             method: req.method,
             path: req.path,
             statusCode: 402,
@@ -319,6 +342,11 @@ export function createApp(options: CreateAppOptions): {
             network: config.network,
             txHash: null,
             userAgent,
+            protocolHint,
+            hasPaymentHeader,
+            walletCapableSignal,
+            walletSignature,
+            failureReason,
           });
         } else if (res.statusCode >= 200 && res.statusCode < 300) {
           metrics.record({
@@ -333,6 +361,11 @@ export function createApp(options: CreateAppOptions): {
             network: config.network,
             txHash: settlement?.transaction ?? null,
             userAgent,
+            protocolHint,
+            hasPaymentHeader,
+            walletCapableSignal,
+            walletSignature,
+            failureReason: null,
           });
         }
       } else if (req.path !== "/api/v1/metrics") {
@@ -1633,6 +1666,8 @@ ${entries}
         res.setHeader("Idempotency-Key", validKey);
         res.setHeader("X-Idempotency-Replayed", "true");
         res.setHeader("X-Oracle-Cache", "IDEMPOTENCY_HIT");
+        res.setHeader("X-Payment-Verified", "true");
+        res.setHeader("X-BaseGuard-Schema-Valid", "true");
         res.status(lookup.entry.statusCode).json(lookup.entry.responseBody);
         return;
       }
@@ -1684,6 +1719,7 @@ ${entries}
       });
 
       if (!verification.ok) {
+        res.locals.forensicFailureReason = verification.code;
         res.status(402).json({
           x402Version: 1,
           error: verification.code,
@@ -1695,19 +1731,26 @@ ${entries}
 
       res.locals.ethSettlement = verification;
       res.setHeader("X-PAYMENT-RAIL", verification.paymentRail);
-      res.setHeader(
-        "X-PAYMENT-RESPONSE",
-        Buffer.from(
-          JSON.stringify({
-            success: true,
-            transaction: verification.txHash,
-            network: config.network,
-            payer: verification.payer,
-            asset: verification.asset,
-            paymentRail: verification.paymentRail,
-          })
-        ).toString("base64")
-      );
+      const ethSettlementB64 = Buffer.from(
+        JSON.stringify({
+          success: true,
+          transaction: verification.txHash,
+          network: config.network,
+          payer: verification.payer,
+          asset: verification.asset,
+          paymentRail: verification.paymentRail,
+        })
+      ).toString("base64");
+      res.setHeader("X-PAYMENT-RESPONSE", ethSettlementB64);
+      res.setHeader("PAYMENT-RESPONSE", ethSettlementB64);
+      res.setHeader("X-Payment-Verified", "true");
+      const origEthJson = res.json.bind(res);
+      res.json = ((body: unknown) => {
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          res.setHeader("X-BaseGuard-Schema-Valid", "true");
+        }
+        return origEthJson(body);
+      }) as Response["json"];
 
       // Commit replay lock to disk on 2xx; release lock if handler rejects with 400/500
       res.on("finish", () => {
@@ -1734,9 +1777,9 @@ ${entries}
         if (decoded && decoded.x402Version === 2 && decoded.payload) {
           const caipNet = decoded.accepted?.network || config.networkMeta.caip2;
           const mappedNetwork =
-            caipNet === "eip155:8453"
+            caipNet === "eip155:8453" || caipNet === "base"
               ? "base"
-              : caipNet === "eip155:84532"
+              : caipNet === "eip155:84532" || caipNet === "base-sepolia"
                 ? "base-sepolia"
                 : config.network;
           const v1Payload = {
@@ -1752,11 +1795,27 @@ ${entries}
       }
     }
 
+    // Mirror X-PAYMENT-RESPONSE -> canonical x402 v2 PAYMENT-RESPONSE + X-Payment-Verified: true on settled 200 OK
+    const origSetHeader = res.setHeader.bind(res);
+    res.setHeader = ((name: string, value: number | string | readonly string[]) => {
+      const out = origSetHeader(name, value);
+      if (name.toLowerCase() === "x-payment-response" && typeof value === "string") {
+        origSetHeader("PAYMENT-RESPONSE", value);
+        origSetHeader("X-Payment-Verified", "true");
+      }
+      return out;
+    }) as Response["setHeader"];
+
     // Emit canonical x402 v2 PAYMENT-REQUIRED base64 header alongside v1 body + alternativePaymentRails
     const originalJson = res.json.bind(res);
     res.json = ((body: unknown) => {
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        res.setHeader("X-BaseGuard-Schema-Valid", "true");
+      }
       if (res.statusCode === 402 && body && typeof body === "object" && !Array.isArray(body)) {
+        res.removeHeader("X-BaseGuard-Schema-Valid");
         const b = body as Record<string, unknown>;
+        res.locals.forensicFailureReason = typeof b.error === "string" ? b.error : null;
         const acceptsArr = Array.isArray(b.accepts)
           ? (b.accepts as Array<Record<string, unknown>>)
           : [];
@@ -1829,8 +1888,18 @@ ${entries}
                 schemaVersion: "1.0.0",
                 tier: "launch-radar",
                 chain: "base",
-                count: 5,
-                tokens: [],
+                count: 1,
+                tokens: [
+                  {
+                    address: "0x4200000000000000000000000000000000000006",
+                    symbol: "WETH",
+                    dex: "uniswap-v3",
+                    priceUsd: 3425.18,
+                    liquidityUsd: 98500000,
+                    flashloanTrapRisk: false,
+                    safetyVerdict: "SAFE",
+                  },
+                ],
               },
             },
             [X402_TRUST_PATH]: {
@@ -1908,12 +1977,14 @@ ${entries}
             body: { address: config.networkMeta.usdcAddress, chain: config.network },
             outputExample: { schemaVersion: "1.0.0", deterministic: true },
           };
+          const rawV1Error = typeof b.error === "string" ? b.error.trim() : "";
+          const canonicalV2Error =
+            !rawV1Error || rawV1Error === "X-PAYMENT header is required"
+              ? "PAYMENT-SIGNATURE header is required"
+              : rawV1Error;
           const v2PaymentRequired = {
             x402Version: 2,
-            error:
-              typeof b.error === "string" && b.error.trim().length > 0
-                ? b.error
-                : "PAYMENT-SIGNATURE header is required",
+            error: canonicalV2Error,
             resource: {
               url: String(first.resource || `${config.publicBaseUrl}${normalizedPath}`),
               description: String(first.description || ""),
@@ -2251,6 +2322,7 @@ ${entries}
         priceUsd: "$0.05",
         payer,
         paymentRail,
+        fetchImpl: options.outboundFetch,
       });
       res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
       res.status(200).json(result);
@@ -2517,6 +2589,8 @@ ${entries}
         priceUsd: "$0.002",
         payer,
         paymentRail,
+        rpcUrl: config.rpcUrl,
+        fetchImpl: options.outboundFetch,
       });
       res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
       res.status(200).json(result);
@@ -2547,6 +2621,7 @@ ${entries}
         priceUsd: "$0.003",
         payer,
         paymentRail,
+        fetchImpl: options.outboundFetch,
       });
       res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
       res.status(200).json(result);
@@ -2555,8 +2630,19 @@ ${entries}
     }
   });
 
-  // JSON parse / unexpected error handler
+  // JSON parse / Paid-on-Proof 503 / unexpected error handler
   app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof UpstreamDataUnavailableError) {
+      res.setHeader("Retry-After", String(err.retryAfterSeconds));
+      res.status(503).json({
+        error: "UPSTREAM_DATA_UNAVAILABLE",
+        service: err.service,
+        message: err.message,
+        paymentSettled: false,
+        retryAfterSeconds: err.retryAfterSeconds,
+      });
+      return;
+    }
     if ("status" in err && (err as { status?: number }).status === 400) {
       res.status(400).json({ error: "MALFORMED_JSON", message: err.message });
       return;

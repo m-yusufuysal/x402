@@ -61,7 +61,7 @@ export function createMcpOracleServer(options: McpOracleOptions = {}) {
 
   const server = new McpServer({
     name: "x402-token-risk-oracle",
-    version: "1.2.0",
+    version: "1.5.0",
   });
 
   // Tool 1: Free health & pricing discovery
@@ -187,7 +187,8 @@ export function createMcpOracleServer(options: McpOracleOptions = {}) {
           return errorToolResponse(`Paid audit request returned HTTP ${res.status}`, body);
         }
 
-        const paymentHeader = res.headers.get("X-PAYMENT-RESPONSE");
+        const paymentHeader =
+          res.headers.get("PAYMENT-RESPONSE") || res.headers.get("X-PAYMENT-RESPONSE");
         const receipt = paymentHeader ? decodeXPaymentResponse(paymentHeader) : null;
 
         return {
@@ -281,7 +282,8 @@ export function createMcpOracleServer(options: McpOracleOptions = {}) {
           return errorToolResponse(`Deep honeypot audit returned HTTP ${res.status}`, body);
         }
 
-        const paymentHeader = res.headers.get("X-PAYMENT-RESPONSE");
+        const paymentHeader =
+          res.headers.get("PAYMENT-RESPONSE") || res.headers.get("X-PAYMENT-RESPONSE");
         const receipt = paymentHeader ? decodeXPaymentResponse(paymentHeader) : null;
 
         return {
