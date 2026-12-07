@@ -7,22 +7,44 @@ export const EvmAddressSchema = z
   .trim()
   .regex(/^0x[a-fA-F0-9]{40}$/, "Must be a valid 20-byte hex EVM address (0x...)");
 
-export const TokenRiskAuditRequestSchema = z.object({
-  address: EvmAddressSchema,
-  chain: z.enum(["base-sepolia", "base"]).optional(),
-  includeBytecodeMetrics: z.boolean().optional().default(true),
-});
+function withAliasField(targetKey: string, aliases: string[]) {
+  return (raw: unknown) => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+    const obj = { ...(raw as Record<string, unknown>) };
+    if (obj[targetKey] === undefined) {
+      for (const alias of aliases) {
+        if (obj[alias] !== undefined) {
+          obj[targetKey] = obj[alias];
+          break;
+        }
+      }
+    }
+    return obj;
+  };
+}
+
+export const TokenRiskAuditRequestSchema = z.preprocess(
+  withAliasField("address", ["tokenAddress", "walletAddress", "token", "contractAddress"]),
+  z.object({
+    address: EvmAddressSchema,
+    chain: z.enum(["base-sepolia", "base"]).optional(),
+    includeBytecodeMetrics: z.boolean().optional().default(true),
+  })
+);
 
 export type TokenRiskAuditRequest = z.infer<typeof TokenRiskAuditRequestSchema>;
 
-export const BatchRiskAuditRequestSchema = z.object({
-  addresses: z
-    .array(EvmAddressSchema)
-    .min(1, "Provide at least 1 EVM address")
-    .max(10, "Maximum 10 EVM addresses per batch request"),
-  chain: z.enum(["base-sepolia", "base"]).optional(),
-  includeBytecodeMetrics: z.boolean().optional().default(true),
-});
+export const BatchRiskAuditRequestSchema = z.preprocess(
+  withAliasField("addresses", ["tokenAddresses", "tokens", "wallets"]),
+  z.object({
+    addresses: z
+      .array(EvmAddressSchema)
+      .min(1, "Provide at least 1 EVM address")
+      .max(10, "Maximum 10 EVM addresses per batch request"),
+    chain: z.enum(["base-sepolia", "base"]).optional(),
+    includeBytecodeMetrics: z.boolean().optional().default(true),
+  })
+);
 
 export type BatchRiskAuditRequest = z.infer<typeof BatchRiskAuditRequestSchema>;
 
@@ -87,39 +109,51 @@ export type PredictionOddsRequest = z.infer<typeof PredictionOddsRequestSchema>;
 const BASENAME_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.base\.eth$/i;
 const EVM_ADDR_REGEX = /^0x[a-fA-F0-9]{40}$/;
 
-export const BasenameResolveRequestSchema = z.object({
-  query: z
-    .string()
-    .trim()
-    .min(3)
-    .max(255)
-    .refine((val) => BASENAME_REGEX.test(val) || EVM_ADDR_REGEX.test(val), {
-      message: "Must be a valid .base.eth basename (e.g. jesse.base.eth) or 40-hex 0x EVM address",
-    }),
-});
+export const BasenameResolveRequestSchema = z.preprocess(
+  withAliasField("query", ["name", "basename", "address", "walletAddress"]),
+  z.object({
+    query: z
+      .string()
+      .trim()
+      .min(3)
+      .max(255)
+      .refine((val) => BASENAME_REGEX.test(val) || EVM_ADDR_REGEX.test(val), {
+        message: "Must be a valid .base.eth basename (e.g. jesse.base.eth) or 40-hex 0x EVM address",
+      }),
+  })
+);
 
 export type BasenameResolveRequest = z.infer<typeof BasenameResolveRequestSchema>;
 
-export const DexLiquidityQuoteRequestSchema = z.object({
-  tokenAddress: EvmAddressSchema,
-  tradeSizeUsd: z.number().min(1).max(10_000_000).optional().default(1000),
-  chain: z.enum(["base-sepolia", "base"]).optional().default("base"),
-});
+export const DexLiquidityQuoteRequestSchema = z.preprocess(
+  withAliasField("tokenAddress", ["address", "token", "contractAddress"]),
+  z.object({
+    tokenAddress: EvmAddressSchema,
+    tradeSizeUsd: z.number().min(1).max(10_000_000).optional().default(1000),
+    chain: z.enum(["base-sepolia", "base"]).optional().default("base"),
+  })
+);
 
 export type DexLiquidityQuoteRequest = z.infer<typeof DexLiquidityQuoteRequestSchema>;
 
-export const WhaleFlowSignalRequestSchema = z.object({
-  tokenAddress: EvmAddressSchema,
-  chain: z.enum(["base-sepolia", "base"]).optional().default("base"),
-});
+export const WhaleFlowSignalRequestSchema = z.preprocess(
+  withAliasField("tokenAddress", ["address", "token", "contractAddress"]),
+  z.object({
+    tokenAddress: EvmAddressSchema,
+    chain: z.enum(["base-sepolia", "base"]).optional().default("base"),
+  })
+);
 
 export type WhaleFlowSignalRequest = z.infer<typeof WhaleFlowSignalRequestSchema>;
 
-export const ArbSpreadScannerRequestSchema = z.object({
-  tokenAddress: EvmAddressSchema,
-  tradeSizeUsd: z.number().min(100).max(1_000_000).optional().default(5000),
-  chain: z.enum(["base-sepolia", "base"]).optional().default("base"),
-});
+export const ArbSpreadScannerRequestSchema = z.preprocess(
+  withAliasField("tokenAddress", ["address", "token", "contractAddress"]),
+  z.object({
+    tokenAddress: EvmAddressSchema,
+    tradeSizeUsd: z.number().min(100).max(1_000_000).optional().default(5000),
+    chain: z.enum(["base-sepolia", "base"]).optional().default("base"),
+  })
+);
 
 export type ArbSpreadScannerRequest = z.infer<typeof ArbSpreadScannerRequestSchema>;
 

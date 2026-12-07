@@ -59,6 +59,12 @@ export interface AppConfig {
   batchPriceAtomicUsdc: number;
   compliancePriceUsd: string;
   compliancePriceAtomicUsdc: number;
+  txFirewallPriceUsd: string;
+  txFirewallPriceAtomicUsdc: number;
+  launchRadarPriceUsd: string;
+  launchRadarPriceAtomicUsdc: number;
+  walletAlphaPriceUsd: string;
+  walletAlphaPriceAtomicUsdc: number;
   arbSpreadScannerPriceUsd: string;
   arbSpreadScannerPriceAtomicUsdc: number;
   arbExecutorAddress: string | null;
@@ -105,14 +111,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const network = SupportedBaseNetworkSchema.parse(env.X402_NETWORK || "base-sepolia");
   const networkMeta = BASE_NETWORKS[network];
 
-  const priceUsd = env.X402_PRICE_USD || "$0.01";
+  const priceUsd = env.X402_PRICE_USD || "$0.004";
   const priceAtomicUsdc = parseUsdToMicroUsdc(priceUsd);
-  const deepPriceUsd = env.X402_DEEP_PRICE_USD || "$0.05";
+  const deepPriceUsd = env.X402_DEEP_PRICE_USD || "$0.01";
   const deepPriceAtomicUsdc = parseUsdToMicroUsdc(deepPriceUsd);
-  const batchPriceUsd = env.X402_BATCH_PRICE_USD || "$0.08";
+  const batchPriceUsd = env.X402_BATCH_PRICE_USD || "$0.02";
   const batchPriceAtomicUsdc = parseUsdToMicroUsdc(batchPriceUsd);
-  const compliancePriceUsd = env.X402_COMPLIANCE_PRICE_USD || "$0.02";
+  const compliancePriceUsd = env.X402_COMPLIANCE_PRICE_USD || "$0.005";
   const compliancePriceAtomicUsdc = parseUsdToMicroUsdc(compliancePriceUsd);
+  const txFirewallPriceUsd = env.X402_TX_FIREWALL_PRICE_USD || "$0.005";
+  const txFirewallPriceAtomicUsdc = parseUsdToMicroUsdc(txFirewallPriceUsd);
+  const launchRadarPriceUsd = env.X402_LAUNCH_RADAR_PRICE_USD || "$0.008";
+  const launchRadarPriceAtomicUsdc = parseUsdToMicroUsdc(launchRadarPriceUsd);
+  const walletAlphaPriceUsd = env.X402_WALLET_ALPHA_PRICE_USD || "$0.008";
+  const walletAlphaPriceAtomicUsdc = parseUsdToMicroUsdc(walletAlphaPriceUsd);
   const arbSpreadScannerPriceUsd = env.X402_ARB_SPREAD_SCANNER_PRICE_USD || "$0.003";
   const arbSpreadScannerPriceAtomicUsdc = parseUsdToMicroUsdc(arbSpreadScannerPriceUsd);
 
@@ -165,7 +177,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsedCacheTtl = Number(env.ORACLE_CACHE_TTL_MS ?? 15_000);
   const cacheTtlMs = Number.isFinite(parsedCacheTtl) && parsedCacheTtl >= 0 ? parsedCacheTtl : 15_000;
   const agentName = env.AGENT_NAME?.trim() || "BaseGuard Token Risk Oracle";
-  const agentVersion = env.AGENT_VERSION?.trim() || "1.7.0";
+  const agentVersion = env.AGENT_VERSION?.trim() || "1.8.0";
 
   const rawAgentId = env.ERC8004_AGENT_ID?.trim();
   const erc8004AgentId = rawAgentId ? Number(rawAgentId) : undefined;
@@ -188,6 +200,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     batchPriceAtomicUsdc,
     compliancePriceUsd,
     compliancePriceAtomicUsdc,
+    txFirewallPriceUsd,
+    txFirewallPriceAtomicUsdc,
+    launchRadarPriceUsd,
+    launchRadarPriceAtomicUsdc,
+    walletAlphaPriceUsd,
+    walletAlphaPriceAtomicUsdc,
     arbSpreadScannerPriceUsd,
     arbSpreadScannerPriceAtomicUsdc,
     arbExecutorAddress,

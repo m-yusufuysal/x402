@@ -2079,7 +2079,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       const healthRes = await fetch(`${v15BaseUrl}/api/v1/health`);
       expect(healthRes.status).toBe(200);
       const healthJson = (await healthRes.json()) as { version: string };
-      expect(healthJson.version).toBe("1.7.0");
+      expect(healthJson.version).toBe("1.8.0");
 
       // (a) Verify 402 PAYMENT-REQUIRED canonical error & Bazaar schema across all 14 paid endpoints
       const all14Endpoints = [
@@ -2794,7 +2794,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         info: { version: string };
         paths: Record<string, { post?: { "x-x402-pricing"?: { priceUsd: string; maxAmountRequired: string } } }>;
       };
-      expect(openapiJson.info.version).toBe("1.7.0");
+      expect(openapiJson.info.version).toBe("1.8.0");
       const paidOpenApiPaths = Object.entries(openapiJson.paths).filter(([, v]) => Boolean(v.post?.["x-x402-pricing"]));
       expect(paidOpenApiPaths.length).toBe(18);
 
@@ -2813,13 +2813,13 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
 
       const agentRes = await fetch(`${v16BaseUrl}/.well-known/agent.json`);
       const agentJson = (await agentRes.json()) as { version: string; skills: Array<{ id: string }> };
-      expect(agentJson.version).toBe("1.7.0");
+      expect(agentJson.version).toBe("1.8.0");
       expect(agentJson.skills.length).toBe(18);
 
       // BaseGuardClient SDK works for free endpoints + throws BaseGuardApiError on unpaid 402 + succeeds with x402 fetch
       const sdkFree = new BaseGuardClient({ baseUrl: v16BaseUrl, defaultChain: "base-sepolia" });
       const sdkHealth = await sdkFree.health<{ version: string }>();
-      expect(sdkHealth.version).toBe("1.7.0");
+      expect(sdkHealth.version).toBe("1.8.0");
       const sdkSamples = await sdkFree.samples<{ samples: Record<string, unknown> }>();
       expect(sdkSamples.samples.basenameResolve).toBeDefined();
 
@@ -3304,12 +3304,116 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         version: string;
         description: string;
       };
-      expect(serverJson.version).toBe("1.7.0");
+      expect(serverJson.version).toBe("1.8.0");
       expect(serverJson.description.length).toBeLessThanOrEqual(100);
     } finally {
       await new Promise<void>((resolvePromise) => v17Server.close(() => resolvePromise()));
       await v17Fac.close();
       rmSync(v17TempDir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it("v1.8.0: enforces auto-approve pricing ($0.004-$0.02), accepts alias body fields, and tracks forensic v2.0 price elasticity", async () => {
+    const v18TempDir = mkdtempSync(join(tmpdir(), "baseguard-v18-"));
+    const v18Fac = await startLocalFacilitator();
+    const v18Config = loadConfig({
+      PORT: "0",
+      PUBLIC_BASE_URL: "http://127.0.0.1:4021",
+      X402_PAY_TO: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      X402_NETWORK: "base-sepolia",
+      FACILITATOR_URL: v18Fac.url,
+      METRICS_LOG_PATH: join(v18TempDir, "v18-metrics.jsonl"),
+    });
+
+    const { app: v18App } = createApp({ config: v18Config, inspector: createMockInspector() });
+    const v18Server = await new Promise<Server>((resolvePromise) => {
+      const s = v18App.listen(0, "127.0.0.1", () => resolvePromise(s));
+    });
+    const addr = v18Server.address();
+    const port = typeof addr === "object" && addr ? addr.port : 0;
+    const v18Url = `http://127.0.0.1:${port}`;
+
+    try {
+      // (a) Default auto-approve prices in /.well-known/x402.json
+      const x402Res = await fetch(`${v18Url}/.well-known/x402.json`);
+      expect(x402Res.status).toBe(200);
+      const x402Doc = (await x402Res.json()) as {
+        endpoints: Array<{ resource: string; pricing: { priceUsd: string } }>;
+      };
+      const priceMap = Object.fromEntries(
+        x402Doc.endpoints.map((e) => [new URL(e.resource).pathname, e.pricing.priceUsd])
+      );
+      expect(priceMap["/api/v1/token-risk-audit"]).toBe("$0.004");
+      expect(priceMap["/api/v1/wallet-compliance-check"]).toBe("$0.005");
+      expect(priceMap["/api/v1/tx-firewall"]).toBe("$0.005");
+      expect(priceMap["/api/v1/wallet-alpha-profile"]).toBe("$0.008");
+      expect(priceMap["/api/v1/launch-radar"]).toBe("$0.008");
+      expect(priceMap["/api/v1/deep-honeypot-audit"]).toBe("$0.01");
+      expect(priceMap["/api/v1/batch-risk-audit"]).toBe("$0.02");
+
+      // (b) Unpaid 402 probe with alias field `tokenAddress` & custom User-Agent
+      const probeRes = await fetch(`${v18Url}/api/v1/token-risk-audit`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "User-Agent": "agentic-router/0.2",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ tokenAddress: SAFE_TOKEN }),
+      });
+      expect(probeRes.status).toBe(402);
+
+      // (c) Paid call using alias field `tokenAddress` (instead of `address`) succeeds with 200 OK
+      const signer = await createSigner("base-sepolia", buyerKey);
+      const fetchWithPay = wrapFetchWithPayment(fetch, signer);
+      const aliasPaidRes = await fetchWithPay(`${v18Url}/api/v1/token-risk-audit`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "User-Agent": "agentic-router/0.2",
+        },
+        body: JSON.stringify({ tokenAddress: SAFE_TOKEN }),
+      });
+      expect(aliasPaidRes.status).toBe(200);
+      const aliasAudit = (await aliasPaidRes.json()) as {
+        target: { address: string };
+        risk: { verdict: string };
+        billing: { costUsd: string };
+      };
+      expect(aliasAudit.target.address.toLowerCase()).toBe(SAFE_TOKEN.toLowerCase());
+      expect(aliasAudit.risk.verdict).toBe("SAFE");
+      expect(aliasAudit.billing.costUsd).toBe("$0.004");
+
+      // (d) Forensic v2.0 metrics record requestedPriceUsd, bodyKeys, acceptHeader & priceElasticityBreakdown
+      const metricsRes = await fetch(`${v18Url}/api/v1/metrics`);
+      expect(metricsRes.status).toBe(200);
+      const metrics = (await metricsRes.json()) as {
+        forensic402Summary: {
+          priceElasticityBreakdown: Record<
+            string,
+            { challenges402: number; paymentFailures: number; paidRequests: number }
+          >;
+          recent402Probes: Array<{
+            userAgent: string;
+            requestedPriceUsd: string | null;
+            bodyKeys: string[] | null;
+            acceptHeader: string | null;
+          }>;
+        };
+      };
+      expect(metrics.forensic402Summary.priceElasticityBreakdown.low_004_005.challenges402).toBeGreaterThanOrEqual(1);
+      expect(metrics.forensic402Summary.priceElasticityBreakdown.low_004_005.paidRequests).toBe(1);
+      const recentProbe = metrics.forensic402Summary.recent402Probes.find(
+        (p) => p.userAgent === "agentic-router/0.2" && p.acceptHeader === "application/json"
+      );
+      expect(recentProbe).toBeDefined();
+      expect(recentProbe?.requestedPriceUsd).toBe("$0.004");
+      expect(recentProbe?.bodyKeys).toEqual(["tokenAddress"]);
+      expect(recentProbe?.acceptHeader).toBe("application/json");
+    } finally {
+      await new Promise<void>((resolvePromise) => v18Server.close(() => resolvePromise()));
+      await v18Fac.close();
+      rmSync(v18TempDir, { recursive: true, force: true });
     }
   }, 30_000);
 });

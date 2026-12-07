@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "xyz.baseguard/x402-token-risk-oracle",
-  "description": "18 x402 Base AI agent services ($0.001-$0.08): arb-scanner, liquidity, whale-flow, ENS & security.",
-  "version": "1.7.0",
+  "description": "18 x402 Base AI agent services ($0.001-$0.02): security, price, basename, liquidity & arb.",
+  "version": "1.8.0",
   "websiteUrl": "https://baseguard.xyz",
   "repository": {
     "url": "https://github.com/m-yusufuysal/x402",

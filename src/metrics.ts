@@ -62,6 +62,9 @@ export interface TelemetryEvent {
   walletCapableSignal?: boolean;
   walletSignature?: string | null;
   failureReason?: string | null;
+  requestedPriceUsd?: string | null;
+  bodyKeys?: string[];
+  acceptHeader?: string | null;
 }
 
 export interface EndpointMetrics {
@@ -94,12 +97,19 @@ export interface Forensic402ProbeEntry {
   walletCapableSignal: boolean;
   walletSignature: string | null;
   failureReason: string | null;
+  requestedPriceUsd: string | null;
+  bodyKeys: string[];
+  acceptHeader: string | null;
 }
 
 export interface ProtocolBucketMetrics {
   challenges402: number;
   paymentFailures: number;
   paidRequests: number;
+}
+
+export interface PriceElasticityBucket extends ProtocolBucketMetrics {
+  conversionRate: number;
 }
 
 export interface Forensic402Summary {
@@ -110,6 +120,12 @@ export interface Forensic402Summary {
     v1: ProtocolBucketMetrics;
     "eth-tx": ProtocolBucketMetrics;
     "unpaid-probe": ProtocolBucketMetrics;
+  };
+  priceElasticityBreakdown: {
+    micro_001_003: PriceElasticityBucket;
+    low_004_005: PriceElasticityBucket;
+    mid_008_010: PriceElasticityBucket;
+    high_020_plus: PriceElasticityBucket;
   };
   recent402Probes: Forensic402ProbeEntry[];
 }
@@ -277,6 +293,27 @@ export class MetricsTracker {
       "eth-tx": { challenges402: 0, paymentFailures: 0, paidRequests: 0 },
       "unpaid-probe": { challenges402: 0, paymentFailures: 0, paidRequests: 0 },
     };
+    const priceElasticity: Record<
+      "micro_001_003" | "low_004_005" | "mid_008_010" | "high_020_plus",
+      ProtocolBucketMetrics
+    > = {
+      micro_001_003: { challenges402: 0, paymentFailures: 0, paidRequests: 0 },
+      low_004_005: { challenges402: 0, paymentFailures: 0, paidRequests: 0 },
+      mid_008_010: { challenges402: 0, paymentFailures: 0, paidRequests: 0 },
+      high_020_plus: { challenges402: 0, paymentFailures: 0, paidRequests: 0 },
+    };
+    const classifyPriceTier = (priceUsd?: string | null, micro?: number) => {
+      let num = 0;
+      if (priceUsd) {
+        num = Number(priceUsd.replace(/^\$/, ""));
+      } else if (typeof micro === "number" && micro > 0) {
+        num = micro / 1_000_000;
+      }
+      if (num <= 0.0035) return priceElasticity.micro_001_003;
+      if (num <= 0.006) return priceElasticity.low_004_005;
+      if (num <= 0.015) return priceElasticity.mid_008_010;
+      return priceElasticity.high_020_plus;
+    };
     const forensicProbes: Forensic402ProbeEntry[] = [];
 
     for (const ev of this.events) {
@@ -333,15 +370,19 @@ export class MetricsTracker {
                 ? protocolBreakdown["eth-tx"]
                 : protocolBreakdown["unpaid-probe"];
 
+        const priceBucket = classifyPriceTier(ev.requestedPriceUsd, ev.amountMicroUsdc);
         if (ev.type === "402_CHALLENGE") {
           uaEntry.challenges402 += 1;
           protoBucket.challenges402 += 1;
+          priceBucket.challenges402 += 1;
         } else if (ev.type === "PAYMENT_FAILED") {
           uaEntry.paymentFailures += 1;
           protoBucket.paymentFailures += 1;
+          priceBucket.paymentFailures += 1;
         } else if (ev.type === "PAYMENT_SETTLED") {
           uaEntry.paidRequests += 1;
           protoBucket.paidRequests += 1;
+          priceBucket.paidRequests += 1;
         }
 
         forensicProbes.push({
@@ -354,6 +395,9 @@ export class MetricsTracker {
           walletCapableSignal: walletSignal,
           walletSignature: sig,
           failureReason: sanitizeForensicText(ev.failureReason, 180),
+          requestedPriceUsd: ev.requestedPriceUsd ?? null,
+          bodyKeys: Array.isArray(ev.bodyKeys) ? ev.bodyKeys.slice(0, 10) : [],
+          acceptHeader: sanitizeForensicText(ev.acceptHeader, 120),
         });
       }
 
@@ -479,6 +523,56 @@ export class MetricsTracker {
         top402UserAgents,
         walletCapableNonPayers,
         protocolBreakdown,
+        priceElasticityBreakdown: {
+          micro_001_003: {
+            ...priceElasticity.micro_001_003,
+            conversionRate:
+              priceElasticity.micro_001_003.challenges402 + priceElasticity.micro_001_003.paidRequests > 0
+                ? Number(
+                    (
+                      priceElasticity.micro_001_003.paidRequests /
+                      (priceElasticity.micro_001_003.challenges402 + priceElasticity.micro_001_003.paidRequests)
+                    ).toFixed(4)
+                  )
+                : 0,
+          },
+          low_004_005: {
+            ...priceElasticity.low_004_005,
+            conversionRate:
+              priceElasticity.low_004_005.challenges402 + priceElasticity.low_004_005.paidRequests > 0
+                ? Number(
+                    (
+                      priceElasticity.low_004_005.paidRequests /
+                      (priceElasticity.low_004_005.challenges402 + priceElasticity.low_004_005.paidRequests)
+                    ).toFixed(4)
+                  )
+                : 0,
+          },
+          mid_008_010: {
+            ...priceElasticity.mid_008_010,
+            conversionRate:
+              priceElasticity.mid_008_010.challenges402 + priceElasticity.mid_008_010.paidRequests > 0
+                ? Number(
+                    (
+                      priceElasticity.mid_008_010.paidRequests /
+                      (priceElasticity.mid_008_010.challenges402 + priceElasticity.mid_008_010.paidRequests)
+                    ).toFixed(4)
+                  )
+                : 0,
+          },
+          high_020_plus: {
+            ...priceElasticity.high_020_plus,
+            conversionRate:
+              priceElasticity.high_020_plus.challenges402 + priceElasticity.high_020_plus.paidRequests > 0
+                ? Number(
+                    (
+                      priceElasticity.high_020_plus.paidRequests /
+                      (priceElasticity.high_020_plus.challenges402 + priceElasticity.high_020_plus.paidRequests)
+                    ).toFixed(4)
+                  )
+                : 0,
+          },
+        },
         recent402Probes: forensicProbes.slice(-25).reverse(),
       },
     };

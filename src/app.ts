@@ -276,11 +276,11 @@ export function createApp(options: CreateAppOptions): {
     [DEEP_ENDPOINT_PATH]: config.deepPriceAtomicUsdc,
     [BATCH_ENDPOINT_PATH]: config.batchPriceAtomicUsdc,
     [COMPLIANCE_ENDPOINT_PATH]: config.compliancePriceAtomicUsdc,
-    [TX_FIREWALL_PATH]: 20_000,
-    [LAUNCH_RADAR_PATH]: 50_000,
+    [TX_FIREWALL_PATH]: config.txFirewallPriceAtomicUsdc,
+    [LAUNCH_RADAR_PATH]: config.launchRadarPriceAtomicUsdc,
     [X402_TRUST_PATH]: 5_000,
     [CLEAN_EXTRACT_PATH]: 5_000,
-    [WALLET_ALPHA_PATH]: 30_000,
+    [WALLET_ALPHA_PATH]: config.walletAlphaPriceAtomicUsdc,
     [QUICK_VET_PATH]: 3_000,
     [BASE_GAS_ORACLE_PATH]: 2_000,
     [URL_PHISHING_PATH]: 5_000,
@@ -353,6 +353,13 @@ export function createApp(options: CreateAppOptions): {
           typeof res.locals.forensicFailureReason === "string"
             ? res.locals.forensicFailureReason
             : null;
+        const requestedPriceUsd = `$${(paidAmountMicroUsdc / 1_000_000).toString()}`;
+        const bodyKeys =
+          req.body && typeof req.body === "object" && !Array.isArray(req.body)
+            ? Object.keys(req.body as Record<string, unknown>).slice(0, 10)
+            : [];
+        const acceptHeader = req.header("Accept") || null;
+
         if (res.statusCode === 402) {
           metrics.record({
             timestamp: new Date().toISOString(),
@@ -371,6 +378,9 @@ export function createApp(options: CreateAppOptions): {
             walletCapableSignal,
             walletSignature,
             failureReason,
+            requestedPriceUsd,
+            bodyKeys,
+            acceptHeader,
           });
         } else if (res.statusCode >= 200 && res.statusCode < 300) {
           metrics.record({
@@ -390,6 +400,9 @@ export function createApp(options: CreateAppOptions): {
             walletCapableSignal,
             walletSignature,
             failureReason: null,
+            requestedPriceUsd,
+            bodyKeys,
+            acceptHeader,
           });
         }
       } else if (req.path !== "/api/v1/metrics") {
@@ -508,7 +521,7 @@ export function createApp(options: CreateAppOptions): {
     },
     {
       path: TX_FIREWALL_PATH,
-      priceUsd: "$0.02",
+      priceUsd: config.txFirewallPriceUsd,
       exampleBody: {
         to: config.networkMeta.usdcAddress,
         data: "0x095ea7b3000000000000000000000000000000000000000000000000000000000000deadffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
@@ -517,7 +530,7 @@ export function createApp(options: CreateAppOptions): {
     },
     {
       path: LAUNCH_RADAR_PATH,
-      priceUsd: "$0.05",
+      priceUsd: config.launchRadarPriceUsd,
       exampleBody: { limit: 5, minLiquidityUsd: 5000 },
     },
     {
@@ -532,7 +545,7 @@ export function createApp(options: CreateAppOptions): {
     },
     {
       path: WALLET_ALPHA_PATH,
-      priceUsd: "$0.03",
+      priceUsd: config.walletAlphaPriceUsd,
       exampleBody: { address: config.payTo, chain: config.network },
     },
     {
@@ -1241,11 +1254,11 @@ ${entries}
         wallet_compliance_check: { endpoint: COMPLIANCE_ENDPOINT_PATH, price: config.compliancePriceUsd },
         deep_honeypot_audit: { endpoint: DEEP_ENDPOINT_PATH, price: config.deepPriceUsd },
         batch_risk_audit: { endpoint: BATCH_ENDPOINT_PATH, price: config.batchPriceUsd },
-        tx_firewall: { endpoint: TX_FIREWALL_PATH, price: "$0.02" },
-        launch_radar: { endpoint: LAUNCH_RADAR_PATH, price: "$0.05" },
+        tx_firewall: { endpoint: TX_FIREWALL_PATH, price: config.txFirewallPriceUsd },
+        launch_radar: { endpoint: LAUNCH_RADAR_PATH, price: config.launchRadarPriceUsd },
         x402_trust_check: { endpoint: X402_TRUST_PATH, price: "$0.005" },
         clean_extract: { endpoint: CLEAN_EXTRACT_PATH, price: "$0.005" },
-        wallet_alpha_profile: { endpoint: WALLET_ALPHA_PATH, price: "$0.03" },
+        wallet_alpha_profile: { endpoint: WALLET_ALPHA_PATH, price: config.walletAlphaPriceUsd },
         quick_vet: { endpoint: QUICK_VET_PATH, price: "$0.003" },
         base_gas_oracle: { endpoint: BASE_GAS_ORACLE_PATH, price: "$0.002" },
         url_phishing_check: { endpoint: URL_PHISHING_PATH, price: "$0.005" },
@@ -1520,11 +1533,11 @@ ${entries}
     [DEEP_ENDPOINT_PATH]: config.deepPriceUsd,
     [BATCH_ENDPOINT_PATH]: config.batchPriceUsd,
     [COMPLIANCE_ENDPOINT_PATH]: config.compliancePriceUsd,
-    [TX_FIREWALL_PATH]: "$0.02",
-    [LAUNCH_RADAR_PATH]: "$0.05",
+    [TX_FIREWALL_PATH]: config.txFirewallPriceUsd,
+    [LAUNCH_RADAR_PATH]: config.launchRadarPriceUsd,
     [X402_TRUST_PATH]: "$0.005",
     [CLEAN_EXTRACT_PATH]: "$0.005",
-    [WALLET_ALPHA_PATH]: "$0.03",
+    [WALLET_ALPHA_PATH]: config.walletAlphaPriceUsd,
     [QUICK_VET_PATH]: "$0.003",
     [BASE_GAS_ORACLE_PATH]: "$0.002",
     [URL_PHISHING_PATH]: "$0.005",
@@ -1607,7 +1620,7 @@ ${entries}
         },
       },
       [`POST ${TX_FIREWALL_PATH}`]: {
-        price: "$0.02",
+        price: config.txFirewallPriceUsd,
         network: config.network,
         config: {
           description: TX_FIREWALL_DESCRIPTION,
@@ -1619,7 +1632,7 @@ ${entries}
         },
       },
       [`POST ${LAUNCH_RADAR_PATH}`]: {
-        price: "$0.05",
+        price: config.launchRadarPriceUsd,
         network: config.network,
         config: {
           description: LAUNCH_RADAR_DESCRIPTION,
@@ -1655,7 +1668,7 @@ ${entries}
         },
       },
       [`POST ${WALLET_ALPHA_PATH}`]: {
-        price: "$0.03",
+        price: config.walletAlphaPriceUsd,
         network: config.network,
         config: {
           description: WALLET_ALPHA_DESCRIPTION,
