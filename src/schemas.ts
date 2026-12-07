@@ -84,6 +84,37 @@ export const PredictionOddsRequestSchema = z.object({
 
 export type PredictionOddsRequest = z.infer<typeof PredictionOddsRequestSchema>;
 
+const BASENAME_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.base\.eth$/i;
+const EVM_ADDR_REGEX = /^0x[a-fA-F0-9]{40}$/;
+
+export const BasenameResolveRequestSchema = z.object({
+  query: z
+    .string()
+    .trim()
+    .min(3)
+    .max(255)
+    .refine((val) => BASENAME_REGEX.test(val) || EVM_ADDR_REGEX.test(val), {
+      message: "Must be a valid .base.eth basename (e.g. jesse.base.eth) or 40-hex 0x EVM address",
+    }),
+});
+
+export type BasenameResolveRequest = z.infer<typeof BasenameResolveRequestSchema>;
+
+export const DexLiquidityQuoteRequestSchema = z.object({
+  tokenAddress: EvmAddressSchema,
+  tradeSizeUsd: z.number().min(1).max(10_000_000).optional().default(1000),
+  chain: z.enum(["base-sepolia", "base"]).optional().default("base"),
+});
+
+export type DexLiquidityQuoteRequest = z.infer<typeof DexLiquidityQuoteRequestSchema>;
+
+export const WhaleFlowSignalRequestSchema = z.object({
+  tokenAddress: EvmAddressSchema,
+  chain: z.enum(["base-sepolia", "base"]).optional().default("base"),
+});
+
+export type WhaleFlowSignalRequest = z.infer<typeof WhaleFlowSignalRequestSchema>;
+
 export type RiskSeverity = "INFO" | "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
 export type RiskVerdict = "SAFE" | "CAUTION" | "HIGH_RISK" | "CRITICAL";
 export type SignalRiskLevel = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
@@ -280,7 +311,16 @@ export const BASE_GAS_ORACLE_PATH = "/api/v1/base-gas-oracle";
 export const URL_PHISHING_PATH = "/api/v1/url-phishing-check";
 export const LIVE_TOKEN_PRICE_PATH = "/api/v1/live-token-price";
 export const PREDICTION_ODDS_PATH = "/api/v1/prediction-market-odds";
+export const BASENAME_RESOLVE_PATH = "/api/v1/basename-resolve";
+export const DEX_LIQUIDITY_QUOTE_PATH = "/api/v1/dex-liquidity-quote";
+export const WHALE_FLOW_SIGNAL_PATH = "/api/v1/whale-flow-signal";
 
+export const BASENAME_RESOLVE_DESCRIPTION =
+  "Ultra-cheap on-chain Base ENS (.base.eth) forward and reverse resolver ($0.001 USDC via x402 or ETH/WETH). Queries Base Mainnet L2Resolver via direct eth_call with 300s hot caching and SHA-256 attestation. Try free sample: GET https://baseguard.xyz/api/v1/samples.";
+export const DEX_LIQUIDITY_QUOTE_DESCRIPTION =
+  "High-frequency Base DEX liquidity depth, constant-product slippage (bps), price impact %, and execution risk quote ($0.002 USDC via x402 or ETH/WETH). Returns maxRecommendedTradeUsd and pool depth with 15s hot caching and Paid-on-Proof 503 protection.";
+export const WHALE_FLOW_SIGNAL_DESCRIPTION =
+  "Real-time Base token buy/sell order-flow pressure, volume-to-liquidity velocity, and whale accumulation/distribution signal ($0.003 USDC via x402 or ETH/WETH). Returns 5m/1h/24h tx counts, momentum, and 0-100 whaleActivityScore with 20s hot caching.";
 export const LIVE_TOKEN_PRICE_DESCRIPTION =
   "Real-time Base token USD price, 24h change, 24h volume, and deepest DEX pool liquidity ($0.002 USDC via x402 or ETH/WETH). Built for high-frequency trading, portfolio, and arbitrage bots. Try free sample: GET https://baseguard.xyz/api/v1/samples.";
 export const PREDICTION_ODDS_DESCRIPTION =
@@ -487,6 +527,60 @@ export const PREDICTION_ODDS_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["
       required: false,
       description: "Maximum active markets to return (1-10, default: 5).",
       example: 5,
+    },
+  },
+};
+
+export const BASENAME_RESOLVE_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["inputSchema"]> = {
+  bodyType: "json",
+  bodyFields: {
+    query: {
+      type: "string",
+      required: true,
+      description: "A .base.eth basename (e.g. 'jesse.base.eth') for forward lookup or a 0x... 40-hex EVM address for reverse lookup.",
+      example: "jesse.base.eth",
+    },
+  },
+};
+
+export const DEX_LIQUIDITY_QUOTE_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["inputSchema"]> = {
+  bodyType: "json",
+  bodyFields: {
+    tokenAddress: {
+      type: "string",
+      required: true,
+      description: "Target Base ERC-20 token contract address (0x-prefixed 40 hex chars).",
+      example: "0x4200000000000000000000000000000000000006",
+    },
+    tradeSizeUsd: {
+      type: "number",
+      required: false,
+      description: "Simulated USD trade size for slippage & price-impact estimation (1 to 10,000,000, default: 1000).",
+      example: 1000,
+    },
+    chain: {
+      type: "string",
+      required: false,
+      enum: ["base-sepolia", "base"],
+      description: "Target Base network (default: base).",
+    },
+  },
+};
+
+export const WHALE_FLOW_SIGNAL_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["inputSchema"]> = {
+  bodyType: "json",
+  bodyFields: {
+    tokenAddress: {
+      type: "string",
+      required: true,
+      description: "Target Base ERC-20 token contract address (0x-prefixed 40 hex chars).",
+      example: "0x4200000000000000000000000000000000000006",
+    },
+    chain: {
+      type: "string",
+      required: false,
+      enum: ["base-sepolia", "base"],
+      description: "Target Base network (default: base).",
     },
   },
 };

@@ -3,7 +3,13 @@ import "dotenv/config";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { DEEP_ENDPOINT_PATH, PAID_ENDPOINT_PATH } from "./schemas.js";
+import {
+  BASENAME_RESOLVE_PATH,
+  DEEP_ENDPOINT_PATH,
+  DEX_LIQUIDITY_QUOTE_PATH,
+  PAID_ENDPOINT_PATH,
+  WHALE_FLOW_SIGNAL_PATH,
+} from "./schemas.js";
 
 let x402FetchPromise: Promise<typeof import("x402-fetch")> | null = null;
 function loadX402Fetch() {
@@ -61,7 +67,7 @@ export function createMcpOracleServer(options: McpOracleOptions = {}) {
 
   const server = new McpServer({
     name: "x402-token-risk-oracle",
-    version: "1.5.0",
+    version: "1.6.0",
   });
 
   // Tool 1: Free health & pricing discovery
@@ -308,6 +314,145 @@ export function createMcpOracleServer(options: McpOracleOptions = {}) {
           err instanceof Error ? err.message : String(err)
         );
       }
+    }
+  );
+
+  async function callPaidEndpoint(
+    endpointPath: string,
+    label: string,
+    payload: Record<string, unknown>
+  ) {
+    const targetUrl = `${apiBaseUrl}${endpointPath}`;
+    const requestBody = JSON.stringify(payload);
+    try {
+      if (!buyerPrivateKey) {
+        const res = await fetch(targetUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: requestBody,
+        });
+        const challenge = await parseJsonSafely(res);
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify(
+                {
+                  status: res.status,
+                  note: "Set BUYER_PRIVATE_KEY in MCP server env to auto-sign x402 USDC payments.",
+                  paymentChallenge: challenge,
+                },
+                null,
+                2
+              ),
+            },
+          ],
+        };
+      }
+
+      const { createSigner, decodeXPaymentResponse, wrapFetchWithPayment } =
+        await loadX402Fetch();
+      const signer = await createSigner(x402Network, buyerPrivateKey);
+      const fetchWithPay = wrapFetchWithPayment(fetch, signer);
+      const res = await fetchWithPay(targetUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: requestBody,
+      });
+
+      const body = await parseJsonSafely(res);
+      if (!res.ok) {
+        return errorToolResponse(`${label} returned HTTP ${res.status}`, body);
+      }
+
+      const paymentHeader =
+        res.headers.get("PAYMENT-RESPONSE") || res.headers.get("X-PAYMENT-RESPONSE");
+      const receipt = paymentHeader ? decodeXPaymentResponse(paymentHeader) : null;
+
+      return {
+        content: [
+          {
+            type: "text" as const,
+            text: JSON.stringify(
+              {
+                status: res.status,
+                settlementReceipt: receipt,
+                result: body,
+              },
+              null,
+              2
+            ),
+          },
+        ],
+      };
+    } catch (err) {
+      return errorToolResponse(
+        `${label} execution failed`,
+        err instanceof Error ? err.message : String(err)
+      );
+    }
+  }
+
+  // Tool 5: Paid x402 Basename Resolver ($0.001 USDC)
+  server.tool(
+    "basename_resolve",
+    'USE WHEN resolving a .base.eth basename to a 0x address or reverse-resolving a 0x address to its .base.eth name via Base L2Resolver ($0.001 USDC via x402). Example args: {"query":"jesse.base.eth"}.',
+    {
+      query: z
+        .string()
+        .min(3)
+        .max(255)
+        .describe("A .base.eth basename (e.g. jesse.base.eth) or 40-hex 0x EVM address"),
+    },
+    async ({ query }) => callPaidEndpoint(BASENAME_RESOLVE_PATH, "Basename resolve", { query })
+  );
+
+  // Tool 6: Paid x402 DEX Liquidity & Slippage Quote ($0.002 USDC)
+  server.tool(
+    "dex_liquidity_quote",
+    'USE BEFORE executing a Base DEX swap to estimate pool depth, slippage (bps), price impact %, and execution risk ($0.002 USDC via x402). Example args: {"tokenAddress":"0x4200000000000000000000000000000000000006","tradeSizeUsd":1000}.',
+    {
+      tokenAddress: z
+        .string()
+        .regex(/^0x[a-fA-F0-9]{40}$/)
+        .describe("Target Base ERC-20 token contract address"),
+      tradeSizeUsd: z
+        .number()
+        .min(1)
+        .max(10_000_000)
+        .optional()
+        .describe("Simulated trade size in USD (default: 1000)"),
+      chain: z
+        .enum(["base-sepolia", "base"])
+        .optional()
+        .describe("Optional Base network override (defaults to base)"),
+    },
+    async ({ tokenAddress, tradeSizeUsd, chain }) => {
+      const payload: Record<string, unknown> = { tokenAddress };
+      if (tradeSizeUsd !== undefined) payload.tradeSizeUsd = tradeSizeUsd;
+      if (chain) payload.chain = chain;
+      return callPaidEndpoint(DEX_LIQUIDITY_QUOTE_PATH, "DEX liquidity quote", payload);
+    }
+  );
+
+  // Tool 7: Paid x402 Whale Flow Signal ($0.003 USDC)
+  server.tool(
+    "whale_flow_signal",
+    'USE WHEN analyzing real-time Base token 5m/1h/24h buy/sell pressure, volume-to-liquidity velocity, and whale accumulation vs distribution ($0.003 USDC via x402). Example args: {"tokenAddress":"0x4200000000000000000000000000000000000006"}.',
+    {
+      tokenAddress: z
+        .string()
+        .regex(/^0x[a-fA-F0-9]{40}$/)
+        .describe("Target Base ERC-20 token contract address"),
+      chain: z
+        .enum(["base-sepolia", "base"])
+        .optional()
+        .describe("Optional Base network override (defaults to base)"),
+    },
+    async ({ tokenAddress, chain }) => {
+      const payload: Record<string, unknown> = { tokenAddress };
+      if (chain) payload.chain = chain;
+      return callPaidEndpoint(WHALE_FLOW_SIGNAL_PATH, "Whale flow signal", payload);
     }
   );
 

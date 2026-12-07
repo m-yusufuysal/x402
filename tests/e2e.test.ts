@@ -10,6 +10,8 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { keccak256, toBytes, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { createSigner, decodeXPaymentResponse, wrapFetchWithPayment } from "x402-fetch";
+import { BaseGuardApiError, BaseGuardClient } from "../src/sdk/baseguard-client.js";
+import { encodeAbiParameters } from "viem";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { buildLlmsTxt } from "../src/discovery.js";
@@ -550,9 +552,12 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       const tools = await unpaidClient.listTools();
       expect(tools.tools.map((t) => t.name).sort()).toEqual([
         "audit_token_risk",
+        "basename_resolve",
         "deep_honeypot_audit",
+        "dex_liquidity_quote",
         "get_oracle_status",
         "preview_token_audit",
+        "whale_flow_signal",
       ]);
 
       const healthCall = await unpaidClient.callTool({ name: "get_oracle_status", arguments: {} });
@@ -740,7 +745,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     const x402Res = await fetch(`${baseUrl}/.well-known/x402.json`);
     expect(x402Res.status).toBe(200);
     const x402Json = (await x402Res.json()) as { endpoints: unknown[] };
-    expect(x402Json.endpoints.length).toBe(14);
+    expect(x402Json.endpoints.length).toBe(17);
 
     const llmsFullRes = await fetch(`${baseUrl}/llms-full.txt`);
     expect(llmsFullRes.status).toBe(200);
@@ -1741,7 +1746,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     const mcpJson = (await mcpRes.json()) as {
       result: { tools: Array<{ name: string; description: string; inputSchema: { examples?: unknown[] } }> };
     };
-    expect(mcpJson.result.tools.length).toBe(16);
+    expect(mcpJson.result.tools.length).toBe(19);
     const samplesRes = await fetch(`${baseUrl}/api/v1/samples`);
     expect(samplesRes.status).toBe(200);
     const samplesJson = (await samplesRes.json()) as { mode: string; samples: Record<string, unknown> };
@@ -1779,7 +1784,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     expect(x402Json.idempotency.header).toBe("Idempotency-Key");
     expect(x402Json.idempotency.preventsDoubleCharge).toBe(true);
     expect(x402Json.markdownNegotiation.acceptHeader).toBe("text/markdown");
-    expect(x402Json.endpoints.length).toBe(14);
+    expect(x402Json.endpoints.length).toBe(17);
     for (const ep of x402Json.endpoints) {
       expect(ep.whenToUse?.startsWith("USE ")).toBe(true);
       expect(ep.exampleRequest).toBeDefined();
@@ -2069,11 +2074,11 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     const v15BaseUrl = `http://127.0.0.1:${v15Port}`;
 
     try {
-      // Version consistency check (1.5.0)
+      // Version consistency check (1.6.0)
       const healthRes = await fetch(`${v15BaseUrl}/api/v1/health`);
       expect(healthRes.status).toBe(200);
       const healthJson = (await healthRes.json()) as { version: string };
-      expect(healthJson.version).toBe("1.5.0");
+      expect(healthJson.version).toBe("1.6.0");
 
       // (a) Verify 402 PAYMENT-REQUIRED canonical error & Bazaar schema across all 14 paid endpoints
       const all14Endpoints = [
@@ -2452,6 +2457,386 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       await new Promise<void>((resolvePromise) => hardServer.close(() => resolvePromise()));
       await new Promise<void>((resolvePromise) => hardFacServer.close(() => resolvePromise()));
       rmSync(hardTempDir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it("v1.6.0: supports basename-resolve ($0.001), dex-liquidity-quote ($0.002), whale-flow-signal ($0.003), Paid-on-Proof 503, 17-endpoint discovery, and BaseGuardClient SDK", async () => {
+    const v16Fac = await startLocalFacilitator();
+
+    const RESOLVED_ADDR = "0x2211d1D0020DAEA8039E46Cf1367962070d77DA9";
+    const MOCK_TOKEN_OK = "0x4200000000000000000000000000000000000006";
+    const MOCK_TOKEN_EMPTY = "0x000000000000000000000000000000000000bEEF";
+    let failBasenameRpc = false;
+
+    const mockV16OutboundFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+
+      // Base Mainnet JSON-RPC eth_call stub for Basename L2Resolver
+      if (url.includes("mainnet.base.org") || url.includes("publicnode.com") || url.includes("llamarpc.com")) {
+        if (failBasenameRpc) {
+          return new Response("RPC unavailable", { status: 503 });
+        }
+        const reqBody = JSON.parse(String(init?.body ?? "{}")) as {
+          method?: string;
+          params?: Array<{ to?: string; data?: string }>;
+        };
+        const callData = (reqBody.params?.[0]?.data ?? "").toLowerCase();
+        if (callData.startsWith("0x3b3b57de")) {
+          // Forward lookup: addr(bytes32)
+          const { namehash } = await import("viem/ens");
+          const jesseNode = namehash("jesse.base.eth").slice(2).toLowerCase();
+          if (callData.endsWith(jesseNode)) {
+            const encodedAddr = `0x${"0".repeat(24)}${RESOLVED_ADDR.slice(2).toLowerCase()}`;
+            return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: encodedAddr }), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            });
+          }
+          // Unresolved name -> zero address
+          return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: `0x${"0".repeat(64)}` }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (callData.startsWith("0x691f3431")) {
+          // Reverse lookup: name(bytes32)
+          const encodedName = encodeAbiParameters([{ type: "string" }], ["jesse.base.eth"]);
+          return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: encodedName }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      }
+
+      // Market pair data stub for dex-liquidity-quote & whale-flow-signal
+      if (url.toLowerCase().includes(MOCK_TOKEN_OK.toLowerCase())) {
+        return new Response(
+          JSON.stringify({
+            pairs: [
+              {
+                chainId: "base",
+                dexId: "uniswap-v3",
+                pairAddress: "0xd0b53D9277642d899DF5C87A3966A349A798F224",
+                baseToken: { symbol: "WETH", name: "Wrapped Ether" },
+                quoteToken: { symbol: "USDC" },
+                priceUsd: "3400.00",
+                liquidity: { usd: 10_000_000 },
+                volume: { h24: 18_500_000 },
+                txns: {
+                  m5: { buys: 42, sells: 18 },
+                  h1: { buys: 420, sells: 180 },
+                  h24: { buys: 9200, sells: 4800 },
+                },
+                priceChange: { m5: 0.4, h1: 3.2, h24: 5.5 },
+              },
+              {
+                chainId: "base",
+                dexId: "aerodrome",
+                pairAddress: "0x000000000000000000000000000000000000aEro",
+                baseToken: { symbol: "WETH", name: "Wrapped Ether" },
+                quoteToken: { symbol: "USDC" },
+                priceUsd: "3401.10",
+                liquidity: { usd: 4_000_000 },
+                volume: { h24: 6_500_000 },
+                txns: {
+                  m5: { buys: 12, sells: 6 },
+                  h1: { buys: 140, sells: 60 },
+                  h24: { buys: 3100, sells: 1900 },
+                },
+                priceChange: { m5: 0.35, h1: 3.1, h24: 5.4 },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      // Empty/unavailable upstream for Paid-on-Proof 503 test
+      return new Response(JSON.stringify({ pairs: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    const v16TempDir = mkdtempSync(join(tmpdir(), "x402-v16-"));
+    const v16Config = loadConfig({
+      PORT: "0",
+      PUBLIC_BASE_URL: "https://baseguard.xyz",
+      X402_PAY_TO: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      X402_NETWORK: "base-sepolia",
+      FACILITATOR_URL: v16Fac.url,
+      ADMIN_API_KEY: "v16-secret",
+      METRICS_LOG_PATH: join(v16TempDir, "v16-telemetry.jsonl"),
+    });
+
+    const { app: v16App } = createApp({
+      config: v16Config,
+      inspector: createMockInspector(),
+      outboundFetch: mockV16OutboundFetch,
+    });
+
+    const v16Server = await new Promise<Server>((resolvePromise) => {
+      const s = v16App.listen(0, "127.0.0.1", () => resolvePromise(s));
+    });
+    const v16Addr = v16Server.address();
+    const v16Port = typeof v16Addr === "object" && v16Addr ? v16Addr.port : 0;
+    const v16BaseUrl = `http://127.0.0.1:${v16Port}`;
+
+    const signer = await createSigner("base-sepolia", buyerKey);
+    const { createPaymentHeader } = await import("x402/client");
+
+    async function buildV2SigFor(path: string, body: Record<string, unknown>) {
+      const probe = await fetch(`${v16BaseUrl}${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      expect(probe.status).toBe(402);
+      const reqs = (await probe.json()) as { accepts: Array<Record<string, unknown>> };
+      const v1Signed = await createPaymentHeader(signer, 1, reqs.accepts[0] as never);
+      const v1Decoded = JSON.parse(Buffer.from(v1Signed, "base64").toString("utf8")) as {
+        scheme: string;
+        payload: unknown;
+      };
+      return Buffer.from(
+        JSON.stringify({
+          x402Version: 2,
+          accepted: { scheme: v1Decoded.scheme, network: "eip155:84532" },
+          payload: v1Decoded.payload,
+        })
+      ).toString("base64");
+    }
+
+    try {
+      // (a) HTTP 402 + x402 v2 PAYMENT-REQUIRED (extensions.bazaar) + exact pricing (1000, 2000, 3000)
+      const expectedPrices: Array<[string, string]> = [
+        ["/api/v1/basename-resolve", "1000"],
+        ["/api/v1/dex-liquidity-quote", "2000"],
+        ["/api/v1/whale-flow-signal", "3000"],
+      ];
+      for (const [path, expectedAtomic] of expectedPrices) {
+        const res402 = await fetch(`${v16BaseUrl}${path}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        });
+        expect(res402.status).toBe(402);
+        const pr = res402.headers.get("PAYMENT-REQUIRED");
+        expect(pr).toBeTruthy();
+        const decoded = JSON.parse(Buffer.from(pr!, "base64").toString("utf8")) as {
+          x402Version: number;
+          accepts: Array<{ amount: string }>;
+          extensions?: { bazaar?: { info?: { input?: unknown; output?: { example?: unknown } }; schema?: unknown } };
+        };
+        expect(decoded.x402Version).toBe(2);
+        expect(decoded.accepts[0].amount).toBe(expectedAtomic);
+        expect(decoded.extensions?.bazaar?.info?.input).toBeDefined();
+        expect(decoded.extensions?.bazaar?.info?.output?.example).toBeDefined();
+        expect(decoded.extensions?.bazaar?.schema).toBeDefined();
+      }
+
+      // (b.1) Paid x402 v2 basename-resolve: forward, reverse, and unresolved (200 OK resolved:false)
+      const fwdSig = await buildV2SigFor("/api/v1/basename-resolve", { query: "jesse.base.eth" });
+      const fwdRes = await fetch(`${v16BaseUrl}/api/v1/basename-resolve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "PAYMENT-SIGNATURE": fwdSig },
+        body: JSON.stringify({ query: "jesse.base.eth" }),
+      });
+      const fwdErrText = fwdRes.status !== 200 ? await fwdRes.clone().text() : "";
+      expect(fwdRes.status, `fwdRes 402/err body: ${fwdErrText}`).toBe(200);
+      expect(fwdRes.headers.get("PAYMENT-RESPONSE")).toBeTruthy();
+      expect(fwdRes.headers.get("X-Payment-Verified")).toBe("true");
+      expect(fwdRes.headers.get("X-BaseGuard-Schema-Valid")).toBe("true");
+      const fwdJson = (await fwdRes.json()) as {
+        direction: string;
+        resolved: boolean;
+        name: string | null;
+        address: string | null;
+      };
+      expect(fwdJson.direction).toBe("forward");
+      expect(fwdJson.resolved).toBe(true);
+      expect(fwdJson.name).toBe("jesse.base.eth");
+      expect(fwdJson.address).toBe(RESOLVED_ADDR);
+
+      const revSig = await buildV2SigFor("/api/v1/basename-resolve", { query: RESOLVED_ADDR });
+      const revRes = await fetch(`${v16BaseUrl}/api/v1/basename-resolve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "PAYMENT-SIGNATURE": revSig },
+        body: JSON.stringify({ query: RESOLVED_ADDR }),
+      });
+      expect(revRes.status).toBe(200);
+      const revJson = (await revRes.json()) as { direction: string; resolved: boolean; name: string | null };
+      expect(revJson.direction).toBe("reverse");
+      expect(revJson.resolved).toBe(true);
+      expect(revJson.name).toBe("jesse.base.eth");
+
+      const unresSig = await buildV2SigFor("/api/v1/basename-resolve", { query: "unregistered9999.base.eth" });
+      const unresRes = await fetch(`${v16BaseUrl}/api/v1/basename-resolve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "PAYMENT-SIGNATURE": unresSig },
+        body: JSON.stringify({ query: "unregistered9999.base.eth" }),
+      });
+      expect(unresRes.status).toBe(200);
+      const unresJson = (await unresRes.json()) as { resolved: boolean; address: string | null };
+      expect(unresJson.resolved).toBe(false);
+      expect(unresJson.address).toBeNull();
+
+      // (b.2) Paid x402 v2 dex-liquidity-quote -> 200 OK
+      const dexSig = await buildV2SigFor("/api/v1/dex-liquidity-quote", {
+        tokenAddress: MOCK_TOKEN_OK,
+        tradeSizeUsd: 25000,
+      });
+      const dexRes = await fetch(`${v16BaseUrl}/api/v1/dex-liquidity-quote`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "PAYMENT-SIGNATURE": dexSig },
+        body: JSON.stringify({ tokenAddress: MOCK_TOKEN_OK, tradeSizeUsd: 25000 }),
+      });
+      expect(dexRes.status).toBe(200);
+      expect(dexRes.headers.get("PAYMENT-RESPONSE")).toBeTruthy();
+      expect(dexRes.headers.get("X-BaseGuard-Schema-Valid")).toBe("true");
+      const dexJson = (await dexRes.json()) as {
+        priceUsd: number;
+        totalLiquidityUsd: number;
+        topPoolLiquidityUsd: number;
+        estimatedSlippageBps: number;
+        estimatedPriceImpactPct: number;
+        executionRisk: string;
+        maxRecommendedTradeUsd: number;
+        pairCount: number;
+        volume24hUsd: number;
+        latencyMs: number;
+      };
+      expect(dexJson.priceUsd).toBe(3400);
+      expect(dexJson.totalLiquidityUsd).toBe(14_000_000);
+      expect(dexJson.topPoolLiquidityUsd).toBe(10_000_000);
+      expect(dexJson.estimatedSlippageBps).toBeGreaterThan(0);
+      expect(dexJson.estimatedPriceImpactPct).toBeGreaterThan(0);
+      expect(["LOW", "MEDIUM", "HIGH", "EXTREME"]).toContain(dexJson.executionRisk);
+      expect(dexJson.maxRecommendedTradeUsd).toBeGreaterThan(0);
+      expect(dexJson.pairCount).toBe(2);
+      expect(dexJson.volume24hUsd).toBe(25_000_000);
+      expect(typeof dexJson.latencyMs).toBe("number");
+
+      // (b.3) Paid x402 v2 whale-flow-signal -> 200 OK
+      const whaleSig = await buildV2SigFor("/api/v1/whale-flow-signal", { tokenAddress: MOCK_TOKEN_OK });
+      const whaleRes = await fetch(`${v16BaseUrl}/api/v1/whale-flow-signal`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "PAYMENT-SIGNATURE": whaleSig },
+        body: JSON.stringify({ tokenAddress: MOCK_TOKEN_OK }),
+      });
+      expect(whaleRes.status).toBe(200);
+      expect(whaleRes.headers.get("PAYMENT-RESPONSE")).toBeTruthy();
+      expect(whaleRes.headers.get("X-BaseGuard-Schema-Valid")).toBe("true");
+      const whaleJson = (await whaleRes.json()) as {
+        signal: string;
+        whaleActivityScore: number;
+        buyPressureRatio: number;
+        volumeToLiquidityRatio: number;
+        txCounts: { m5: { buys: number; sells: number }; h1: { buys: number; sells: number }; h24: { buys: number; sells: number } };
+        priceChangePct: { m5: number | null; h1: number | null; h24: number | null };
+        liquidityUsd: number;
+        summary: string;
+        latencyMs: number;
+      };
+      expect(whaleJson.signal).toBe("STRONG_ACCUMULATION");
+      expect(whaleJson.whaleActivityScore).toBeGreaterThanOrEqual(55);
+      expect(whaleJson.buyPressureRatio).toBeGreaterThan(0.65);
+      expect(whaleJson.volumeToLiquidityRatio).toBeGreaterThan(1);
+      expect(whaleJson.txCounts.h1.buys).toBe(560);
+      expect(whaleJson.priceChangePct.h1).toBe(3.2);
+      expect(whaleJson.liquidityUsd).toBe(14_000_000);
+      expect(whaleJson.summary).toContain("STRONG_ACCUMULATION");
+
+      // (c) Paid-on-Proof HTTP 503 ($0 charged) when upstream data is unavailable
+      const dex503Sig = await buildV2SigFor("/api/v1/dex-liquidity-quote", { tokenAddress: MOCK_TOKEN_EMPTY });
+      const dex503Res = await fetch(`${v16BaseUrl}/api/v1/dex-liquidity-quote`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "PAYMENT-SIGNATURE": dex503Sig },
+        body: JSON.stringify({ tokenAddress: MOCK_TOKEN_EMPTY }),
+      });
+      expect(dex503Res.status).toBe(503);
+      expect(dex503Res.headers.get("PAYMENT-RESPONSE")).toBeNull();
+      expect(((await dex503Res.json()) as { paymentSettled: boolean }).paymentSettled).toBe(false);
+
+      const whale503Sig = await buildV2SigFor("/api/v1/whale-flow-signal", { tokenAddress: MOCK_TOKEN_EMPTY });
+      const whale503Res = await fetch(`${v16BaseUrl}/api/v1/whale-flow-signal`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "PAYMENT-SIGNATURE": whale503Sig },
+        body: JSON.stringify({ tokenAddress: MOCK_TOKEN_EMPTY }),
+      });
+      expect(whale503Res.status).toBe(503);
+      expect(whale503Res.headers.get("PAYMENT-RESPONSE")).toBeNull();
+      expect(((await whale503Res.json()) as { paymentSettled: boolean }).paymentSettled).toBe(false);
+
+      failBasenameRpc = true;
+      const rpc503Sig = await buildV2SigFor("/api/v1/basename-resolve", { query: "rpcfail.base.eth" });
+      const rpc503Res = await fetch(`${v16BaseUrl}/api/v1/basename-resolve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "PAYMENT-SIGNATURE": rpc503Sig },
+        body: JSON.stringify({ query: "rpcfail.base.eth" }),
+      });
+      expect(rpc503Res.status).toBe(503);
+      expect(rpc503Res.headers.get("PAYMENT-RESPONSE")).toBeNull();
+      expect(((await rpc503Res.json()) as { paymentSettled: boolean }).paymentSettled).toBe(false);
+      failBasenameRpc = false;
+
+      // (d) Discovery & Samples & BaseGuardClient SDK verification
+      const samplesRes = await fetch(`${v16BaseUrl}/api/v1/samples`);
+      expect(samplesRes.status).toBe(200);
+      const samplesJson = (await samplesRes.json()) as { samples: Record<string, unknown> };
+      expect(samplesJson.samples.basenameResolve).toBeDefined();
+      expect(samplesJson.samples.dexLiquidityQuote).toBeDefined();
+      expect(samplesJson.samples.whaleFlowSignal).toBeDefined();
+
+      const openapiRes = await fetch(`${v16BaseUrl}/openapi.json`);
+      const openapiJson = (await openapiRes.json()) as {
+        info: { version: string };
+        paths: Record<string, { post?: { "x-x402-pricing"?: { priceUsd: string; maxAmountRequired: string } } }>;
+      };
+      expect(openapiJson.info.version).toBe("1.6.0");
+      const paidOpenApiPaths = Object.entries(openapiJson.paths).filter(([, v]) => Boolean(v.post?.["x-x402-pricing"]));
+      expect(paidOpenApiPaths.length).toBe(17);
+
+      // Verify 100% price consistency between /.well-known/x402.json and /openapi.json across all 17 paid endpoints
+      const wkX402Res = await fetch(`${v16BaseUrl}/.well-known/x402.json`);
+      const wkX402Json = (await wkX402Res.json()) as {
+        endpoints: Array<{ resource: string; pricing: { priceUsd: string; maxAmountRequired: string } }>;
+      };
+      expect(wkX402Json.endpoints.length).toBe(17);
+      for (const ep of wkX402Json.endpoints) {
+        const pathname = new URL(ep.resource).pathname;
+        const oaPricing = openapiJson.paths[pathname]?.post?.["x-x402-pricing"];
+        expect(oaPricing?.priceUsd).toBe(ep.pricing.priceUsd);
+        expect(oaPricing?.maxAmountRequired).toBe(ep.pricing.maxAmountRequired);
+      }
+
+      const agentRes = await fetch(`${v16BaseUrl}/.well-known/agent.json`);
+      const agentJson = (await agentRes.json()) as { version: string; skills: Array<{ id: string }> };
+      expect(agentJson.version).toBe("1.6.0");
+      expect(agentJson.skills.length).toBe(17);
+
+      // BaseGuardClient SDK works for free endpoints + throws BaseGuardApiError on unpaid 402 + succeeds with x402 fetch
+      const sdkFree = new BaseGuardClient({ baseUrl: v16BaseUrl, defaultChain: "base-sepolia" });
+      const sdkHealth = await sdkFree.health<{ version: string }>();
+      expect(sdkHealth.version).toBe("1.6.0");
+      const sdkSamples = await sdkFree.samples<{ samples: Record<string, unknown> }>();
+      expect(sdkSamples.samples.basenameResolve).toBeDefined();
+
+      await expect(sdkFree.basenameResolve({ query: "jesse.base.eth" })).rejects.toBeInstanceOf(BaseGuardApiError);
+
+      const x402WrappedFetch = wrapFetchWithPayment(fetch, signer);
+      const sdkPaid = new BaseGuardClient({
+        baseUrl: v16BaseUrl,
+        defaultChain: "base-sepolia",
+        fetchImpl: x402WrappedFetch,
+      });
+      const sdkName = await sdkPaid.basenameResolve({ query: "jesse.base.eth" });
+      expect(sdkName.resolved).toBe(true);
+      expect(sdkName.address).toBe(RESOLVED_ADDR);
+    } finally {
+      await new Promise<void>((resolvePromise) => v16Server.close(() => resolvePromise()));
+      await v16Fac.close();
+      rmSync(v16TempDir, { recursive: true, force: true });
     }
   }, 30_000);
 });

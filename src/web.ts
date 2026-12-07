@@ -3,10 +3,12 @@ import type { AppConfig } from "./config.js";
 import type { MetricsSummary } from "./metrics.js";
 import {
   BASE_GAS_ORACLE_PATH,
+  BASENAME_RESOLVE_PATH,
   BATCH_ENDPOINT_PATH,
   CLEAN_EXTRACT_PATH,
   COMPLIANCE_ENDPOINT_PATH,
   DEEP_ENDPOINT_PATH,
+  DEX_LIQUIDITY_QUOTE_PATH,
   LAUNCH_RADAR_PATH,
   LIVE_TOKEN_PRICE_PATH,
   PAID_ENDPOINT_PATH,
@@ -15,6 +17,7 @@ import {
   TX_FIREWALL_PATH,
   URL_PHISHING_PATH,
   WALLET_ALPHA_PATH,
+  WHALE_FLOW_SIGNAL_PATH,
   X402_TRUST_PATH,
 } from "./schemas.js";
 
@@ -793,21 +796,21 @@ export function renderLandingHtml(
 
   const bodyHtml = `
     <section class="hero">
-      <span class="tag">14-ENDPOINT AUTONOMOUS AGENT COMMERCE SUITE // $0.002–$0.08 // BASE MAINNET 8453</span>
+      <span class="tag">17-ENDPOINT AUTONOMOUS AGENT COMMERCE SUITE // $0.001–$0.08 // BASE MAINNET 8453</span>
       <h1>The Pay-Per-Call Engine Every <em>Autonomous Agent Trusts.</em></h1>
       <p class="lead">
-        12 production microservices on Base Mainnet starting at <strong>$0.002 USDC</strong> —
-        <strong>Base Gas Oracle ($0.002)</strong>, <strong>Quick-Vet Token Gate ($0.003)</strong>,
-        <strong>URL Phishing Shield ($0.005)</strong>, <strong>Clean Web Extractor ($0.005)</strong>,
-        <strong>x402 Trust Verifier ($0.005)</strong>, <strong>Pre-Sign Drainer Tx Firewall ($0.02)</strong>,
+        17 production microservices on Base Mainnet starting at <strong>$0.001 USDC</strong> —
+        <strong>Basename Resolver ($0.001)</strong>, <strong>Base Gas Oracle ($0.002)</strong>,
+        <strong>DEX Liquidity Quote ($0.002)</strong>, <strong>Whale Flow Signal ($0.003)</strong>,
+        <strong>Quick-Vet Token Gate ($0.003)</strong>, <strong>Pre-Sign Drainer Tx Firewall ($0.02)</strong>,
         and <strong>6-Layer Deep Honeypot &amp; MEV Audits</strong>. Zero API keys.
         Inspect real unredacted outputs at <a href="/api/v1/samples"><code>GET /api/v1/samples</code></a>
         before paying via <code>x402 v2/v1 (USDC)</code> or <code>X-PAYMENT-ETH-TX (ETH/WETH)</code>.
       </p>
 
       <div class="trust-badges">
-        <span class="trust-badge"><b>●</b> 14 Paid x402 v2 Services</span>
-        <span class="trust-badge"><b>✓</b> Micro-Priced from $0.002</span>
+        <span class="trust-badge"><b>●</b> 17 Paid x402 v2 Services</span>
+        <span class="trust-badge"><b>✓</b> Micro-Priced from $0.001</span>
         <span class="trust-badge"><b>✓</b> Free Real Samples (/api/v1/samples)</span>
         <span class="trust-badge"><b>✓</b> x402scan + Official MCP Registry</span>
         <span class="trust-badge"><b>✓</b> Idempotency-Key &amp; Zero Charge on Error</span>
@@ -949,7 +952,7 @@ export function renderLandingHtml(
         </div>
       </div>
 
-      <h2>Part II — Micro-Priced High-Frequency &amp; Utility Suite (7 Paid Endpoints, $0.002–$0.05)</h2>
+      <h2>Part II — Micro-Priced High-Frequency &amp; Utility Suite (12 Paid Endpoints, $0.001–$0.05)</h2>
       <div class="grid">
         <div class="card card-featured">
           <span class="tag tag-gold">06 // EVERY-TX GAS ORACLE</span>
@@ -1013,6 +1016,27 @@ export function renderLandingHtml(
           <h3>Prediction Market Odds</h3>
           <p class="muted"><code>POST ${PREDICTION_ODDS_PATH}</code></p>
           <p class="muted">Live active prediction market implied yes/no probabilities, 24h volume, and topic search for news, forecasting, and autonomous trading agents.</p>
+        </div>
+        <div class="card card-featured">
+          <span class="tag tag-gold">15 // BASE ENS IDENTITY</span>
+          <div class="price">$0.001 <small>USDC or ETH/WETH</small></div>
+          <h3>Basename Resolver (.base.eth)</h3>
+          <p class="muted"><code>POST ${BASENAME_RESOLVE_PATH}</code></p>
+          <p class="muted">Direct Base Mainnet L2Resolver forward (<code>name &rarr; 0x</code>) and reverse (<code>0x &rarr; name</code>) lookup with 300s hot caching and SHA-256 attestation.</p>
+        </div>
+        <div class="card card-featured">
+          <span class="tag tag-gold">16 // SLIPPAGE &amp; DEPTH QUOTE</span>
+          <div class="price">$0.002 <small>USDC or ETH/WETH</small></div>
+          <h3>DEX Liquidity Quote</h3>
+          <p class="muted"><code>POST ${DEX_LIQUIDITY_QUOTE_PATH}</code></p>
+          <p class="muted">Constant-product slippage (bps), price impact %, execution risk tier, and <code>maxRecommendedTradeUsd</code> across Base DEX pools (15s hot cache).</p>
+        </div>
+        <div class="card card-featured">
+          <span class="tag tag-gold">17 // WHALE ORDER-FLOW ALPHA</span>
+          <div class="price">$0.003 <small>USDC or ETH/WETH</small></div>
+          <h3>Whale Flow Signal</h3>
+          <p class="muted"><code>POST ${WHALE_FLOW_SIGNAL_PATH}</code></p>
+          <p class="muted">Real-time 5m/1h/24h buy/sell pressure, volume-to-liquidity velocity, and <code>STRONG_ACCUMULATION</code> to <code>HEAVY_SELLOFF</code> signals (20s hot cache).</p>
         </div>
       </div>
     </section>

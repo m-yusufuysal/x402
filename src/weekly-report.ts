@@ -218,7 +218,7 @@ curl -X POST ${baseUrl}/api/v1/base-gas-oracle \\
   -H "Content-Type: application/json" -d '{"chain":"base"}'
 \`\`\`
 
-- **Remote MCP Server (16 tools):** \`${baseUrl}/mcp\`
+- **Remote MCP Server (19 tools):** \`${baseUrl}/mcp\`
 - **x402 v2 Discovery:** \`${baseUrl}/.well-known/x402.json\` · \`${baseUrl}/openapi.json\`
 `;
 }

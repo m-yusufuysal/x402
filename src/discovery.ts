@@ -6,6 +6,9 @@ import {
   BASE_GAS_INPUT_SCHEMA,
   BASE_GAS_ORACLE_DESCRIPTION,
   BASE_GAS_ORACLE_PATH,
+  BASENAME_RESOLVE_DESCRIPTION,
+  BASENAME_RESOLVE_INPUT_SCHEMA,
+  BASENAME_RESOLVE_PATH,
   BATCH_ENDPOINT_DESCRIPTION,
   BATCH_ENDPOINT_INPUT_SCHEMA,
   BATCH_ENDPOINT_OUTPUT_SCHEMA,
@@ -18,6 +21,9 @@ import {
   DEEP_ENDPOINT_DESCRIPTION,
   DEEP_ENDPOINT_OUTPUT_SCHEMA,
   DEEP_ENDPOINT_PATH,
+  DEX_LIQUIDITY_QUOTE_DESCRIPTION,
+  DEX_LIQUIDITY_QUOTE_INPUT_SCHEMA,
+  DEX_LIQUIDITY_QUOTE_PATH,
   LAUNCH_RADAR_DESCRIPTION,
   LAUNCH_RADAR_INPUT_SCHEMA,
   LAUNCH_RADAR_PATH,
@@ -40,6 +46,9 @@ import {
   URL_PHISHING_PATH,
   WALLET_ALPHA_DESCRIPTION,
   WALLET_ALPHA_PATH,
+  WHALE_FLOW_SIGNAL_DESCRIPTION,
+  WHALE_FLOW_SIGNAL_INPUT_SCHEMA,
+  WHALE_FLOW_SIGNAL_PATH,
   X402_TRUST_DESCRIPTION,
   X402_TRUST_INPUT_SCHEMA,
   X402_TRUST_PATH,
@@ -210,7 +219,7 @@ export function buildAgentCard(config: AppConfig) {
         name: "Third-Party x402 Endpoint Trust & Compliance Verifier",
         description: X402_TRUST_DESCRIPTION,
         tags: ["x402", "trust", "verifier", "compliance", "agent-commerce"],
-        pricing: { model: "pay-per-call", protocol: "x402", amountUsd: "$0.01", currency: "USDC", network: config.network },
+        pricing: { model: "pay-per-call", protocol: "x402", amountUsd: "$0.005", currency: "USDC", network: config.network },
         inputModes: ["application/json"],
         outputModes: ["application/json"],
         inputSchema: X402_TRUST_INPUT_SCHEMA,
@@ -220,7 +229,7 @@ export function buildAgentCard(config: AppConfig) {
         name: "Token-Saving Clean Web Text Extractor",
         description: CLEAN_EXTRACT_DESCRIPTION,
         tags: ["web-extract", "llm-tokens", "markdown", "research-agent", "x402"],
-        pricing: { model: "pay-per-call", protocol: "x402", amountUsd: "$0.01", currency: "USDC", network: config.network },
+        pricing: { model: "pay-per-call", protocol: "x402", amountUsd: "$0.005", currency: "USDC", network: config.network },
         inputModes: ["application/json"],
         outputModes: ["application/json"],
         inputSchema: CLEAN_EXTRACT_INPUT_SCHEMA,
@@ -234,6 +243,96 @@ export function buildAgentCard(config: AppConfig) {
         inputModes: ["application/json"],
         outputModes: ["application/json"],
         inputSchema: PAID_ENDPOINT_INPUT_SCHEMA,
+      },
+      {
+        id: "wallet-compliance-check",
+        name: "Wallet OFAC Sanctions & AML Compliance Screening",
+        description: COMPLIANCE_ENDPOINT_DESCRIPTION,
+        tags: ["ofac", "aml", "sanctions", "compliance", "wallet", "base", "x402"],
+        pricing: { model: "pay-per-call", protocol: "x402", amountUsd: config.compliancePriceUsd, currency: "USDC", network: config.network },
+        inputModes: ["application/json"],
+        outputModes: ["application/json"],
+        inputSchema: PAID_ENDPOINT_INPUT_SCHEMA,
+      },
+      {
+        id: "quick-vet",
+        name: "Ultra-Fast Micro-Priced Pre-Trade Token Gate",
+        description: QUICK_VET_DESCRIPTION,
+        tags: ["quick-vet", "pre-trade", "micro-priced", "token-gate", "base", "x402"],
+        pricing: { model: "pay-per-call", protocol: "x402", amountUsd: "$0.003", currency: "USDC", network: config.network },
+        inputModes: ["application/json"],
+        outputModes: ["application/json"],
+        inputSchema: PAID_ENDPOINT_INPUT_SCHEMA,
+      },
+      {
+        id: "base-gas-oracle",
+        name: "Live Base Mainnet EIP-1559 Gas & Execution Cost Oracle",
+        description: BASE_GAS_ORACLE_DESCRIPTION,
+        tags: ["gas", "eip1559", "fee-oracle", "base", "x402"],
+        pricing: { model: "pay-per-call", protocol: "x402", amountUsd: "$0.002", currency: "USDC", network: config.network },
+        inputModes: ["application/json"],
+        outputModes: ["application/json"],
+        inputSchema: BASE_GAS_INPUT_SCHEMA,
+      },
+      {
+        id: "url-phishing-check",
+        name: "Web3 dApp & URL Phishing / Drainer Verifier",
+        description: URL_PHISHING_DESCRIPTION,
+        tags: ["phishing", "drainer", "url-check", "web3-security", "x402"],
+        pricing: { model: "pay-per-call", protocol: "x402", amountUsd: "$0.005", currency: "USDC", network: config.network },
+        inputModes: ["application/json"],
+        outputModes: ["application/json"],
+        inputSchema: URL_PHISHING_INPUT_SCHEMA,
+      },
+      {
+        id: "live-token-price",
+        name: "Real-Time Base Token USD Price & Pool Depth",
+        description: LIVE_TOKEN_PRICE_DESCRIPTION,
+        tags: ["price", "dex", "liquidity", "market-data", "base", "x402"],
+        pricing: { model: "pay-per-call", protocol: "x402", amountUsd: "$0.002", currency: "USDC", network: config.network },
+        inputModes: ["application/json"],
+        outputModes: ["application/json"],
+        inputSchema: PAID_ENDPOINT_INPUT_SCHEMA,
+      },
+      {
+        id: "prediction-market-odds",
+        name: "Live Prediction Market Implied Probabilities & Volume",
+        description: PREDICTION_ODDS_DESCRIPTION,
+        tags: ["prediction-markets", "odds", "forecasting", "probabilities", "x402"],
+        pricing: { model: "pay-per-call", protocol: "x402", amountUsd: "$0.003", currency: "USDC", network: config.network },
+        inputModes: ["application/json"],
+        outputModes: ["application/json"],
+        inputSchema: PREDICTION_ODDS_INPUT_SCHEMA,
+      },
+      {
+        id: "basename-resolve",
+        name: "Base ENS (.base.eth) Forward & Reverse Resolver",
+        description: BASENAME_RESOLVE_DESCRIPTION,
+        tags: ["basename", "ens", "identity", "resolver", "base", "x402"],
+        pricing: { model: "pay-per-call", protocol: "x402", amountUsd: "$0.001", currency: "USDC", network: config.network },
+        inputModes: ["application/json"],
+        outputModes: ["application/json"],
+        inputSchema: BASENAME_RESOLVE_INPUT_SCHEMA,
+      },
+      {
+        id: "dex-liquidity-quote",
+        name: "Base DEX Liquidity Depth, Slippage & Execution Risk Quote",
+        description: DEX_LIQUIDITY_QUOTE_DESCRIPTION,
+        tags: ["dex", "liquidity", "slippage", "price-impact", "trading", "base", "x402"],
+        pricing: { model: "pay-per-call", protocol: "x402", amountUsd: "$0.002", currency: "USDC", network: config.network },
+        inputModes: ["application/json"],
+        outputModes: ["application/json"],
+        inputSchema: DEX_LIQUIDITY_QUOTE_INPUT_SCHEMA,
+      },
+      {
+        id: "whale-flow-signal",
+        name: "Base Token Whale Order-Flow & Accumulation Signal",
+        description: WHALE_FLOW_SIGNAL_DESCRIPTION,
+        tags: ["whale", "order-flow", "accumulation", "momentum", "trading", "base", "x402"],
+        pricing: { model: "pay-per-call", protocol: "x402", amountUsd: "$0.003", currency: "USDC", network: config.network },
+        inputModes: ["application/json"],
+        outputModes: ["application/json"],
+        inputSchema: WHALE_FLOW_SIGNAL_INPUT_SCHEMA,
       },
     ],
     registrations,
@@ -563,6 +662,63 @@ export function buildBazaarManifest(config: AppConfig) {
         guarantees: { deterministic: true, typicalLatencyMs: 300, attestation: "sha256" },
         inputSchema: { type: "http", method: "POST", ...PREDICTION_ODDS_INPUT_SCHEMA },
       },
+      {
+        resource: `${config.publicBaseUrl}${BASENAME_RESOLVE_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description: BASENAME_RESOLVE_DESCRIPTION,
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: "$0.001",
+          maxAmountRequired: "1000",
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 120, attestation: "sha256" },
+        inputSchema: { type: "http", method: "POST", ...BASENAME_RESOLVE_INPUT_SCHEMA },
+      },
+      {
+        resource: `${config.publicBaseUrl}${DEX_LIQUIDITY_QUOTE_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description: DEX_LIQUIDITY_QUOTE_DESCRIPTION,
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: "$0.002",
+          maxAmountRequired: "2000",
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 220, attestation: "sha256" },
+        inputSchema: { type: "http", method: "POST", ...DEX_LIQUIDITY_QUOTE_INPUT_SCHEMA },
+      },
+      {
+        resource: `${config.publicBaseUrl}${WHALE_FLOW_SIGNAL_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description: WHALE_FLOW_SIGNAL_DESCRIPTION,
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: "$0.003",
+          maxAmountRequired: "3000",
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 240, attestation: "sha256" },
+        inputSchema: { type: "http", method: "POST", ...WHALE_FLOW_SIGNAL_INPUT_SCHEMA },
+      },
     ],
   };
 }
@@ -594,16 +750,24 @@ ${RESEARCH_ARTICLES.map((a) => `  - ${a.shortTitle}: \`${config.publicBaseUrl}/r
 - Free Address Preview: \`GET ${config.publicBaseUrl}/api/v1/preview?address=${config.networkMeta.usdcAddress}\`
 - Retry Safety: Pass \`Idempotency-Key: <key>\` on any paid POST to replay the exact SHA-256 response without double-charging.
 
-## Paid Endpoints (9-Service Autonomous Agent Commerce Suite — Dual Rail: USDC x402 or Native ETH / WETH)
-1. **Standard Pre-Execution & Gas-Shield Audit (${config.priceUsd} USDC):** \`POST ${config.publicBaseUrl}${PAID_ENDPOINT_PATH}\` — \`L1_BYTECODE_VM\` + \`L2_PROXY_IMPL\`, \`gasShield\`, \`mevAndFlashloanSignals\`, \`ownerJustification\`, SHA-256 attestation.
-2. **Wallet OFAC & AML Compliance (${config.compliancePriceUsd} USDC):** \`POST ${config.publicBaseUrl}${COMPLIANCE_ENDPOINT_PATH}\` — \`L6_THREAT_CONSENSUS\` OFAC sanctions, AML/mixer, cybercrime & malicious deployer screening.
-3. **Deep 6-Layer Sniper & MEV Audit (${config.deepPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${DEEP_ENDPOINT_PATH}\` — Full 6-layer \`consensusLayers\` (\`L1\`–\`L6\`), live transfer/swap simulation, DEX reserves, deployer graph, \`gasShield\`, \`mevAndFlashloanSignals\`, \`ownerJustification\`.
-4. **Parallel Batch Audit (${config.batchPriceUsd} USDC — up to 10 tokens):** \`POST ${config.publicBaseUrl}${BATCH_ENDPOINT_PATH}\` — Concurrent batch scanning (20% unit discount, <30ms cached).
-5. **Pre-Sign Tx & Drainer Firewall ($0.02 USDC):** \`POST ${config.publicBaseUrl}${TX_FIREWALL_PATH}\` — Decodes \`approve\`/\`setApprovalForAll\`/\`permit\`/\`transferFrom\`, detects unlimited \`MAX_UINT256\` approvals, screens spenders via \`L6_THREAT_CONSENSUS\`, and simulates \`eth_call\` reverts.
-6. **Live Base Launch Radar ($0.05 USDC):** \`POST ${config.publicBaseUrl}${LAUNCH_RADAR_PATH}\` — Liquidity-filtered active Base new token radar with flashloan trap screening.
-7. **x402 Endpoint Trust Check ($0.01 USDC):** \`POST ${config.publicBaseUrl}${X402_TRUST_PATH}\` — SSRF-safe third-party x402 liveness, HTTP 402 schema validity & \`payTo\` sanctions verifier.
-8. **Clean Web Text Extractor ($0.01 USDC):** \`POST ${config.publicBaseUrl}${CLEAN_EXTRACT_PATH}\` — SSRF-safe HTML-to-clean-text extractor with exact LLM token savings telemetry.
-9. **Wallet Alpha & Whale Profiler ($0.03 USDC):** \`POST ${config.publicBaseUrl}${WALLET_ALPHA_PATH}\` — Base smart-money/whale/smart-account classifier (ETH/USDC balance, nonce, contract detection, sanctions flags).
+## Paid Endpoints (17-Service Autonomous Agent Commerce Suite — Dual Rail: USDC x402 v2/v1 or Native ETH / WETH)
+1. **Basename Resolver ($0.001 USDC):** \`POST ${config.publicBaseUrl}${BASENAME_RESOLVE_PATH}\` — On-chain Base Mainnet L2Resolver forward (\`.base.eth\` -> \`0x\`) & reverse (\`0x\` -> \`.base.eth\`) lookup (300s hot cache).
+2. **Base Gas Oracle ($0.002 USDC):** \`POST ${config.publicBaseUrl}${BASE_GAS_ORACLE_PATH}\` — Live EIP-1559 baseFee, recommended priority fee, congestion & USD swap cost estimate.
+3. **Live Token Price ($0.002 USDC):** \`POST ${config.publicBaseUrl}${LIVE_TOKEN_PRICE_PATH}\` — Real-time Base token USD price, 24h change, 24h volume & deepest DEX liquidity.
+4. **DEX Liquidity Quote ($0.002 USDC):** \`POST ${config.publicBaseUrl}${DEX_LIQUIDITY_QUOTE_PATH}\` — Pool depth, constant-product slippage (bps), price impact %, execution risk & \`maxRecommendedTradeUsd\` (15s hot cache).
+5. **Quick-Vet Pre-Trade Gate ($0.003 USDC):** \`POST ${config.publicBaseUrl}${QUICK_VET_PATH}\` — Ultra-fast \`ALLOW\`/\`CAUTION\`/\`BLOCK\` verdict with proxy, mint & blacklist flags.
+6. **Prediction Market Odds ($0.003 USDC):** \`POST ${config.publicBaseUrl}${PREDICTION_ODDS_PATH}\` — Live implied probabilities, yes/no odds & 24h volume search.
+7. **Whale Flow Signal ($0.003 USDC):** \`POST ${config.publicBaseUrl}${WHALE_FLOW_SIGNAL_PATH}\` — 5m/1h/24h buy/sell pressure, volume-to-liquidity velocity & accumulation/distribution signal (20s hot cache).
+8. **URL Phishing & Drainer Check ($0.005 USDC):** \`POST ${config.publicBaseUrl}${URL_PHISHING_PATH}\` — SSRF-hardened dApp HTTPS/HSTS/CSP, homograph brand spoofing & wallet-drainer script verifier.
+9. **x402 Endpoint Trust Check ($0.005 USDC):** \`POST ${config.publicBaseUrl}${X402_TRUST_PATH}\` — SSRF-safe third-party x402 liveness, HTTP 402 schema validity & \`payTo\` sanctions verifier.
+10. **Clean Web Text Extractor ($0.005 USDC):** \`POST ${config.publicBaseUrl}${CLEAN_EXTRACT_PATH}\` — SSRF-safe HTML-to-clean-text extractor with indirect prompt-injection screening & token savings telemetry.
+11. **Standard Pre-Execution & Gas-Shield Audit (${config.priceUsd} USDC):** \`POST ${config.publicBaseUrl}${PAID_ENDPOINT_PATH}\` — \`L1_BYTECODE_VM\` + \`L2_PROXY_IMPL\`, \`gasShield\`, \`mevAndFlashloanSignals\`, \`ownerJustification\`, SHA-256 attestation.
+12. **Wallet OFAC & AML Compliance (${config.compliancePriceUsd} USDC):** \`POST ${config.publicBaseUrl}${COMPLIANCE_ENDPOINT_PATH}\` — \`L6_THREAT_CONSENSUS\` OFAC sanctions, AML/mixer, cybercrime & malicious deployer screening.
+13. **Pre-Sign Tx & Drainer Firewall ($0.02 USDC):** \`POST ${config.publicBaseUrl}${TX_FIREWALL_PATH}\` — Decodes \`approve\`/\`setApprovalForAll\`/\`permit\`/\`transferFrom\`, detects unlimited \`MAX_UINT256\` approvals, screens spenders via \`L6_THREAT_CONSENSUS\`, and simulates \`eth_call\` reverts.
+14. **Wallet Alpha & Whale Profiler ($0.03 USDC):** \`POST ${config.publicBaseUrl}${WALLET_ALPHA_PATH}\` — Base smart-money/whale/smart-account classifier (ETH/USDC balance, nonce, contract detection, sanctions flags).
+15. **Deep 6-Layer Sniper & MEV Audit (${config.deepPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${DEEP_ENDPOINT_PATH}\` — Full 6-layer \`consensusLayers\` (\`L1\`–\`L6\`), live transfer/swap simulation, DEX reserves, deployer graph, \`gasShield\`, \`mevAndFlashloanSignals\`, \`ownerJustification\`.
+16. **Live Base Launch Radar ($0.05 USDC):** \`POST ${config.publicBaseUrl}${LAUNCH_RADAR_PATH}\` — Liquidity-filtered active Base new token radar with flashloan trap screening.
+17. **Parallel Batch Audit (${config.batchPriceUsd} USDC — up to 10 tokens):** \`POST ${config.publicBaseUrl}${BATCH_ENDPOINT_PATH}\` — Concurrent batch scanning (20% unit discount, <30ms cached).
 
 ## Dual Payment Rails (\`${config.network}\`, Chain ID \`${config.networkMeta.chainId}\`)
 - **Rail 1 (Primary — x402 v1 USDC):** Sign EIP-3009 \`TransferWithAuthorization\` for USDC (\`${config.networkMeta.usdcAddress}\`) to \`${config.payTo}\` via \`X-PAYMENT\` header (Coinbase CDP Facilitator).
@@ -1038,11 +1202,11 @@ export function buildOpenApiSpec(config: AppConfig) {
       [X402_TRUST_PATH]: {
         post: {
           operationId: "x402TrustCheck",
-          summary: "Third-party x402 endpoint liveness, 402 schema & payTo compliance verifier ($0.01 USDC)",
+          summary: "Third-party x402 endpoint liveness, 402 schema & payTo compliance verifier ($0.005 USDC)",
           description: X402_TRUST_DESCRIPTION,
           "x-x402-pricing": {
-            priceUsd: "$0.01",
-            maxAmountRequired: "10000",
+            priceUsd: "$0.005",
+            maxAmountRequired: "5000",
             network: config.network,
             asset: config.networkMeta.usdcAddress,
             payTo: config.payTo,
@@ -1098,11 +1262,11 @@ export function buildOpenApiSpec(config: AppConfig) {
       [CLEAN_EXTRACT_PATH]: {
         post: {
           operationId: "cleanExtract",
-          summary: "Token-saving SSRF-safe HTML-to-clean-text web extractor ($0.01 USDC)",
+          summary: "Token-saving SSRF-safe HTML-to-clean-text web extractor ($0.005 USDC)",
           description: CLEAN_EXTRACT_DESCRIPTION,
           "x-x402-pricing": {
-            priceUsd: "$0.01",
-            maxAmountRequired: "10000",
+            priceUsd: "$0.005",
+            maxAmountRequired: "5000",
             network: config.network,
             asset: config.networkMeta.usdcAddress,
             payTo: config.payTo,
@@ -1479,6 +1643,189 @@ export function buildOpenApiSpec(config: AppConfig) {
           },
         },
       },
+      [BASENAME_RESOLVE_PATH]: {
+        post: {
+          operationId: "basenameResolve",
+          summary: "On-chain Base ENS (.base.eth) forward and reverse resolver ($0.001 USDC)",
+          description: BASENAME_RESOLVE_DESCRIPTION,
+          "x-x402-pricing": {
+            priceUsd: "$0.001",
+            maxAmountRequired: "1000",
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["query"],
+                  properties: {
+                    query: { type: "string", example: "jesse.base.eth" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "Resolved Base ENS forward or reverse record",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["schemaVersion", "deterministic", "tier", "query", "direction", "resolved", "name", "address", "attestation", "ownerJustification", "billing"],
+                    properties: {
+                      schemaVersion: { type: "string" },
+                      deterministic: { type: "boolean" },
+                      tier: { type: "string", enum: ["basename-resolve"] },
+                      query: { type: "string" },
+                      direction: { type: "string", enum: ["forward", "reverse"] },
+                      resolved: { type: "boolean" },
+                      name: { type: ["string", "null"] },
+                      address: { type: ["string", "null"] },
+                      attestation: { type: "object" },
+                      ownerJustification: { type: "object" },
+                      billing: { type: "object" },
+                    },
+                  },
+                },
+              },
+            },
+            "402": { description: "HTTP 402 Payment Required" },
+            "400": { description: "Invalid basename or address (payment not settled)" },
+            "503": { description: "Base Mainnet RPC unavailable (payment not settled)" },
+          },
+        },
+      },
+      [DEX_LIQUIDITY_QUOTE_PATH]: {
+        post: {
+          operationId: "dexLiquidityQuote",
+          summary: "Base DEX liquidity depth, slippage (bps), price impact % & execution risk ($0.002 USDC)",
+          description: DEX_LIQUIDITY_QUOTE_DESCRIPTION,
+          "x-x402-pricing": {
+            priceUsd: "$0.002",
+            maxAmountRequired: "2000",
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["tokenAddress"],
+                  properties: {
+                    tokenAddress: { type: "string", example: "0x4200000000000000000000000000000000000006" },
+                    tradeSizeUsd: { type: "number", minimum: 1, maximum: 10000000, default: 1000 },
+                    chain: { type: "string", enum: ["base", "base-sepolia"], default: "base" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "DEX liquidity depth and slippage estimate",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["schemaVersion", "deterministic", "tier", "priceUsd", "totalLiquidityUsd", "topPoolLiquidityUsd", "estimatedSlippageBps", "estimatedPriceImpactPct", "executionRisk", "maxRecommendedTradeUsd", "pairCount", "volume24hUsd", "latencyMs", "attestation", "ownerJustification", "billing"],
+                    properties: {
+                      schemaVersion: { type: "string" },
+                      deterministic: { type: "boolean" },
+                      tier: { type: "string", enum: ["dex-liquidity-quote"] },
+                      priceUsd: { type: "number" },
+                      totalLiquidityUsd: { type: "number" },
+                      topPoolLiquidityUsd: { type: "number" },
+                      estimatedSlippageBps: { type: "number" },
+                      estimatedPriceImpactPct: { type: "number" },
+                      executionRisk: { type: "string", enum: ["LOW", "MEDIUM", "HIGH", "EXTREME"] },
+                      maxRecommendedTradeUsd: { type: "number" },
+                      pairCount: { type: "number" },
+                      volume24hUsd: { type: "number" },
+                      latencyMs: { type: "number" },
+                      attestation: { type: "object" },
+                      ownerJustification: { type: "object" },
+                      billing: { type: "object" },
+                    },
+                  },
+                },
+              },
+            },
+            "402": { description: "HTTP 402 Payment Required" },
+            "400": { description: "Invalid tokenAddress or tradeSizeUsd (payment not settled)" },
+            "503": { description: "Pool liquidity data unavailable (payment not settled)" },
+          },
+        },
+      },
+      [WHALE_FLOW_SIGNAL_PATH]: {
+        post: {
+          operationId: "whaleFlowSignal",
+          summary: "Real-time Base token buy/sell order-flow pressure & whale accumulation signal ($0.003 USDC)",
+          description: WHALE_FLOW_SIGNAL_DESCRIPTION,
+          "x-x402-pricing": {
+            priceUsd: "$0.003",
+            maxAmountRequired: "3000",
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["tokenAddress"],
+                  properties: {
+                    tokenAddress: { type: "string", example: "0x4200000000000000000000000000000000000006" },
+                    chain: { type: "string", enum: ["base", "base-sepolia"], default: "base" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "Whale order-flow pressure and accumulation signal",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["schemaVersion", "deterministic", "tier", "signal", "whaleActivityScore", "buyPressureRatio", "volumeToLiquidityRatio", "txCounts", "priceChangePct", "liquidityUsd", "summary", "latencyMs", "attestation", "ownerJustification", "billing"],
+                    properties: {
+                      schemaVersion: { type: "string" },
+                      deterministic: { type: "boolean" },
+                      tier: { type: "string", enum: ["whale-flow-signal"] },
+                      signal: { type: "string", enum: ["STRONG_ACCUMULATION", "ACCUMULATION", "NEUTRAL", "DISTRIBUTION", "HEAVY_SELLOFF"] },
+                      whaleActivityScore: { type: "number", minimum: 0, maximum: 100 },
+                      buyPressureRatio: { type: "number", minimum: 0, maximum: 1 },
+                      volumeToLiquidityRatio: { type: "number" },
+                      txCounts: { type: "object" },
+                      priceChangePct: { type: "object" },
+                      liquidityUsd: { type: "number" },
+                      summary: { type: "string" },
+                      latencyMs: { type: "number" },
+                      attestation: { type: "object" },
+                      ownerJustification: { type: "object" },
+                      billing: { type: "object" },
+                    },
+                  },
+                },
+              },
+            },
+            "402": { description: "HTTP 402 Payment Required" },
+            "400": { description: "Invalid tokenAddress (payment not settled)" },
+            "503": { description: "Live market flow telemetry unavailable (payment not settled)" },
+          },
+        },
+      },
     },
   };
 }
@@ -1585,6 +1932,21 @@ export function buildWellKnownX402(config: AppConfig) {
       whenToUse: "USE WHEN querying live prediction market implied probabilities, yes/no odds, and 24h volume by topic keyword ($0.003).",
       exampleRequest: { query: "bitcoin", limit: 5 },
       exampleResponse: { count: 5, markets: [{ question: "Will BTC reach ...?", probabilities: [0.62, 0.38] }] },
+    },
+    [BASENAME_RESOLVE_PATH]: {
+      whenToUse: "USE WHEN resolving a .base.eth basename to a 0x address or reverse-resolving a 0x address to its .base.eth name via Base Mainnet L2Resolver ($0.001).",
+      exampleRequest: { query: "jesse.base.eth" },
+      exampleResponse: { direction: "forward", resolved: true, name: "jesse.base.eth", address: "0x2211d1D0020DAEA8039E46Cf1367962070d77DA9" },
+    },
+    [DEX_LIQUIDITY_QUOTE_PATH]: {
+      whenToUse: "USE BEFORE sizing a Base DEX swap to estimate pool liquidity depth, slippage (bps), price impact %, and execution risk ($0.002).",
+      exampleRequest: { tokenAddress: "0x4200000000000000000000000000000000000006", tradeSizeUsd: 1000, chain: config.network },
+      exampleResponse: { priceUsd: 3425.18, estimatedSlippageBps: 2, executionRisk: "LOW", maxRecommendedTradeUsd: 492500 },
+    },
+    [WHALE_FLOW_SIGNAL_PATH]: {
+      whenToUse: "USE WHEN evaluating real-time Base token 5m/1h/24h buy/sell order-flow pressure, volume/liquidity velocity, and whale accumulation vs distribution ($0.003).",
+      exampleRequest: { tokenAddress: "0x4200000000000000000000000000000000000006", chain: config.network },
+      exampleResponse: { signal: "ACCUMULATION", whaleActivityScore: 72, buyPressureRatio: 0.612, volumeToLiquidityRatio: 0.5898 },
     },
   };
 
@@ -1872,6 +2234,9 @@ export function buildMcpServerCard(config: AppConfig) {
       { name: "url_phishing_check", priceUsd: "$0.005" },
       { name: "live_token_price", priceUsd: "$0.002" },
       { name: "prediction_market_odds", priceUsd: "$0.003" },
+      { name: "basename_resolve", priceUsd: "$0.001" },
+      { name: "dex_liquidity_quote", priceUsd: "$0.002" },
+      { name: "whale_flow_signal", priceUsd: "$0.003" },
     ],
   };
 }

@@ -36,6 +36,10 @@ import {
   BASE_GAS_ORACLE_DESCRIPTION,
   BASE_GAS_ORACLE_PATH,
   BaseGasOracleRequestSchema,
+  BASENAME_RESOLVE_DESCRIPTION,
+  BASENAME_RESOLVE_INPUT_SCHEMA,
+  BASENAME_RESOLVE_PATH,
+  BasenameResolveRequestSchema,
   BATCH_ENDPOINT_DESCRIPTION,
   BATCH_ENDPOINT_INPUT_SCHEMA,
   BATCH_ENDPOINT_OUTPUT_SCHEMA,
@@ -50,6 +54,10 @@ import {
   DEEP_ENDPOINT_DESCRIPTION,
   DEEP_ENDPOINT_OUTPUT_SCHEMA,
   DEEP_ENDPOINT_PATH,
+  DEX_LIQUIDITY_QUOTE_DESCRIPTION,
+  DEX_LIQUIDITY_QUOTE_INPUT_SCHEMA,
+  DEX_LIQUIDITY_QUOTE_PATH,
+  DexLiquidityQuoteRequestSchema,
   EvmAddressSchema,
   LAUNCH_RADAR_DESCRIPTION,
   LAUNCH_RADAR_INPUT_SCHEMA,
@@ -78,6 +86,10 @@ import {
   UrlPhishingRequestSchema,
   WALLET_ALPHA_DESCRIPTION,
   WALLET_ALPHA_PATH,
+  WHALE_FLOW_SIGNAL_DESCRIPTION,
+  WHALE_FLOW_SIGNAL_INPUT_SCHEMA,
+  WHALE_FLOW_SIGNAL_PATH,
+  WhaleFlowSignalRequestSchema,
   X402_TRUST_DESCRIPTION,
   X402_TRUST_INPUT_SCHEMA,
   X402_TRUST_PATH,
@@ -89,7 +101,9 @@ import {
   assertSafePublicUrlWithDns,
   buildFreeSamplesPayload,
   runBaseGasOracle,
+  runBasenameResolve,
   runCleanExtract,
+  runDexLiquidityQuote,
   runLaunchRadar,
   runLiveTokenPrice,
   runPredictionMarketOdds,
@@ -97,6 +111,7 @@ import {
   runTxFirewall,
   runUrlPhishingCheck,
   runWalletAlphaProfile,
+  runWhaleFlowSignal,
   runX402TrustCheck,
   type DnsLookupFn,
 } from "./suite-services.js";
@@ -266,6 +281,9 @@ export function createApp(options: CreateAppOptions): {
     [URL_PHISHING_PATH]: 5_000,
     [LIVE_TOKEN_PRICE_PATH]: 2_000,
     [PREDICTION_ODDS_PATH]: 3_000,
+    [BASENAME_RESOLVE_PATH]: 1_000,
+    [DEX_LIQUIDITY_QUOTE_PATH]: 2_000,
+    [WHALE_FLOW_SIGNAL_PATH]: 3_000,
   };
 
   // Memory-Bounded Per-IP Token-Bucket Rate Limiter (Anti-DDoS & RPC Quota Protection)
@@ -535,6 +553,21 @@ export function createApp(options: CreateAppOptions): {
       path: PREDICTION_ODDS_PATH,
       priceUsd: "$0.003",
       exampleBody: { query: "bitcoin", limit: 5 },
+    },
+    {
+      path: BASENAME_RESOLVE_PATH,
+      priceUsd: "$0.001",
+      exampleBody: { query: "jesse.base.eth" },
+    },
+    {
+      path: DEX_LIQUIDITY_QUOTE_PATH,
+      priceUsd: "$0.002",
+      exampleBody: { tokenAddress: "0x4200000000000000000000000000000000000006", tradeSizeUsd: 1000, chain: config.network },
+    },
+    {
+      path: WHALE_FLOW_SIGNAL_PATH,
+      priceUsd: "$0.003",
+      exampleBody: { tokenAddress: "0x4200000000000000000000000000000000000006", chain: config.network },
     },
   ];
   for (const ep of paidGetDescriptors) {
@@ -1056,6 +1089,45 @@ ${entries}
                 examples: [{ query: "bitcoin", limit: 5 }],
               },
             },
+            {
+              name: "basename_resolve",
+              description: `USE WHEN resolving a .base.eth basename to a 0x address or reverse-resolving a 0x address to its .base.eth name via Base L2Resolver ($0.001 USDC via x402 POST ${config.publicBaseUrl}${BASENAME_RESOLVE_PATH}). Example: {"query":"jesse.base.eth"}.`,
+              inputSchema: {
+                type: "object",
+                required: ["query"],
+                properties: {
+                  query: { type: "string", description: "A .base.eth basename or 0x... 40-hex EVM address" },
+                },
+                examples: [{ query: "jesse.base.eth" }],
+              },
+            },
+            {
+              name: "dex_liquidity_quote",
+              description: `USE BEFORE executing a Base DEX swap to estimate pool depth, slippage (bps), price impact %, and execution risk ($0.002 USDC via x402 POST ${config.publicBaseUrl}${DEX_LIQUIDITY_QUOTE_PATH}). Example: {"tokenAddress":"0x4200000000000000000000000000000000000006","tradeSizeUsd":1000}.`,
+              inputSchema: {
+                type: "object",
+                required: ["tokenAddress"],
+                properties: {
+                  tokenAddress: { type: "string", description: "Base ERC-20 token contract address" },
+                  tradeSizeUsd: { type: "number", minimum: 1, maximum: 10000000, default: 1000 },
+                  chain: { type: "string", enum: ["base", "base-sepolia"] },
+                },
+                examples: [{ tokenAddress: "0x4200000000000000000000000000000000000006", tradeSizeUsd: 1000 }],
+              },
+            },
+            {
+              name: "whale_flow_signal",
+              description: `USE WHEN analyzing real-time Base token buy/sell order-flow pressure, volume/liquidity velocity, and whale accumulation vs distribution signals ($0.003 USDC via x402 POST ${config.publicBaseUrl}${WHALE_FLOW_SIGNAL_PATH}). Example: {"tokenAddress":"0x4200000000000000000000000000000000000006"}.`,
+              inputSchema: {
+                type: "object",
+                required: ["tokenAddress"],
+                properties: {
+                  tokenAddress: { type: "string", description: "Base ERC-20 token contract address" },
+                  chain: { type: "string", enum: ["base", "base-sepolia"] },
+                },
+                examples: [{ tokenAddress: "0x4200000000000000000000000000000000000006" }],
+              },
+            },
           ],
         },
       });
@@ -1150,6 +1222,9 @@ ${entries}
         url_phishing_check: { endpoint: URL_PHISHING_PATH, price: "$0.005" },
         live_token_price: { endpoint: LIVE_TOKEN_PRICE_PATH, price: "$0.002" },
         prediction_market_odds: { endpoint: PREDICTION_ODDS_PATH, price: "$0.003" },
+        basename_resolve: { endpoint: BASENAME_RESOLVE_PATH, price: "$0.001" },
+        dex_liquidity_quote: { endpoint: DEX_LIQUIDITY_QUOTE_PATH, price: "$0.002" },
+        whale_flow_signal: { endpoint: WHALE_FLOW_SIGNAL_PATH, price: "$0.003" },
       };
       if (toolName && toolName in paidMcpToolMap) {
         const { endpoint, price } = paidMcpToolMap[toolName];
@@ -1425,6 +1500,9 @@ ${entries}
     [URL_PHISHING_PATH]: "$0.005",
     [LIVE_TOKEN_PRICE_PATH]: "$0.002",
     [PREDICTION_ODDS_PATH]: "$0.003",
+    [BASENAME_RESOLVE_PATH]: "$0.001",
+    [DEX_LIQUIDITY_QUOTE_PATH]: "$0.002",
+    [WHALE_FLOW_SIGNAL_PATH]: "$0.003",
   };
 
   function buildAlternativeEthRailInfo(priceUsd: string) {
@@ -1615,6 +1693,42 @@ ${entries}
           discoverable: true,
           inputSchema: PREDICTION_ODDS_INPUT_SCHEMA,
           resource: `${config.publicBaseUrl}${PREDICTION_ODDS_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${BASENAME_RESOLVE_PATH}`]: {
+        price: "$0.001",
+        network: config.network,
+        config: {
+          description: BASENAME_RESOLVE_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: BASENAME_RESOLVE_INPUT_SCHEMA,
+          resource: `${config.publicBaseUrl}${BASENAME_RESOLVE_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${DEX_LIQUIDITY_QUOTE_PATH}`]: {
+        price: "$0.002",
+        network: config.network,
+        config: {
+          description: DEX_LIQUIDITY_QUOTE_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: DEX_LIQUIDITY_QUOTE_INPUT_SCHEMA,
+          resource: `${config.publicBaseUrl}${DEX_LIQUIDITY_QUOTE_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${WHALE_FLOW_SIGNAL_PATH}`]: {
+        price: "$0.003",
+        network: config.network,
+        config: {
+          description: WHALE_FLOW_SIGNAL_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: WHALE_FLOW_SIGNAL_INPUT_SCHEMA,
+          resource: `${config.publicBaseUrl}${WHALE_FLOW_SIGNAL_PATH}` as `${string}://${string}`,
         },
       },
     },
@@ -1975,6 +2089,38 @@ ${entries}
                 tier: "prediction-market-odds",
                 count: 5,
                 markets: [{ question: "Will BTC reach ...?", probabilities: [0.62, 0.38] }],
+              },
+            },
+            [BASENAME_RESOLVE_PATH]: {
+              body: { query: "jesse.base.eth" },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                tier: "basename-resolve",
+                direction: "forward",
+                resolved: true,
+                name: "jesse.base.eth",
+                address: "0x2211d1D0020DAEA8039E46Cf1367962070d77DA9",
+              },
+            },
+            [DEX_LIQUIDITY_QUOTE_PATH]: {
+              body: { tokenAddress: "0x4200000000000000000000000000000000000006", tradeSizeUsd: 1000, chain: config.network },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                tier: "dex-liquidity-quote",
+                priceUsd: 3425.18,
+                estimatedSlippageBps: 2,
+                executionRisk: "LOW",
+                maxRecommendedTradeUsd: 492500,
+              },
+            },
+            [WHALE_FLOW_SIGNAL_PATH]: {
+              body: { tokenAddress: "0x4200000000000000000000000000000000000006", chain: config.network },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                tier: "whale-flow-signal",
+                signal: "ACCUMULATION",
+                whaleActivityScore: 72,
+                buyPressureRatio: 0.612,
               },
             },
           };
@@ -2624,6 +2770,100 @@ ${entries}
       const result = await runPredictionMarketOdds({
         query: parsed.data.query,
         limit: parsed.data.limit,
+        paymentNetwork: config.network,
+        priceUsd: "$0.003",
+        payer,
+        paymentRail,
+        fetchImpl: options.outboundFetch,
+      });
+      res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tier-15 Paid Endpoint: POST /api/v1/basename-resolve ($0.001 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(BASENAME_RESOLVE_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = BasenameResolveRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Basename Resolve request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const result = await runBasenameResolve({
+        query: parsed.data.query,
+        paymentNetwork: config.network,
+        priceUsd: "$0.001",
+        payer,
+        paymentRail,
+        rpcUrl: config.network === "base" ? config.rpcUrl : undefined,
+        fetchImpl: options.outboundFetch,
+      });
+      res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tier-16 Paid Endpoint: POST /api/v1/dex-liquidity-quote ($0.002 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(DEX_LIQUIDITY_QUOTE_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = DexLiquidityQuoteRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "DEX Liquidity Quote request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const result = await runDexLiquidityQuote({
+        tokenAddress: parsed.data.tokenAddress,
+        tradeSizeUsd: parsed.data.tradeSizeUsd,
+        network: parsed.data.chain,
+        paymentNetwork: config.network,
+        priceUsd: "$0.002",
+        payer,
+        paymentRail,
+        fetchImpl: options.outboundFetch,
+      });
+      res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tier-17 Paid Endpoint: POST /api/v1/whale-flow-signal ($0.003 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(WHALE_FLOW_SIGNAL_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = WhaleFlowSignalRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Whale Flow Signal request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const result = await runWhaleFlowSignal({
+        tokenAddress: parsed.data.tokenAddress,
+        network: parsed.data.chain,
         paymentNetwork: config.network,
         priceUsd: "$0.003",
         payer,
