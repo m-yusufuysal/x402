@@ -6,6 +6,7 @@ import {
   type Hex,
   createPublicClient,
   decodeAbiParameters,
+  encodeFunctionData,
   fallback,
   formatEther,
   formatUnits,
@@ -2911,7 +2912,15 @@ const ARB_WHITELISTED_ROUTERS = {
   uniswapV3SwapRouter02: "0x2626664c2603336E57B271c5C0b26F421741e481",
   aerodromeSlipstream: "0xBE6D8f0d05cC4be24d5167a3eF062215bE6D18a5",
   aerodromeV2: "0xcF77a3Ba9A5CA399B7c97c74d54e5b1Beb874E43",
+  kyberSwapRouterBase: "0x6131B5fae19EA4f9D964eAc0408E4408b66337b5",
+  odosV2RouterBase: "0x19cEeAd7105607Cd444F5ad10dd51356436095a1",
 } as const;
+const ARB_WHITELISTED_ROUTER_SET = new Set(
+  Object.values(ARB_WHITELISTED_ROUTERS).map((a) => a.toLowerCase())
+);
+const ARB_PUBLIC_EXECUTOR_ABI = parseAbi([
+  "function executeArb((address loanToken,address midToken,uint256 flashLoanAmount,uint256 minMidOut,address router1,bytes calldata1,address router2,bytes calldata2,uint256 minProfit,uint256 maxBlock,address recipient) params) external",
+]);
 const ARB_ENTRYPOINT =
   "executeArb((address,address,uint256,uint256,address,bytes,address,bytes,uint256,uint256,address))" as const;
 const ARB_ESTIMATED_DEX_FEES_BPS = 60;
@@ -3035,6 +3044,13 @@ export async function runArbSpreadScanner(params: {
     callerShareBps: 10_000 - params.arbProtocolFeeBps,
     entrypoint: ARB_ENTRYPOINT,
     whitelistedRouters: { ...ARB_WHITELISTED_ROUTERS },
+    verifiedSources: params.arbExecutorAddress
+      ? {
+          sourcify: `https://repo.sourcify.dev/8453/${params.arbExecutorAddress}`,
+          blockscout: `https://base.blockscout.com/address/${params.arbExecutorAddress}`,
+        }
+      : null,
+    simulateEndpoint: "/api/v1/arb-simulate",
   };
 
   const corePayload = {
@@ -3078,6 +3094,596 @@ export async function runArbSpreadScanner(params: {
       costUsd: params.priceUsd,
       protectedAgainst: ["unprofitable-arb-execution", "gas-burn-on-negative-spread"],
       humanReadableReason: `Paid ${params.priceUsd} for Base cross-DEX arb spread scan on ${targetSymbol} ($${params.tradeSizeUsd} size -> ${grossSpreadBps} bps gross, ${estimatedNetSpreadBps} bps net, actionable: ${actionable}).`,
+      attestationRef: payloadHash,
+    },
+    billing: {
+      protocol: "x402" as const,
+      paymentRail: params.paymentRail,
+      network: params.paymentNetwork,
+      costUsd: params.priceUsd,
+      latencyMs,
+      payer: params.payer,
+    },
+  };
+}
+
+// ============================================================================
+// 15. POST /api/v1/web-extract-md ($0.002 USDC) — HTML-to-Markdown Web Extractor
+// ============================================================================
+export async function runWebExtractMarkdown(params: {
+  url: string;
+  maxChars: number;
+  includeLinks: boolean;
+  paymentNetwork: SupportedBaseNetwork;
+  priceUsd: string;
+  payer: string | null;
+  paymentRail: "x402-usdc" | "eth-tx" | "weth-tx";
+  dnsLookup?: DnsLookupFn;
+  fetchImpl?: typeof fetch;
+}) {
+  const startedAt = Date.now();
+  const safeUrl = await assertSafePublicUrlWithDns(params.url, params.dnsLookup);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5_500);
+
+  let rawHtml = "";
+  let httpStatus = 0;
+  let finalUrlStr = safeUrl.toString();
+  try {
+    const { res, finalUrl } = await safePublicFetch(
+      safeUrl.toString(),
+      {
+        signal: controller.signal,
+        headers: {
+          Accept: "text/markdown,text/html;q=0.9,application/xhtml+xml;q=0.8,text/plain;q=0.7",
+          "User-Agent": "BaseGuard-WebExtractMd/1.9",
+        },
+      },
+      { dnsLookup: params.dnsLookup, fetchImpl: params.fetchImpl }
+    );
+    httpStatus = res.status;
+    finalUrlStr = finalUrl.toString();
+    rawHtml = await readResponseTextBounded(res, 512_000);
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const titleMatch = rawHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const descMatch = rawHtml.match(/<meta[^>]+name=["']description["'][^>]+content=["']([\s\S]*?)["']/i);
+  const title = titleMatch ? titleMatch[1].replace(/\s+/g, " ").trim() : null;
+  const description = descMatch ? descMatch[1].replace(/\s+/g, " ").trim() : null;
+
+  const links: Array<{ text: string; href: string }> = [];
+  if (params.includeLinks) {
+    const linkRe = /<a\b[^>]*href=["']([^"'#][^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = linkRe.exec(rawHtml)) !== null && links.length < 40) {
+      const hrefRaw = m[1].trim();
+      const text = m[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+      if (!hrefRaw || hrefRaw.startsWith("javascript:")) continue;
+      try {
+        const resolved = new URL(hrefRaw, finalUrlStr).toString();
+        if (resolved.startsWith("http://") || resolved.startsWith("https://")) {
+          links.push({ text: text.slice(0, 120) || resolved, href: resolved });
+        }
+      } catch {
+        // Ignore malformed relative href
+      }
+    }
+  }
+
+  let md = rawHtml
+    .replace(/<script[\s\S]*?<\/script>/gi, "\n")
+    .replace(/<style[\s\S]*?<\/style>/gi, "\n")
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, "\n")
+    .replace(/<svg[\s\S]*?<\/svg>/gi, "\n")
+    .replace(/<!--[\s\S]*?-->/g, "\n")
+    .replace(/<h1[^>]*>([\s\S]*?)<\/h1>/gi, "\n# $1\n")
+    .replace(/<h2[^>]*>([\s\S]*?)<\/h2>/gi, "\n## $1\n")
+    .replace(/<h3[^>]*>([\s\S]*?)<\/h3>/gi, "\n### $1\n")
+    .replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, "\n- $1")
+    .replace(/<(p|div|section|article|tr|br|hr)[^>]*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+  if (title && !md.startsWith(`# ${title}`)) {
+    md = `# ${title}\n\n${md}`;
+  }
+  const markdown = md.slice(0, params.maxChars);
+  const rawEstimatedTokens = Math.ceil(rawHtml.length / 4);
+  const cleanEstimatedTokens = Math.ceil(markdown.length / 4);
+  const tokensSaved = Math.max(0, rawEstimatedTokens - cleanEstimatedTokens);
+  const promptInjectionSignals = detectPromptInjection(rawHtml, markdown);
+
+  const corePayload = {
+    tier: "web-extract-md" as const,
+    url: finalUrlStr,
+    httpStatus,
+    metadata: { title, description },
+    tokenSavings: {
+      rawEstimatedTokens,
+      cleanEstimatedTokens,
+      tokensSaved,
+      compressionRatio:
+        rawEstimatedTokens > 0 ? Number((cleanEstimatedTokens / rawEstimatedTokens).toFixed(3)) : 1,
+    },
+    promptInjectionSignals,
+    markdown,
+    ...(params.includeLinks ? { links } : {}),
+  };
+
+  const payloadHash = sha256Payload(corePayload);
+  const latencyMs = Date.now() - startedAt;
+
+  return {
+    schemaVersion: "1.0.0" as const,
+    deterministic: true as const,
+    ...corePayload,
+    latencyMs,
+    attestation: { algorithm: "sha256" as const, payloadHash, auditedAt: new Date().toISOString() },
+    ownerJustification: {
+      costUsd: params.priceUsd,
+      protectedAgainst: ["html-token-burn", "ssrf-dns-rebinding", "indirect-prompt-injection"],
+      humanReadableReason: `Paid ${params.priceUsd} to convert ${safeUrl.hostname} into structured Markdown, saving ~${tokensSaved} LLM input tokens.`,
+      attestationRef: payloadHash,
+    },
+    billing: {
+      protocol: "x402" as const,
+      paymentRail: params.paymentRail,
+      network: params.paymentNetwork,
+      costUsd: params.priceUsd,
+      latencyMs,
+      payer: params.payer,
+    },
+  };
+}
+
+// ============================================================================
+// 16. POST /api/v1/base-rpc-read ($0.001 USDC) — Zero-API-Key Base RPC Bridge
+// ============================================================================
+export async function runBaseRpcRead(params: {
+  method:
+    | "eth_blockNumber"
+    | "eth_getBalance"
+    | "eth_getCode"
+    | "eth_getTransactionCount"
+    | "eth_gasPrice"
+    | "eth_call"
+    | "eth_feeHistory"
+    | "eth_getLogs";
+  rpcParams: unknown[];
+  network: SupportedBaseNetwork;
+  paymentNetwork: SupportedBaseNetwork;
+  priceUsd: string;
+  payer: string | null;
+  paymentRail: "x402-usdc" | "eth-tx" | "weth-tx";
+  rpcUrl?: string;
+  fetchImpl?: typeof fetch;
+}) {
+  const startedAt = Date.now();
+  const netMeta = BASE_NETWORKS[params.network];
+
+  if (params.method === "eth_getLogs" && params.rpcParams[0] && typeof params.rpcParams[0] === "object") {
+    const filter = params.rpcParams[0] as Record<string, unknown>;
+    const fromHex = typeof filter.fromBlock === "string" ? filter.fromBlock : "";
+    const toHex = typeof filter.toBlock === "string" ? filter.toBlock : "";
+    if (/^0x[0-9a-f]+$/i.test(fromHex) && /^0x[0-9a-f]+$/i.test(toHex)) {
+      const span = BigInt(toHex) - BigInt(fromHex);
+      if (span < 0n || span > 2_000n) {
+        throw new Error("eth_getLogs block range must be between 0 and 2000 blocks.");
+      }
+    }
+  }
+
+  const urls =
+    params.network === "base"
+      ? Array.from(
+          new Set([
+            ...(params.rpcUrl ? [params.rpcUrl] : []),
+            "https://mainnet.base.org",
+            "https://base-rpc.publicnode.com",
+            "https://base.llamarpc.com",
+          ])
+        )
+      : Array.from(
+          new Set([
+            ...(params.rpcUrl ? [params.rpcUrl] : []),
+            "https://sepolia.base.org",
+            "https://base-sepolia-rpc.publicnode.com",
+          ])
+        );
+
+  const fetcher = params.fetchImpl ?? fetch;
+  let rpcResult: unknown = null;
+  let lastErr = "All Base RPC endpoints failed";
+  let succeeded = false;
+
+  for (const url of urls) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4_500);
+    try {
+      const r = await fetcher(url, {
+        method: "POST",
+        signal: controller.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: params.method, params: params.rpcParams }),
+      });
+      if (!r.ok) {
+        lastErr = `RPC HTTP ${r.status}`;
+        continue;
+      }
+      const json = (await r.json()) as { result?: unknown; error?: { code?: number; message?: string } };
+      if (json.error) {
+        lastErr = `RPC error ${json.error.code ?? ""}: ${json.error.message ?? "execution reverted"}`;
+        if (json.error.code === 3 || /revert/i.test(json.error.message || "")) {
+          rpcResult = { rpcError: json.error };
+          succeeded = true;
+          break;
+        }
+        continue;
+      }
+      rpcResult = json.result ?? null;
+      succeeded = true;
+      break;
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : String(err);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  if (!succeeded) {
+    throw new UpstreamDataUnavailableError(
+      "base-rpc-read",
+      `Base JSON-RPC unavailable (${lastErr}); payment was not settled.`
+    );
+  }
+
+  const corePayload = {
+    tier: "base-rpc-read" as const,
+    chain: params.network,
+    chainId: netMeta.chainId,
+    method: params.method,
+    result: rpcResult,
+  };
+
+  const payloadHash = sha256Payload(corePayload);
+  const latencyMs = Date.now() - startedAt;
+
+  return {
+    schemaVersion: "1.0.0" as const,
+    deterministic: true as const,
+    ...corePayload,
+    latencyMs,
+    attestation: { algorithm: "sha256" as const, payloadHash, auditedAt: new Date().toISOString() },
+    ownerJustification: {
+      costUsd: params.priceUsd,
+      protectedAgainst: ["rpc-rate-limit-failure", "unverified-onchain-state"],
+      humanReadableReason: `Paid ${params.priceUsd} for direct Base ${params.method} JSON-RPC read without API key overhead.`,
+      attestationRef: payloadHash,
+    },
+    billing: {
+      protocol: "x402" as const,
+      paymentRail: params.paymentRail,
+      network: params.paymentNetwork,
+      costUsd: params.priceUsd,
+      latencyMs,
+      payer: params.payer,
+    },
+  };
+}
+
+// ============================================================================
+// 17. POST /api/v1/defi-yield-radar ($0.004 USDC) — Risk-Adjusted DeFi Yield Radar
+// ============================================================================
+export async function runDefiYieldRadar(params: {
+  chain: string;
+  minTvlUsd: number;
+  stablecoinOnly: boolean;
+  limit: number;
+  paymentNetwork: SupportedBaseNetwork;
+  priceUsd: string;
+  payer: string | null;
+  paymentRail: "x402-usdc" | "eth-tx" | "weth-tx";
+  fetchImpl?: typeof fetch;
+}) {
+  const startedAt = Date.now();
+  const normChain = params.chain.trim().toLowerCase();
+  const cacheKey = `yieldradar:${normChain}:${params.minTvlUsd}:${params.stablecoinOnly}:${params.limit}`;
+  const cached = hotCacheGet<{ corePayload: any; payloadHash: string }>(cacheKey);
+  if (cached) {
+    const latencyMs = Date.now() - startedAt;
+    return {
+      schemaVersion: "1.0.0" as const,
+      deterministic: true as const,
+      ...cached.corePayload,
+      latencyMs,
+      attestation: { algorithm: "sha256" as const, payloadHash: cached.payloadHash, auditedAt: new Date().toISOString() },
+      ownerJustification: {
+        costUsd: params.priceUsd,
+        protectedAgainst: ["mercenary-apy-traps", "illiquid-yield-pools"],
+        humanReadableReason: `Paid ${params.priceUsd} for risk-adjusted DeFi yield scan (${cached.corePayload.count} pools returned).`,
+        attestationRef: cached.payloadHash,
+      },
+      billing: {
+        protocol: "x402" as const,
+        paymentRail: params.paymentRail,
+        network: params.paymentNetwork,
+        costUsd: params.priceUsd,
+        latencyMs,
+        payer: params.payer,
+        cacheHit: true,
+      },
+    };
+  }
+
+  const fetcher = params.fetchImpl ?? fetch;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 7_000);
+  let rawPools: Array<{
+    pool?: string;
+    chain?: string;
+    project?: string;
+    symbol?: string;
+    tvlUsd?: number;
+    apy?: number;
+    apyBase?: number | null;
+    apyReward?: number | null;
+    stablecoin?: boolean;
+    ilRisk?: string;
+  }> = [];
+
+  try {
+    const r = await fetcher("https://yields.llama.fi/pools", {
+      signal: controller.signal,
+      headers: { Accept: "application/json" },
+    });
+    if (!r.ok) {
+      throw new UpstreamDataUnavailableError(
+        "defi-yield-radar",
+        "Live yield telemetry engine temporarily unavailable; payment was not settled."
+      );
+    }
+    const json = (await r.json()) as { data?: typeof rawPools };
+    rawPools = Array.isArray(json.data) ? json.data : [];
+  } catch (err) {
+    if (err instanceof UpstreamDataUnavailableError) throw err;
+    throw new UpstreamDataUnavailableError(
+      "defi-yield-radar",
+      "Live yield telemetry engine timed out; payment was not settled."
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const filtered = rawPools
+    .filter((p) => {
+      const chainMatch = normChain === "all" || (p.chain || "").toLowerCase() === normChain;
+      const tvlOk = typeof p.tvlUsd === "number" && p.tvlUsd >= params.minTvlUsd;
+      const apyOk = typeof p.apy === "number" && p.apy > 0.1 && p.apy < 500;
+      const stableOk = !params.stablecoinOnly || Boolean(p.stablecoin);
+      return chainMatch && tvlOk && apyOk && stableOk;
+    })
+    .map((p) => {
+      const tvlUsd = Math.round((p.tvlUsd ?? 0) * 100) / 100;
+      const apy = Math.round((p.apy ?? 0) * 100) / 100;
+      const apyBase = Math.round((p.apyBase ?? 0) * 100) / 100;
+      const apyReward = Math.round((p.apyReward ?? 0) * 100) / 100;
+      const baseRatio = apy > 0 ? Math.min(1, Math.max(0, apyBase / apy)) : 0;
+      const tvlBoost = Math.min(1.5, Math.log10(Math.max(tvlUsd, 10_000)) / 6);
+      const ilPenalty = p.ilRisk === "yes" ? 0.8 : 1.0;
+      const riskAdjustedYieldScore = Math.round(apy * (0.5 + 0.5 * baseRatio) * tvlBoost * ilPenalty * 100) / 100;
+      return {
+        poolId: p.pool || "",
+        chain: p.chain || params.chain,
+        protocol: p.project || "unknown",
+        symbol: p.symbol || "UNKNOWN",
+        tvlUsd,
+        apyPct: apy,
+        organicBaseApyPct: apyBase,
+        rewardEmissionApyPct: apyReward,
+        stablecoin: Boolean(p.stablecoin),
+        impermanentLossRisk: p.ilRisk || "unknown",
+        riskAdjustedYieldScore,
+      };
+    })
+    .sort((a, b) => b.riskAdjustedYieldScore - a.riskAdjustedYieldScore)
+    .slice(0, params.limit);
+
+  const corePayload = {
+    tier: "defi-yield-radar" as const,
+    engine: "BaseGuard Multi-Signal Yield Engine",
+    filters: {
+      chain: params.chain,
+      minTvlUsd: params.minTvlUsd,
+      stablecoinOnly: params.stablecoinOnly,
+      limit: params.limit,
+    },
+    count: filtered.length,
+    pools: filtered,
+  };
+
+  const payloadHash = sha256Payload(corePayload);
+  hotCacheSet(cacheKey, { corePayload, payloadHash }, 60_000);
+  const latencyMs = Date.now() - startedAt;
+
+  return {
+    schemaVersion: "1.0.0" as const,
+    deterministic: true as const,
+    ...corePayload,
+    latencyMs,
+    attestation: { algorithm: "sha256" as const, payloadHash, auditedAt: new Date().toISOString() },
+    ownerJustification: {
+      costUsd: params.priceUsd,
+      protectedAgainst: ["mercenary-apy-traps", "illiquid-yield-pools"],
+      humanReadableReason: `Paid ${params.priceUsd} for BaseGuard Multi-Signal Yield scan on ${params.chain} (${filtered.length} pools ranked by risk-adjusted APY).`,
+      attestationRef: payloadHash,
+    },
+    billing: {
+      protocol: "x402" as const,
+      paymentRail: params.paymentRail,
+      network: params.paymentNetwork,
+      costUsd: params.priceUsd,
+      latencyMs,
+      payer: params.payer,
+    },
+  };
+}
+
+// ============================================================================
+// 18. POST /api/v1/arb-simulate ($0.001 USDC) — Zero-Revert Flashloan Simulator
+// ============================================================================
+export async function runArbSimulate(params: {
+  loanToken: string;
+  midToken: string;
+  flashLoanAmountWei: string;
+  minMidOutWei: string;
+  router1: string;
+  calldata1: Hex;
+  router2: string;
+  calldata2: Hex;
+  minProfitWei: string;
+  maxBlock: number;
+  recipient?: string;
+  from?: string;
+  network: SupportedBaseNetwork;
+  paymentNetwork: SupportedBaseNetwork;
+  priceUsd: string;
+  arbExecutorAddress: string | null;
+  arbProtocolFeeBps: number;
+  payer: string | null;
+  paymentRail: "x402-usdc" | "eth-tx" | "weth-tx";
+  rpcUrl?: string;
+}) {
+  const startedAt = Date.now();
+  const netMeta = BASE_NETWORKS[params.network];
+  const executorAddress = params.arbExecutorAddress
+    ? getAddress(params.arbExecutorAddress)
+    : "0x0896cde48eC73D5d452d0F4946bE4FF0Af8bc937";
+  const loanToken = getAddress(params.loanToken);
+  const midToken = getAddress(params.midToken);
+  const router1 = getAddress(params.router1);
+  const router2 = getAddress(params.router2);
+  const recipient = getAddress(
+    params.recipient || params.from || "0x0000000000000000000000000000000000000000"
+  );
+  const simFrom = getAddress(params.from || params.payer || recipient);
+
+  const router1Whitelisted = ARB_WHITELISTED_ROUTER_SET.has(router1.toLowerCase());
+  const router2Whitelisted = ARB_WHITELISTED_ROUTER_SET.has(router2.toLowerCase());
+  const sameToken = loanToken.toLowerCase() === midToken.toLowerCase();
+
+  const calldata = encodeFunctionData({
+    abi: ARB_PUBLIC_EXECUTOR_ABI,
+    functionName: "executeArb",
+    args: [
+      {
+        loanToken,
+        midToken,
+        flashLoanAmount: BigInt(params.flashLoanAmountWei),
+        minMidOut: BigInt(params.minMidOutWei),
+        router1,
+        calldata1: params.calldata1,
+        router2,
+        calldata2: params.calldata2,
+        minProfit: BigInt(params.minProfitWei),
+        maxBlock: BigInt(params.maxBlock),
+        recipient,
+      },
+    ],
+  });
+
+  let willRevert = false;
+  let simulationStatus: "SIMULATED_OK" | "SIMULATED_REVERT" | "PRECHECK_FAILED" | "RPC_UNAVAILABLE" =
+    "SIMULATED_OK";
+  let revertReason: string | null = null;
+  let estimatedGasLimit: string | null = null;
+
+  if (sameToken) {
+    willRevert = true;
+    simulationStatus = "PRECHECK_FAILED";
+    revertReason = "SameToken(): loanToken and midToken must differ.";
+  } else if (!router1Whitelisted || !router2Whitelisted) {
+    willRevert = true;
+    simulationStatus = "PRECHECK_FAILED";
+    revertReason = `RouterNotAllowed(): non-whitelisted router (${!router1Whitelisted ? router1 : router2}).`;
+  } else {
+    const client = makeClient(params.network, params.rpcUrl);
+    try {
+      await client.call({
+        account: simFrom,
+        to: executorAddress,
+        data: calldata,
+      });
+      const gasEst = await client
+        .estimateGas({ account: simFrom, to: executorAddress, data: calldata })
+        .catch(() => 320_000n);
+      estimatedGasLimit = gasEst.toString();
+      simulationStatus = "SIMULATED_OK";
+      willRevert = false;
+    } catch (err) {
+      willRevert = true;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/fetch failed|timeout|429|503/i.test(msg)) {
+        simulationStatus = "RPC_UNAVAILABLE";
+      } else {
+        simulationStatus = "SIMULATED_REVERT";
+      }
+      revertReason = msg.slice(0, 240);
+    }
+  }
+
+  const corePayload = {
+    tier: "arb-simulate" as const,
+    chain: params.network,
+    chainId: netMeta.chainId,
+    executorContract: executorAddress,
+    verifiedSources: {
+      sourcify: `https://repo.sourcify.dev/8453/${executorAddress}`,
+      blockscout: `https://base.blockscout.com/address/${executorAddress}`,
+    },
+    prechecks: {
+      sameToken,
+      router1Whitelisted,
+      router2Whitelisted,
+      protocolFeeBps: params.arbProtocolFeeBps,
+      callerShareBps: 10_000 - params.arbProtocolFeeBps,
+    },
+    simulation: {
+      status: simulationStatus,
+      willRevert,
+      revertReason,
+      estimatedGasLimit,
+      safeToBroadcast: !willRevert && simulationStatus === "SIMULATED_OK",
+    },
+    transaction: {
+      to: executorAddress,
+      from: simFrom,
+      value: "0",
+      data: calldata,
+    },
+  };
+
+  const payloadHash = sha256Payload(corePayload);
+  const latencyMs = Date.now() - startedAt;
+
+  return {
+    schemaVersion: "1.0.0" as const,
+    deterministic: true as const,
+    ...corePayload,
+    latencyMs,
+    attestation: { algorithm: "sha256" as const, payloadHash, auditedAt: new Date().toISOString() },
+    ownerJustification: {
+      costUsd: params.priceUsd,
+      protectedAgainst: ["failed-flashloan-gas-burn", "unwhitelisted-router-revert"],
+      humanReadableReason: `Paid ${params.priceUsd} for BaseGuardPublicArbExecutor pre-broadcast eth_call simulation (safeToBroadcast: ${corePayload.simulation.safeToBroadcast}).`,
       attestationRef: payloadHash,
     },
     billing: {

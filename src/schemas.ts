@@ -157,6 +157,65 @@ export const ArbSpreadScannerRequestSchema = z.preprocess(
 
 export type ArbSpreadScannerRequest = z.infer<typeof ArbSpreadScannerRequestSchema>;
 
+export const WebExtractMdRequestSchema = z.object({
+  url: z.string().trim().url("Must be a valid http(s) URL"),
+  maxChars: z.number().int().min(500).max(40_000).optional().default(12_000),
+  includeLinks: z.boolean().optional().default(true),
+});
+
+export type WebExtractMdRequest = z.infer<typeof WebExtractMdRequestSchema>;
+
+const ALLOWED_RPC_READ_METHODS = [
+  "eth_blockNumber",
+  "eth_getBalance",
+  "eth_getCode",
+  "eth_getTransactionCount",
+  "eth_gasPrice",
+  "eth_call",
+  "eth_feeHistory",
+  "eth_getLogs",
+] as const;
+
+export const BaseRpcReadRequestSchema = z.object({
+  method: z.enum(ALLOWED_RPC_READ_METHODS),
+  params: z.array(z.unknown()).max(8).optional().default([]),
+  chain: z.enum(["base-sepolia", "base"]).optional().default("base"),
+});
+
+export type BaseRpcReadRequest = z.infer<typeof BaseRpcReadRequestSchema>;
+
+export const DefiYieldRadarRequestSchema = z.object({
+  chain: z.string().trim().min(2).max(32).optional().default("Base"),
+  minTvlUsd: z.number().min(10_000).max(1_000_000_000).optional().default(100_000),
+  stablecoinOnly: z.boolean().optional().default(false),
+  limit: z.number().int().min(1).max(20).optional().default(10),
+});
+
+export type DefiYieldRadarRequest = z.infer<typeof DefiYieldRadarRequestSchema>;
+
+const HexBytesSchema = z
+  .string()
+  .trim()
+  .regex(/^0x([a-fA-F0-9]{2})*$/, "Must be valid 0x-prefixed even-length hex bytes");
+
+export const ArbSimulateRequestSchema = z.object({
+  loanToken: EvmAddressSchema,
+  midToken: EvmAddressSchema,
+  flashLoanAmountWei: z.string().trim().regex(/^\d+$/, "flashLoanAmountWei must be an integer string"),
+  minMidOutWei: z.string().trim().regex(/^\d+$/, "minMidOutWei must be an integer string").optional().default("1"),
+  router1: EvmAddressSchema,
+  calldata1: HexBytesSchema.optional().default("0x"),
+  router2: EvmAddressSchema,
+  calldata2: HexBytesSchema.optional().default("0x"),
+  minProfitWei: z.string().trim().regex(/^\d+$/, "minProfitWei must be an integer string").optional().default("1"),
+  maxBlock: z.number().int().min(0).optional().default(0),
+  recipient: EvmAddressSchema.optional(),
+  from: EvmAddressSchema.optional(),
+  chain: z.enum(["base-sepolia", "base"]).optional().default("base"),
+});
+
+export type ArbSimulateRequest = z.infer<typeof ArbSimulateRequestSchema>;
+
 export type RiskSeverity = "INFO" | "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
 export type RiskVerdict = "SAFE" | "CAUTION" | "HIGH_RISK" | "CRITICAL";
 export type SignalRiskLevel = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
@@ -357,6 +416,19 @@ export const BASENAME_RESOLVE_PATH = "/api/v1/basename-resolve";
 export const DEX_LIQUIDITY_QUOTE_PATH = "/api/v1/dex-liquidity-quote";
 export const WHALE_FLOW_SIGNAL_PATH = "/api/v1/whale-flow-signal";
 export const ARB_SPREAD_SCANNER_PATH = "/api/v1/arb-spread-scanner";
+export const WEB_EXTRACT_MD_PATH = "/api/v1/web-extract-md";
+export const BASE_RPC_READ_PATH = "/api/v1/base-rpc-read";
+export const DEFI_YIELD_RADAR_PATH = "/api/v1/defi-yield-radar";
+export const ARB_SIMULATE_PATH = "/api/v1/arb-simulate";
+
+export const WEB_EXTRACT_MD_DESCRIPTION =
+  "SSRF-safe HTML-to-clean-Markdown web extractor ($0.002 USDC via x402 or ETH/WETH). Converts any public web page into structured LLM Markdown with headings, links, metadata, indirect prompt-injection screening, and token-savings telemetry.";
+export const BASE_RPC_READ_DESCRIPTION =
+  "Zero-API-key Base Mainnet read-only JSON-RPC bridge ($0.001 USDC via x402 or ETH/WETH). Executes eth_blockNumber, eth_getBalance, eth_getCode, eth_call, eth_gasPrice, eth_feeHistory, eth_getTransactionCount, and bounded eth_getLogs with SHA-256 + Ed25519 attestation.";
+export const DEFI_YIELD_RADAR_DESCRIPTION =
+  "Live Base & multi-chain DeFi yield radar ($0.004 USDC via x402 or ETH/WETH). Ranks active liquidity pools by risk-adjusted APY, TVL, stablecoin safety, and organic base yield vs reward emissions.";
+export const ARB_SIMULATE_DESCRIPTION =
+  "Zero-revert eth_call simulation & ABI calldata builder for BaseGuardPublicArbExecutor ($0.001 USDC via x402 or ETH/WETH). Validates whitelisted DEX routers, builds exact executeArb calldata, simulates against Base Mainnet, and decodes revert reasons before wasting gas.";
 
 export const ARB_SPREAD_SCANNER_DESCRIPTION =
   "Cross-DEX Base arbitrage spread scanner & permissionless Morpho Blue 0%-fee flashloan execution blueprint ($0.003 USDC via x402 or ETH/WETH). Compares active Base DEX pools (>= $5k liquidity), computes net spread & profit after DEX fees, slippage, and L2 gas, and returns an atomic 85%/15% profit-share executor blueprint with 12s hot caching and Paid-on-Proof 503 protection.";
@@ -645,6 +717,171 @@ export const ARB_SPREAD_SCANNER_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfi
       required: false,
       description: "Simulated flashloan/arbitrage trade size in USD (100 to 1,000,000, default: 5000).",
       example: 5000,
+    },
+    chain: {
+      type: "string",
+      required: false,
+      enum: ["base-sepolia", "base"],
+      description: "Target Base network (default: base).",
+    },
+  },
+};
+
+export const WEB_EXTRACT_MD_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["inputSchema"]> = {
+  bodyType: "json",
+  bodyFields: {
+    url: {
+      type: "string",
+      required: true,
+      description: "Public http(s) URL to fetch and convert into clean structured Markdown.",
+      example: "https://baseguard.xyz/docs",
+    },
+    maxChars: {
+      type: "number",
+      required: false,
+      description: "Maximum Markdown characters to return (500-40000, default: 12000).",
+      example: 12000,
+    },
+    includeLinks: {
+      type: "boolean",
+      required: false,
+      description: "Include extracted page hyperlinks array (default: true).",
+    },
+  },
+};
+
+export const BASE_RPC_READ_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["inputSchema"]> = {
+  bodyType: "json",
+  bodyFields: {
+    method: {
+      type: "string",
+      required: true,
+      enum: [
+        "eth_blockNumber",
+        "eth_getBalance",
+        "eth_getCode",
+        "eth_getTransactionCount",
+        "eth_gasPrice",
+        "eth_call",
+        "eth_feeHistory",
+        "eth_getLogs",
+      ],
+      description: "Read-only Base JSON-RPC method to execute.",
+      example: "eth_blockNumber",
+    },
+    params: {
+      type: "array",
+      required: false,
+      description: "JSON-RPC method parameters array (max 8 entries).",
+      example: [],
+    },
+    chain: {
+      type: "string",
+      required: false,
+      enum: ["base-sepolia", "base"],
+      description: "Target Base network (default: base).",
+    },
+  },
+};
+
+export const DEFI_YIELD_RADAR_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["inputSchema"]> = {
+  bodyType: "json",
+  bodyFields: {
+    chain: {
+      type: "string",
+      required: false,
+      description: "Target chain filter (e.g. Base, Ethereum, Arbitrum, All; default: Base).",
+      example: "Base",
+    },
+    minTvlUsd: {
+      type: "number",
+      required: false,
+      description: "Minimum pool TVL in USD (10000 to 1000000000, default: 100000).",
+      example: 100000,
+    },
+    stablecoinOnly: {
+      type: "boolean",
+      required: false,
+      description: "Filter strictly to stablecoin yield pools (default: false).",
+    },
+    limit: {
+      type: "number",
+      required: false,
+      description: "Maximum pools to return (1-20, default: 10).",
+      example: 10,
+    },
+  },
+};
+
+export const ARB_SIMULATE_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["inputSchema"]> = {
+  bodyType: "json",
+  bodyFields: {
+    loanToken: {
+      type: "string",
+      required: true,
+      description: "Flashloan borrowed ERC-20 token address (e.g. Base USDC or WETH).",
+      example: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    },
+    midToken: {
+      type: "string",
+      required: true,
+      description: "Intermediate swap token address (must differ from loanToken).",
+      example: "0x4200000000000000000000000000000000000006",
+    },
+    flashLoanAmountWei: {
+      type: "string",
+      required: true,
+      description: "Flashloan amount in base wei units as decimal string.",
+      example: "1000000000",
+    },
+    router1: {
+      type: "string",
+      required: true,
+      description: "Whitelisted Leg-1 Base DEX router address.",
+      example: "0x2626664c2603336E57B271c5C0b26F421741e481",
+    },
+    calldata1: {
+      type: "string",
+      required: false,
+      description: "0x-prefixed hex calldata for Leg-1 router swap.",
+      example: "0x",
+    },
+    router2: {
+      type: "string",
+      required: true,
+      description: "Whitelisted Leg-2 Base DEX router address.",
+      example: "0xBE6D8f0d05cC4be24d5167a3eF062215bE6D18a5",
+    },
+    calldata2: {
+      type: "string",
+      required: false,
+      description: "0x-prefixed hex calldata for Leg-2 router swap.",
+      example: "0x",
+    },
+    minMidOutWei: {
+      type: "string",
+      required: false,
+      description: "Minimum midToken wei expected after Leg 1 (default: 1).",
+    },
+    minProfitWei: {
+      type: "string",
+      required: false,
+      description: "Minimum net profit in loanToken wei (default: 1).",
+    },
+    maxBlock: {
+      type: "number",
+      required: false,
+      description: "Max valid block number (0 for no block deadline).",
+    },
+    recipient: {
+      type: "string",
+      required: false,
+      description: "Optional caller 85% profit recipient address.",
+    },
+    from: {
+      type: "string",
+      required: false,
+      description: "Optional caller address used for eth_call simulation.",
     },
     chain: {
       type: "string",

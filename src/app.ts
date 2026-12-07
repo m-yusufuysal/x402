@@ -1,6 +1,7 @@
 import { dirname, join } from "node:path";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import { paymentMiddleware } from "x402-express";
+import { createAttestationSigner } from "./attestation.js";
 import { OracleCache, RecentFeedStore } from "./cache.js";
 import type { AppConfig } from "./config.js";
 import {
@@ -32,6 +33,10 @@ import {
   type ChainInspector,
 } from "./oracle.js";
 import {
+  ARB_SIMULATE_DESCRIPTION,
+  ARB_SIMULATE_INPUT_SCHEMA,
+  ARB_SIMULATE_PATH,
+  ArbSimulateRequestSchema,
   ARB_SPREAD_SCANNER_DESCRIPTION,
   ARB_SPREAD_SCANNER_INPUT_SCHEMA,
   ARB_SPREAD_SCANNER_PATH,
@@ -40,6 +45,10 @@ import {
   BASE_GAS_ORACLE_DESCRIPTION,
   BASE_GAS_ORACLE_PATH,
   BaseGasOracleRequestSchema,
+  BASE_RPC_READ_DESCRIPTION,
+  BASE_RPC_READ_INPUT_SCHEMA,
+  BASE_RPC_READ_PATH,
+  BaseRpcReadRequestSchema,
   BASENAME_RESOLVE_DESCRIPTION,
   BASENAME_RESOLVE_INPUT_SCHEMA,
   BASENAME_RESOLVE_PATH,
@@ -58,6 +67,10 @@ import {
   DEEP_ENDPOINT_DESCRIPTION,
   DEEP_ENDPOINT_OUTPUT_SCHEMA,
   DEEP_ENDPOINT_PATH,
+  DEFI_YIELD_RADAR_DESCRIPTION,
+  DEFI_YIELD_RADAR_INPUT_SCHEMA,
+  DEFI_YIELD_RADAR_PATH,
+  DefiYieldRadarRequestSchema,
   DEX_LIQUIDITY_QUOTE_DESCRIPTION,
   DEX_LIQUIDITY_QUOTE_INPUT_SCHEMA,
   DEX_LIQUIDITY_QUOTE_PATH,
@@ -90,6 +103,10 @@ import {
   UrlPhishingRequestSchema,
   WALLET_ALPHA_DESCRIPTION,
   WALLET_ALPHA_PATH,
+  WEB_EXTRACT_MD_DESCRIPTION,
+  WEB_EXTRACT_MD_INPUT_SCHEMA,
+  WEB_EXTRACT_MD_PATH,
+  WebExtractMdRequestSchema,
   WHALE_FLOW_SIGNAL_DESCRIPTION,
   WHALE_FLOW_SIGNAL_INPUT_SCHEMA,
   WHALE_FLOW_SIGNAL_PATH,
@@ -104,10 +121,13 @@ import {
   UpstreamDataUnavailableError,
   assertSafePublicUrlWithDns,
   buildFreeSamplesPayload,
+  runArbSimulate,
   runArbSpreadScanner,
   runBaseGasOracle,
+  runBaseRpcRead,
   runBasenameResolve,
   runCleanExtract,
+  runDefiYieldRadar,
   runDexLiquidityQuote,
   runLaunchRadar,
   runLiveTokenPrice,
@@ -116,6 +136,7 @@ import {
   runTxFirewall,
   runUrlPhishingCheck,
   runWalletAlphaProfile,
+  runWebExtractMarkdown,
   runWhaleFlowSignal,
   runX402TrustCheck,
   type DnsLookupFn,
@@ -230,6 +251,10 @@ export function createApp(options: CreateAppOptions): {
     maxTrackedIps: options.rateLimit?.paid?.maxTrackedIps ?? 10_000,
   });
   const bootTime = Date.now();
+  const attestationSigner = createAttestationSigner(
+    config.publicBaseUrl,
+    process.env.BASEGUARD_ATTESTATION_SEED || config.adminApiKey || config.payTo
+  );
 
   const app = express();
   app.disable("x-powered-by");
@@ -246,7 +271,7 @@ export function createApp(options: CreateAppOptions): {
     );
     res.setHeader(
       "Access-Control-Expose-Headers",
-      "PAYMENT-REQUIRED, X-PAYMENT-RESPONSE, PAYMENT-RESPONSE, X-Payment-Verified, X-BaseGuard-Schema-Valid, X-PAYMENT-RAIL, X-Idempotency-Replayed, Idempotency-Key, x-markdown-tokens, Content-Signal, X-RateLimit-Limit, X-RateLimit-Remaining, Retry-After, X-Agent-Card, X-LLMs-Txt, X-x402-Bazaar, X-OpenAPI-Spec, X-Oracle-Latency-Ms, X-Oracle-Cache"
+      "PAYMENT-REQUIRED, X-PAYMENT-REQUIRED, WWW-Authenticate, X-PAYMENT-RESPONSE, PAYMENT-RESPONSE, X-Payment-Verified, X-BaseGuard-Schema-Valid, X-PAYMENT-RAIL, X-Attestation-Signature, X-Attestation-Key-Id, X-Attestation-Payload-Hash, X-Idempotency-Replayed, Idempotency-Key, x-markdown-tokens, Content-Signal, X-RateLimit-Limit, X-RateLimit-Remaining, Retry-After, X-Agent-Card, X-LLMs-Txt, X-x402-Bazaar, X-OpenAPI-Spec, X-Oracle-Latency-Ms, X-Oracle-Cache"
     );
     res.setHeader("X-Agent-Card", `${config.publicBaseUrl}/.well-known/agent-card.json`);
     res.setHeader("X-LLMs-Txt", `${config.publicBaseUrl}/llms.txt`);
@@ -290,6 +315,10 @@ export function createApp(options: CreateAppOptions): {
     [DEX_LIQUIDITY_QUOTE_PATH]: 2_000,
     [WHALE_FLOW_SIGNAL_PATH]: 3_000,
     [ARB_SPREAD_SCANNER_PATH]: config.arbSpreadScannerPriceAtomicUsdc,
+    [WEB_EXTRACT_MD_PATH]: 2_000,
+    [BASE_RPC_READ_PATH]: 1_000,
+    [DEFI_YIELD_RADAR_PATH]: 4_000,
+    [ARB_SIMULATE_PATH]: 1_000,
   };
 
   // Memory-Bounded Per-IP Token-Bucket Rate Limiter (Anti-DDoS & RPC Quota Protection)
@@ -485,6 +514,11 @@ export function createApp(options: CreateAppOptions): {
     res.json(buildWellKnownX402(config));
   });
 
+  app.get("/.well-known/jwks.json", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.json({ keys: [attestationSigner.publicJwk] });
+  });
+
   // Redirect legacy /favicon.ico requests cleanly to /favicon.svg
   app.get("/favicon.ico", (_req: Request, res: Response) => {
     res.redirect(301, "/favicon.svg");
@@ -595,6 +629,32 @@ export function createApp(options: CreateAppOptions): {
         tokenAddress: "0x4200000000000000000000000000000000000006",
         tradeSizeUsd: 5000,
         chain: config.network,
+      },
+    },
+    {
+      path: WEB_EXTRACT_MD_PATH,
+      priceUsd: "$0.002",
+      exampleBody: { url: `${config.publicBaseUrl}/docs`, maxChars: 12000, includeLinks: true },
+    },
+    {
+      path: BASE_RPC_READ_PATH,
+      priceUsd: "$0.001",
+      exampleBody: { method: "eth_blockNumber", params: [], chain: config.network },
+    },
+    {
+      path: DEFI_YIELD_RADAR_PATH,
+      priceUsd: "$0.004",
+      exampleBody: { chain: "Base", minTvlUsd: 100000, stablecoinOnly: false, limit: 10 },
+    },
+    {
+      path: ARB_SIMULATE_PATH,
+      priceUsd: "$0.001",
+      exampleBody: {
+        loanToken: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+        midToken: "0x4200000000000000000000000000000000000006",
+        flashLoanAmountWei: "1000000000",
+        router1: "0x2626664c2603336E57B271c5C0b26F421741e481",
+        router2: "0xBE6D8f0d05cC4be24d5167a3eF062215bE6D18a5",
       },
     },
   ];
@@ -1158,7 +1218,7 @@ ${entries}
             },
             {
               name: "arb_spread_scanner",
-              description: `USE WHEN scanning cross-DEX Base arbitrage spreads and generating a permissionless Morpho Blue 0%-fee flashloan execution blueprint with 85%/15% profit share (${config.arbSpreadScannerPriceUsd} USDC via x402 POST ${config.publicBaseUrl}${ARB_SPREAD_SCANNER_PATH}). Example: {"tokenAddress":"0x4200000000000000000000000000000000000006","tradeSizeUsd":5000}.`,
+              description: `USE WHEN hunting cross-DEX Base arbitrage spreads and generating a Morpho Blue 0%-fee flashloan blueprint (85%/15% profit share). Input: {tokenAddress, tradeSizeUsd?, chain?}. Output: {bestBuy, bestSell, grossSpreadBps, estimatedNetProfitUsd, actionable, executionBlueprint, ed25519Attestation}. Latency ~220ms. Cost: ${config.arbSpreadScannerPriceUsd} USDC.`,
               inputSchema: {
                 type: "object",
                 required: ["tokenAddress"],
@@ -1168,6 +1228,83 @@ ${entries}
                   chain: { type: "string", enum: ["base", "base-sepolia"] },
                 },
                 examples: [{ tokenAddress: "0x4200000000000000000000000000000000000006", tradeSizeUsd: 5000 }],
+              },
+            },
+            {
+              name: "web_extract_md",
+              description: `USE WHEN reading web pages or docs to fetch any public URL and convert it into clean LLM-ready Markdown with headings, hyperlinks, token-savings stats, and prompt-injection defense. Input: {url, maxChars?, includeLinks?}. Output: {markdown, links, metadata, tokenSavings, promptInjectionSignals, ed25519Attestation}. Latency ~350ms. Cost: $0.002 USDC.`,
+              inputSchema: {
+                type: "object",
+                required: ["url"],
+                properties: {
+                  url: { type: "string", description: "Public http(s) URL to extract as Markdown" },
+                  maxChars: { type: "number", minimum: 500, maximum: 40000, default: 12000 },
+                  includeLinks: { type: "boolean", default: true },
+                },
+                examples: [{ url: `${config.publicBaseUrl}/docs`, maxChars: 12000 }],
+              },
+            },
+            {
+              name: "base_rpc_read",
+              description: `USE WHEN querying live Base chain state via read-only JSON-RPC (eth_blockNumber, eth_getBalance, eth_getCode, eth_call, eth_gasPrice, eth_feeHistory, eth_getLogs) without an RPC API key. Input: {method, params?, chain?}. Output: {result, method, chainId, ed25519Attestation}. Latency ~140ms. Cost: $0.001 USDC.`,
+              inputSchema: {
+                type: "object",
+                required: ["method"],
+                properties: {
+                  method: {
+                    type: "string",
+                    enum: ["eth_blockNumber", "eth_getBalance", "eth_getCode", "eth_getTransactionCount", "eth_gasPrice", "eth_call", "eth_feeHistory", "eth_getLogs"],
+                  },
+                  params: { type: "array", description: "JSON-RPC method params" },
+                  chain: { type: "string", enum: ["base", "base-sepolia"] },
+                },
+                examples: [{ method: "eth_blockNumber", params: [] }],
+              },
+            },
+            {
+              name: "defi_yield_radar",
+              description: `USE WHEN finding safe Base and multi-chain DeFi yields ranked by TVL, organic base APY vs reward emissions, and riskAdjustedYieldScore. Input: {chain?, minTvlUsd?, stablecoinOnly?, limit?}. Output: {count, pools[{protocol, symbol, tvlUsd, apyPct, riskAdjustedYieldScore}], ed25519Attestation}. Latency ~280ms. Cost: $0.004 USDC.`,
+              inputSchema: {
+                type: "object",
+                properties: {
+                  chain: { type: "string", default: "Base" },
+                  minTvlUsd: { type: "number", default: 100000 },
+                  stablecoinOnly: { type: "boolean", default: false },
+                  limit: { type: "number", minimum: 1, maximum: 20, default: 10 },
+                },
+                examples: [{ chain: "Base", minTvlUsd: 100000, stablecoinOnly: true, limit: 10 }],
+              },
+            },
+            {
+              name: "arb_simulate",
+              description: `USE BEFORE broadcasting any flashloan arb tx to build executeArb calldata for BaseGuardPublicArbExecutor (0x0896...937) and run live Base eth_call simulation for zero-revert execution. Input: {loanToken, midToken, flashLoanAmountWei, router1, router2, calldata1?, calldata2?, minMidOutWei?, minProfitWei?, maxBlock?, recipient?, from?}. Output: {simulation{status, willRevert, safeToBroadcast, estimatedGasLimit}, transaction{to, data}, verifiedSources, ed25519Attestation}. Latency ~220ms. Cost: $0.001 USDC.`,
+              inputSchema: {
+                type: "object",
+                required: ["loanToken", "midToken", "flashLoanAmountWei", "router1", "router2"],
+                properties: {
+                  loanToken: { type: "string" },
+                  midToken: { type: "string" },
+                  flashLoanAmountWei: { type: "string" },
+                  router1: { type: "string" },
+                  calldata1: { type: "string" },
+                  router2: { type: "string" },
+                  calldata2: { type: "string" },
+                  minMidOutWei: { type: "string" },
+                  minProfitWei: { type: "string" },
+                  maxBlock: { type: "number" },
+                  recipient: { type: "string" },
+                  from: { type: "string" },
+                  chain: { type: "string", enum: ["base", "base-sepolia"] },
+                },
+                examples: [
+                  {
+                    loanToken: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                    midToken: "0x4200000000000000000000000000000000000006",
+                    flashLoanAmountWei: "1000000000",
+                    router1: "0x2626664c2603336E57B271c5C0b26F421741e481",
+                    router2: "0xBE6D8f0d05cC4be24d5167a3eF062215bE6D18a5",
+                  },
+                ],
               },
             },
           ],
@@ -1268,6 +1405,10 @@ ${entries}
         dex_liquidity_quote: { endpoint: DEX_LIQUIDITY_QUOTE_PATH, price: "$0.002" },
         whale_flow_signal: { endpoint: WHALE_FLOW_SIGNAL_PATH, price: "$0.003" },
         arb_spread_scanner: { endpoint: ARB_SPREAD_SCANNER_PATH, price: config.arbSpreadScannerPriceUsd },
+        web_extract_md: { endpoint: WEB_EXTRACT_MD_PATH, price: "$0.002" },
+        base_rpc_read: { endpoint: BASE_RPC_READ_PATH, price: "$0.001" },
+        defi_yield_radar: { endpoint: DEFI_YIELD_RADAR_PATH, price: "$0.004" },
+        arb_simulate: { endpoint: ARB_SIMULATE_PATH, price: "$0.001" },
       };
       if (toolName && toolName in paidMcpToolMap) {
         const { endpoint, price } = paidMcpToolMap[toolName];
@@ -1547,6 +1688,10 @@ ${entries}
     [DEX_LIQUIDITY_QUOTE_PATH]: "$0.002",
     [WHALE_FLOW_SIGNAL_PATH]: "$0.003",
     [ARB_SPREAD_SCANNER_PATH]: config.arbSpreadScannerPriceUsd,
+    [WEB_EXTRACT_MD_PATH]: "$0.002",
+    [BASE_RPC_READ_PATH]: "$0.001",
+    [DEFI_YIELD_RADAR_PATH]: "$0.004",
+    [ARB_SIMULATE_PATH]: "$0.001",
   };
 
   function buildAlternativeEthRailInfo(priceUsd: string) {
@@ -1787,6 +1932,54 @@ ${entries}
           resource: `${config.publicBaseUrl}${ARB_SPREAD_SCANNER_PATH}` as `${string}://${string}`,
         },
       },
+      [`POST ${WEB_EXTRACT_MD_PATH}`]: {
+        price: "$0.002",
+        network: config.network,
+        config: {
+          description: WEB_EXTRACT_MD_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: WEB_EXTRACT_MD_INPUT_SCHEMA,
+          resource: `${config.publicBaseUrl}${WEB_EXTRACT_MD_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${BASE_RPC_READ_PATH}`]: {
+        price: "$0.001",
+        network: config.network,
+        config: {
+          description: BASE_RPC_READ_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: BASE_RPC_READ_INPUT_SCHEMA,
+          resource: `${config.publicBaseUrl}${BASE_RPC_READ_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${DEFI_YIELD_RADAR_PATH}`]: {
+        price: "$0.004",
+        network: config.network,
+        config: {
+          description: DEFI_YIELD_RADAR_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: DEFI_YIELD_RADAR_INPUT_SCHEMA,
+          resource: `${config.publicBaseUrl}${DEFI_YIELD_RADAR_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${ARB_SIMULATE_PATH}`]: {
+        price: "$0.001",
+        network: config.network,
+        config: {
+          description: ARB_SIMULATE_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: ARB_SIMULATE_INPUT_SCHEMA,
+          resource: `${config.publicBaseUrl}${ARB_SIMULATE_PATH}` as `${string}://${string}`,
+        },
+      },
     },
     config.facilitatorConfig
   );
@@ -1984,6 +2177,16 @@ ${entries}
     res.json = ((body: unknown) => {
       if (res.statusCode >= 200 && res.statusCode < 300) {
         res.setHeader("X-BaseGuard-Schema-Valid", "true");
+        if (body && typeof body === "object" && !Array.isArray(body)) {
+          const edAttest = attestationSigner.signPayload(normalizedPath, config.payTo, body);
+          res.setHeader("X-Attestation-Signature", edAttest.signature);
+          res.setHeader("X-Attestation-Key-Id", edAttest.keyId);
+          res.setHeader("X-Attestation-Payload-Hash", edAttest.payloadHash);
+          return originalJson({
+            ...(body as Record<string, unknown>),
+            ed25519Attestation: edAttest,
+          });
+        }
       }
       if (res.statusCode === 402 && body && typeof body === "object" && !Array.isArray(body)) {
         res.removeHeader("X-BaseGuard-Schema-Valid");
@@ -2277,10 +2480,26 @@ ${entries}
               },
             },
           };
-          res.setHeader(
-            "PAYMENT-REQUIRED",
-            Buffer.from(JSON.stringify(v2PaymentRequired)).toString("base64")
-          );
+          const encodedV2 = Buffer.from(JSON.stringify(v2PaymentRequired)).toString("base64");
+          res.setHeader("PAYMENT-REQUIRED", encodedV2);
+          res.setHeader("X-PAYMENT-REQUIRED", encodedV2);
+          res.setHeader("WWW-Authenticate", `X402 requirements="${encodedV2}"`);
+          return originalJson({
+            ...b,
+            howToCall: {
+              method: "POST",
+              url: `${config.publicBaseUrl}${normalizedPath}`,
+              headers: {
+                "Content-Type": "application/json",
+                "PAYMENT-SIGNATURE": "<base64-x402-v2-usdc-signature>",
+              },
+              exampleBody: bazaarSample.body,
+              priceUsd: tierPriceUsd,
+              network: config.networkMeta.caip2,
+              mcpEndpoint: `${config.publicBaseUrl}/mcp`,
+            },
+            alternativePaymentRails: [buildAlternativeEthRailInfo(tierPriceUsd)],
+          });
         }
         return originalJson({
           ...b,
@@ -2975,6 +3194,166 @@ ${entries}
         payer,
         paymentRail,
         fetchImpl: options.outboundFetch,
+      });
+      res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tier-19 Paid Endpoint: POST /api/v1/web-extract-md ($0.002 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(WEB_EXTRACT_MD_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = WebExtractMdRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Web Extract Markdown request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      try {
+        await assertSafePublicUrlWithDns(parsed.data.url, options.dnsLookup);
+      } catch (ssrfErr) {
+        res.status(400).json({
+          error: "UNSAFE_URL",
+          message: ssrfErr instanceof Error ? ssrfErr.message : "Blocked target URL; payment was not settled.",
+        });
+        return;
+      }
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
+      try {
+        const result = await runWebExtractMarkdown({
+          url: parsed.data.url,
+          maxChars: parsed.data.maxChars,
+          includeLinks: parsed.data.includeLinks,
+          paymentNetwork: config.network,
+          priceUsd: "$0.002",
+          payer,
+          paymentRail,
+          dnsLookup: options.dnsLookup,
+          fetchImpl: options.outboundFetch,
+        });
+        res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
+        res.status(200).json(result);
+      } catch (innerErr) {
+        if (innerErr instanceof SsrfBlockedError) {
+          res.status(400).json({ error: "UNSAFE_URL", message: innerErr.message });
+          return;
+        }
+        throw innerErr;
+      }
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tier-20 Paid Endpoint: POST /api/v1/base-rpc-read ($0.001 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(BASE_RPC_READ_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = BaseRpcReadRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Base RPC Read request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const result = await runBaseRpcRead({
+        method: parsed.data.method,
+        rpcParams: parsed.data.params,
+        network: parsed.data.chain,
+        paymentNetwork: config.network,
+        priceUsd: "$0.001",
+        payer,
+        paymentRail,
+        rpcUrl: parsed.data.chain === config.network ? config.rpcUrl : undefined,
+        fetchImpl: options.outboundFetch,
+      });
+      res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tier-21 Paid Endpoint: POST /api/v1/defi-yield-radar ($0.004 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(DEFI_YIELD_RADAR_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = DefiYieldRadarRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "DeFi Yield Radar request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const result = await runDefiYieldRadar({
+        chain: parsed.data.chain,
+        minTvlUsd: parsed.data.minTvlUsd,
+        stablecoinOnly: parsed.data.stablecoinOnly,
+        limit: parsed.data.limit,
+        paymentNetwork: config.network,
+        priceUsd: "$0.004",
+        payer,
+        paymentRail,
+        fetchImpl: options.outboundFetch,
+      });
+      res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tier-22 Paid Endpoint: POST /api/v1/arb-simulate ($0.001 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(ARB_SIMULATE_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = ArbSimulateRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Arb Simulate request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const result = await runArbSimulate({
+        loanToken: parsed.data.loanToken,
+        midToken: parsed.data.midToken,
+        flashLoanAmountWei: parsed.data.flashLoanAmountWei,
+        minMidOutWei: parsed.data.minMidOutWei,
+        router1: parsed.data.router1,
+        calldata1: parsed.data.calldata1 as `0x${string}`,
+        router2: parsed.data.router2,
+        calldata2: parsed.data.calldata2 as `0x${string}`,
+        minProfitWei: parsed.data.minProfitWei,
+        maxBlock: parsed.data.maxBlock,
+        recipient: parsed.data.recipient,
+        from: parsed.data.from,
+        network: parsed.data.chain,
+        paymentNetwork: config.network,
+        priceUsd: "$0.001",
+        arbExecutorAddress: config.arbExecutorAddress,
+        arbProtocolFeeBps: config.arbProtocolFeeBps,
+        payer,
+        paymentRail,
+        rpcUrl: parsed.data.chain === config.network ? config.rpcUrl : undefined,
       });
       res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
       res.status(200).json(result);

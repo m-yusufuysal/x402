@@ -746,7 +746,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     const x402Res = await fetch(`${baseUrl}/.well-known/x402.json`);
     expect(x402Res.status).toBe(200);
     const x402Json = (await x402Res.json()) as { endpoints: unknown[] };
-    expect(x402Json.endpoints.length).toBe(18);
+    expect(x402Json.endpoints.length).toBe(22);
 
     const llmsFullRes = await fetch(`${baseUrl}/llms-full.txt`);
     expect(llmsFullRes.status).toBe(200);
@@ -1747,7 +1747,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     const mcpJson = (await mcpRes.json()) as {
       result: { tools: Array<{ name: string; description: string; inputSchema: { examples?: unknown[] } }> };
     };
-    expect(mcpJson.result.tools.length).toBe(20);
+    expect(mcpJson.result.tools.length).toBe(24);
     const samplesRes = await fetch(`${baseUrl}/api/v1/samples`);
     expect(samplesRes.status).toBe(200);
     const samplesJson = (await samplesRes.json()) as { mode: string; samples: Record<string, unknown> };
@@ -1785,7 +1785,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     expect(x402Json.idempotency.header).toBe("Idempotency-Key");
     expect(x402Json.idempotency.preventsDoubleCharge).toBe(true);
     expect(x402Json.markdownNegotiation.acceptHeader).toBe("text/markdown");
-    expect(x402Json.endpoints.length).toBe(18);
+    expect(x402Json.endpoints.length).toBe(22);
     for (const ep of x402Json.endpoints) {
       expect(ep.whenToUse?.startsWith("USE ")).toBe(true);
       expect(ep.exampleRequest).toBeDefined();
@@ -2079,7 +2079,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       const healthRes = await fetch(`${v15BaseUrl}/api/v1/health`);
       expect(healthRes.status).toBe(200);
       const healthJson = (await healthRes.json()) as { version: string };
-      expect(healthJson.version).toBe("1.8.0");
+      expect(healthJson.version).toBe("1.9.0");
 
       // (a) Verify 402 PAYMENT-REQUIRED canonical error & Bazaar schema across all 14 paid endpoints
       const all14Endpoints = [
@@ -2794,16 +2794,16 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         info: { version: string };
         paths: Record<string, { post?: { "x-x402-pricing"?: { priceUsd: string; maxAmountRequired: string } } }>;
       };
-      expect(openapiJson.info.version).toBe("1.8.0");
+      expect(openapiJson.info.version).toBe("1.9.0");
       const paidOpenApiPaths = Object.entries(openapiJson.paths).filter(([, v]) => Boolean(v.post?.["x-x402-pricing"]));
-      expect(paidOpenApiPaths.length).toBe(18);
+      expect(paidOpenApiPaths.length).toBe(22);
 
       // Verify 100% price consistency between /.well-known/x402.json and /openapi.json across all 18 paid endpoints
       const wkX402Res = await fetch(`${v16BaseUrl}/.well-known/x402.json`);
       const wkX402Json = (await wkX402Res.json()) as {
         endpoints: Array<{ resource: string; pricing: { priceUsd: string; maxAmountRequired: string } }>;
       };
-      expect(wkX402Json.endpoints.length).toBe(18);
+      expect(wkX402Json.endpoints.length).toBe(22);
       for (const ep of wkX402Json.endpoints) {
         const pathname = new URL(ep.resource).pathname;
         const oaPricing = openapiJson.paths[pathname]?.post?.["x-x402-pricing"];
@@ -2813,13 +2813,13 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
 
       const agentRes = await fetch(`${v16BaseUrl}/.well-known/agent.json`);
       const agentJson = (await agentRes.json()) as { version: string; skills: Array<{ id: string }> };
-      expect(agentJson.version).toBe("1.8.0");
+      expect(agentJson.version).toBe("1.9.0");
       expect(agentJson.skills.length).toBe(18);
 
       // BaseGuardClient SDK works for free endpoints + throws BaseGuardApiError on unpaid 402 + succeeds with x402 fetch
       const sdkFree = new BaseGuardClient({ baseUrl: v16BaseUrl, defaultChain: "base-sepolia" });
       const sdkHealth = await sdkFree.health<{ version: string }>();
-      expect(sdkHealth.version).toBe("1.8.0");
+      expect(sdkHealth.version).toBe("1.9.0");
       const sdkSamples = await sdkFree.samples<{ samples: Record<string, unknown> }>();
       expect(sdkSamples.samples.basenameResolve).toBeDefined();
 
@@ -3278,7 +3278,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       const mcpToolsJson = (await mcpToolsRes.json()) as {
         result: { tools: Array<{ name: string }> };
       };
-      expect(mcpToolsJson.result.tools.length).toBe(20);
+      expect(mcpToolsJson.result.tools.length).toBe(24);
       expect(mcpToolsJson.result.tools.some((t) => t.name === "arb_spread_scanner")).toBe(true);
 
       const x402WrappedFetch = wrapFetchWithPayment(fetch, signer);
@@ -3304,7 +3304,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         version: string;
         description: string;
       };
-      expect(serverJson.version).toBe("1.8.0");
+      expect(serverJson.version).toBe("1.9.0");
       expect(serverJson.description.length).toBeLessThanOrEqual(100);
     } finally {
       await new Promise<void>((resolvePromise) => v17Server.close(() => resolvePromise()));
@@ -3414,6 +3414,164 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       await new Promise<void>((resolvePromise) => v18Server.close(() => resolvePromise()));
       await v18Fac.close();
       rmSync(v18TempDir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it("v1.9.0: standard /.well-known/x402, jwks.json, WWW-Authenticate, howToCall, Ed25519 attestation & 4 new high-demand endpoints", async () => {
+    const v19TempDir = mkdtempSync(join(tmpdir(), "baseguard-v19-"));
+    const v19Fac = await startLocalFacilitator();
+    const v19Config = loadConfig({
+      PORT: "0",
+      X402_PAY_TO: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      X402_NETWORK: "base-sepolia",
+      FACILITATOR_URL: v19Fac.url,
+      PUBLIC_BASE_URL: "https://baseguard.xyz",
+      BASEGUARD_ARB_EXECUTOR_ADDRESS: "0x0896cde48eC73D5d452d0F4946bE4FF0Af8bc937",
+      METRICS_LOG_PATH: join(v19TempDir, "v19-telemetry.jsonl"),
+    });
+
+    const mockOutboundFetch = (async (input: RequestInfo | URL) => {
+      const urlStr = String(input);
+      if (urlStr.includes("example.com")) {
+        return new Response(
+          "<html><head><title>Agent Docs</title></head><body><h1>BaseGuard</h1><p>Read-only guide.</p><a href='https://baseguard.xyz/docs'>Docs</a></body></html>",
+          { status: 200, headers: { "Content-Type": "text/html" } }
+        );
+      }
+      if (urlStr.includes("yields.llama.fi/pools")) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                pool: "p1",
+                chain: "Base",
+                project: "aave-v3",
+                symbol: "USDC",
+                tvlUsd: 12000000,
+                apy: 5.8,
+                apyBase: 5.8,
+                apyReward: 0,
+                stablecoin: true,
+                ilRisk: "no",
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      // Base JSON-RPC mock
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x17a1234" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    const { app: v19App } = createApp({
+      config: v19Config,
+      inspector: createMockInspector(),
+      dnsLookup: async () => [{ address: "93.184.216.34", family: 4 }],
+      outboundFetch: mockOutboundFetch,
+    });
+    const v19Server = await new Promise<Server>((resolvePromise) => {
+      const s = v19App.listen(0, "127.0.0.1", () => resolvePromise(s));
+    });
+    const addr = v19Server.address();
+    const port = typeof addr === "object" && addr ? addr.port : 0;
+    const v19Url = `http://127.0.0.1:${port}`;
+
+    try {
+      // (a) Standard /.well-known/x402 + jwks.json
+      const [x402Res, jwksRes] = await Promise.all([
+        fetch(`${v19Url}/.well-known/x402`).then((r) => r.json()),
+        fetch(`${v19Url}/.well-known/jwks.json`).then((r) => r.json()),
+      ]);
+      expect(x402Res.version).toBe(1);
+      expect(x402Res.resources.length).toBe(22);
+      expect(x402Res.jwksUrl).toContain("/.well-known/jwks.json");
+      expect(jwksRes.keys[0].alg).toBe("EdDSA");
+
+      // (b) 402 includes WWW-Authenticate + howToCall
+      const probe402 = await fetch(`${v19Url}/api/v1/web-extract-md`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: "https://example.com" }),
+      });
+      expect(probe402.status).toBe(402);
+      expect(probe402.headers.get("www-authenticate")).toContain("X402 requirements=");
+      const body402 = (await probe402.json()) as { howToCall?: { method: string; priceUsd: string } };
+      expect(body402.howToCall?.method).toBe("POST");
+      expect(body402.howToCall?.priceUsd).toBe("$0.002");
+
+      // (c) Paid calls to all 4 new endpoints + Ed25519 attestation
+      const signer = await createSigner("base-sepolia", buyerKey);
+      const fetchWithPay = wrapFetchWithPayment(fetch, signer);
+
+      const mdRes = await fetchWithPay(`${v19Url}/api/v1/web-extract-md`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: "https://example.com" }),
+      });
+      expect(mdRes.status).toBe(200);
+      expect(mdRes.headers.get("x-attestation-signature")).toBeTruthy();
+      const mdBody = (await mdRes.json()) as {
+        tier: string;
+        markdown: string;
+        ed25519Attestation: { algorithm: string; signature: string };
+      };
+      expect(mdBody.tier).toBe("web-extract-md");
+      expect(mdBody.markdown).toContain("# Agent Docs");
+      expect(mdBody.ed25519Attestation.algorithm).toBe("Ed25519");
+
+      const rpcRes = await fetchWithPay(`${v19Url}/api/v1/base-rpc-read`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ method: "eth_blockNumber", params: [] }),
+      });
+      expect(rpcRes.status).toBe(200);
+      const rpcBody = (await rpcRes.json()) as { tier: string; result: string };
+      expect(rpcBody.tier).toBe("base-rpc-read");
+      expect(rpcBody.result).toBe("0x17a1234");
+
+      const yieldRes = await fetchWithPay(`${v19Url}/api/v1/defi-yield-radar`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chain: "Base", stablecoinOnly: true, limit: 5 }),
+      });
+      expect(yieldRes.status).toBe(200);
+      const yieldBody = (await yieldRes.json()) as {
+        tier: string;
+        engine: string;
+        pools: Array<{ protocol: string; symbol: string }>;
+      };
+      expect(yieldBody.tier).toBe("defi-yield-radar");
+      expect(yieldBody.engine).toBe("BaseGuard Multi-Signal Yield Engine");
+      expect(yieldBody.pools[0].protocol).toBe("aave-v3");
+
+      const arbRes = await fetchWithPay(`${v19Url}/api/v1/arb-simulate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          loanToken: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          midToken: "0x4200000000000000000000000000000000000006",
+          flashLoanAmountWei: "1000000000",
+          router1: "0x2626664c2603336E57B271c5C0b26F421741e481",
+          router2: "0xBE6D8f0d05cC4be24d5167a3eF062215bE6D18a5",
+        }),
+      });
+      expect(arbRes.status).toBe(200);
+      const arbBody = (await arbRes.json()) as {
+        tier: string;
+        transaction: { to: string; data: string };
+        verifiedSources: { sourcify: string };
+      };
+      expect(arbBody.tier).toBe("arb-simulate");
+      expect(arbBody.transaction.to).toBe("0x0896cde48eC73D5d452d0F4946bE4FF0Af8bc937");
+      expect(arbBody.transaction.data).toMatch(/^0x[0-9a-f]+$/);
+      expect(arbBody.verifiedSources.sourcify).toContain("sourcify.dev");
+    } finally {
+      await new Promise<void>((resolvePromise) => v19Server.close(() => resolvePromise()));
+      await v19Fac.close();
+      rmSync(v19TempDir, { recursive: true, force: true });
     }
   }, 30_000);
 });
