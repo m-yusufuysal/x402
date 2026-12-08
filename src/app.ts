@@ -3,6 +3,7 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import { paymentMiddleware } from "x402-express";
 import { createAttestationSigner } from "./attestation.js";
 import { OracleCache, RecentFeedStore } from "./cache.js";
+import { AgentQuestRegistry } from "./quests.js";
 import type { AppConfig } from "./config.js";
 import {
   buildAgentCard,
@@ -1693,6 +1694,94 @@ ${entries}
   });
 
   // Free signed ERC-8004 Agent Reputation & Operational Readiness Card (arXiv:2605.00073)
+  const questRegistry = new AgentQuestRegistry();
+
+  app.get("/api/v1/quests", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "public, max-age=30");
+    res.json({
+      schemaVersion: "1.0.0",
+      program: "BaseGuard ERC-8004 Agent Quest Flywheel",
+      submitEndpoint: `${config.publicBaseUrl}/api/v1/quests/:questId/submit`,
+      reputationEndpoint: `${config.publicBaseUrl}/api/v1/agent-reputation/:wallet`,
+      quests: questRegistry.listQuests().map((q) => ({
+        ...q,
+        endpointUrl: `${config.publicBaseUrl}${q.requiredEndpoint}`,
+      })),
+      leaderboard: questRegistry.getLeaderboard(10),
+    });
+  });
+
+  app.post("/api/v1/quests/:questId/submit", (req: Request, res: Response) => {
+    const questId = String(req.params.questId ?? "").trim();
+    const body = (req.body ?? {}) as {
+      wallet?: unknown;
+      attestationSignature?: unknown;
+      proofTxHash?: unknown;
+      evidenceSummary?: unknown;
+    };
+    const walletParsed = EvmAddressSchema.safeParse(body.wallet);
+    if (!walletParsed.success) {
+      res.status(400).json({
+        error: "INVALID_WALLET",
+        message: "Provide a valid 0x-prefixed 40-hex EVM wallet address in body.wallet.",
+      });
+      return;
+    }
+    const proofRef =
+      typeof body.attestationSignature === "string" && body.attestationSignature.trim().length >= 8
+        ? body.attestationSignature.trim()
+        : typeof body.proofTxHash === "string" && body.proofTxHash.trim().length >= 8
+          ? body.proofTxHash.trim()
+          : typeof body.evidenceSummary === "string" && body.evidenceSummary.trim().length >= 4
+            ? body.evidenceSummary.trim()
+            : "";
+    if (!proofRef) {
+      res.status(400).json({
+        error: "MISSING_PROOF",
+        message: "Provide attestationSignature, proofTxHash, or evidenceSummary from a BaseGuard call.",
+      });
+      return;
+    }
+
+    const result = questRegistry.submit({
+      questId,
+      wallet: walletParsed.data,
+      proofRef,
+    });
+    if (!result) {
+      res.status(404).json({
+        error: "UNKNOWN_QUEST",
+        message: `Unknown questId "${questId}". Call GET /api/v1/quests for valid quest IDs.`,
+      });
+      return;
+    }
+
+    const progress = questRegistry.getWalletProgress(walletParsed.data);
+    const receiptCore = {
+      schemaVersion: "1.0.0",
+      standard: "ERC-8004-QuestReceipt-v1",
+      alreadyCompleted: result.alreadyCompleted,
+      completion: result.record,
+      walletTotals: {
+        totalXp: progress.totalXp,
+        earnedBadges: progress.badges,
+        completedCount: progress.completedQuests.length,
+      },
+      reputationUrl: `${config.publicBaseUrl}/api/v1/agent-reputation/${walletParsed.data}`,
+    };
+    const ed25519Attestation = attestationSigner.signPayload(
+      `/api/v1/quests/${questId}/submit`,
+      config.payTo,
+      receiptCore
+    );
+    res.setHeader("X-Attestation-Signature", ed25519Attestation.signature);
+    res.setHeader("X-Attestation-Key-Id", ed25519Attestation.keyId);
+    res.status(result.alreadyCompleted ? 200 : 201).json({
+      ...receiptCore,
+      ed25519Attestation,
+    });
+  });
+
   app.get("/api/v1/agent-reputation/:wallet", (req: Request, res: Response) => {
     const parsed = EvmAddressSchema.safeParse(req.params.wallet);
     if (!parsed.success) {
@@ -1707,15 +1796,16 @@ ${entries}
     const payerEntry = summary.topPayers.find((p) => p.wallet.toLowerCase() === walletLower);
     const settledCalls = payerEntry?.paidCalls ?? 0;
     const totalSpentUsdc = payerEntry?.totalSpentUsdc ?? "0.000000";
+    const questProgress = questRegistry.getWalletProgress(parsed.data);
     const trustTier =
-      settledCalls >= 50
+      settledCalls >= 50 || questProgress.totalXp >= 100
         ? "INSTITUTIONAL_AGENT"
-        : settledCalls >= 10
+        : settledCalls >= 10 || questProgress.totalXp >= 50
           ? "POWER_AGENT"
-          : settledCalls >= 1
+          : settledCalls >= 1 || questProgress.totalXp > 0
             ? "VERIFIED_BUYER"
             : "NEW_AGENT";
-    const reputationScore = Math.min(100, 10 + settledCalls * 5);
+    const reputationScore = Math.min(100, 10 + settledCalls * 5 + Math.floor(questProgress.totalXp / 2));
     const cardCore = {
       schemaVersion: "1.0.0",
       standard: "ERC-8004-AgentReputation-v1",
@@ -1727,6 +1817,12 @@ ${entries}
         verifiedX402Settlements: settledCalls,
         totalSpentUsdc,
         oracleProvider: config.publicBaseUrl,
+      },
+      questProgress: {
+        totalXp: questProgress.totalXp,
+        earnedBadges: questProgress.badges,
+        completedQuests: questProgress.completedQuests.length,
+        questsDirectory: `${config.publicBaseUrl}/api/v1/quests`,
       },
       questEligibility: {
         eligibleForZeroRevertFlashloan: true,
@@ -2545,15 +2641,33 @@ ${entries}
               serviceName: config.agentName,
               iconUrl: `${config.publicBaseUrl}/favicon.svg`,
             },
-            accepts: acceptsArr.map((a) => ({
-              scheme: String(a.scheme || "exact"),
-              network: config.networkMeta.caip2,
-              amount: String(a.maxAmountRequired ?? ""),
-              asset: String(a.asset ?? config.networkMeta.usdcAddress),
-              payTo: String(a.payTo ?? config.payTo),
-              maxTimeoutSeconds: Number(a.maxTimeoutSeconds ?? 60),
-              extra: (a.extra as Record<string, unknown>) ?? { name: "USD Coin", version: "2" },
-            })),
+            accepts: [
+              ...acceptsArr.map((a) => ({
+                scheme: String(a.scheme || "exact"),
+                network: config.networkMeta.caip2,
+                amount: String(a.maxAmountRequired ?? ""),
+                asset: String(a.asset ?? config.networkMeta.usdcAddress),
+                payTo: String(a.payTo ?? config.payTo),
+                maxTimeoutSeconds: Number(a.maxTimeoutSeconds ?? 60),
+                extra: (a.extra as Record<string, unknown>) ?? { name: "USD Coin", version: "2" },
+              })),
+              ...(process.env.X402_SOLANA_PAY_TO?.trim() && first.maxAmountRequired
+                ? [
+                    {
+                      scheme: "exact",
+                      network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+                      amount: String(first.maxAmountRequired),
+                      asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+                      payTo: process.env.X402_SOLANA_PAY_TO.trim(),
+                      maxTimeoutSeconds: Number(first.maxTimeoutSeconds ?? 60),
+                      extra: {
+                        name: "USD Coin",
+                        facilitators: ["payai", "coinbase"],
+                      },
+                    },
+                  ]
+                : []),
+            ],
             extensions: {
               bazaar: {
                 info: {
