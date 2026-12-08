@@ -1,6 +1,17 @@
 import type { AppConfig } from "./config.js";
 import { GEO_GUIDES } from "./guides.js";
 import { RESEARCH_ARTICLES } from "./research.js";
+import {
+  AGENT_WEB_SEARCH_DESCRIPTION,
+  AGENT_WEB_SEARCH_INPUT_SCHEMA,
+  AGENT_WEB_SEARCH_PATH,
+  PDF_TO_MARKDOWN_DESCRIPTION,
+  PDF_TO_MARKDOWN_INPUT_SCHEMA,
+  PDF_TO_MARKDOWN_PATH,
+  SOLANA_TOKEN_AUDIT_DESCRIPTION,
+  SOLANA_TOKEN_AUDIT_INPUT_SCHEMA,
+  SOLANA_TOKEN_AUDIT_PATH,
+} from "./v110-services.js";
 import { FEATURED_BASE_TOKENS } from "./web.js";
 import {
   ARB_SIMULATE_DESCRIPTION,
@@ -844,6 +855,63 @@ export function buildBazaarManifest(config: AppConfig) {
         },
         guarantees: { deterministic: true, typicalLatencyMs: 220, attestation: "ed25519" },
         inputSchema: { type: "http", method: "POST", ...ARB_SIMULATE_INPUT_SCHEMA },
+      },
+      {
+        resource: `${config.publicBaseUrl}${SOLANA_TOKEN_AUDIT_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description: SOLANA_TOKEN_AUDIT_DESCRIPTION,
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: "$0.004",
+          maxAmountRequired: "4000",
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 320, attestation: "ed25519" },
+        inputSchema: { type: "http", method: "POST", ...SOLANA_TOKEN_AUDIT_INPUT_SCHEMA },
+      },
+      {
+        resource: `${config.publicBaseUrl}${AGENT_WEB_SEARCH_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description: AGENT_WEB_SEARCH_DESCRIPTION,
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: "$0.003",
+          maxAmountRequired: "3000",
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: false, typicalLatencyMs: 450, attestation: "ed25519" },
+        inputSchema: { type: "http", method: "POST", ...AGENT_WEB_SEARCH_INPUT_SCHEMA },
+      },
+      {
+        resource: `${config.publicBaseUrl}${PDF_TO_MARKDOWN_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description: PDF_TO_MARKDOWN_DESCRIPTION,
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: "$0.003",
+          maxAmountRequired: "3000",
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 520, attestation: "ed25519" },
+        inputSchema: { type: "http", method: "POST", ...PDF_TO_MARKDOWN_INPUT_SCHEMA },
       },
     ],
   };
@@ -2083,6 +2151,33 @@ export function buildOpenApiSpec(config: AppConfig) {
           responses: { "200": { description: "Simulation status & executeArb calldata" }, "402": { description: "HTTP 402 Payment Required" } },
         },
       },
+      [SOLANA_TOKEN_AUDIT_PATH]: {
+        post: {
+          operationId: "solanaTokenAudit",
+          summary: "Solana SPL / Token-2022 Rug-Check & Authority Audit ($0.004 USDC)",
+          description: SOLANA_TOKEN_AUDIT_DESCRIPTION,
+          "x-x402-pricing": { priceUsd: "$0.004", maxAmountRequired: "4000", network: config.network, asset: config.networkMeta.usdcAddress, payTo: config.payTo },
+          responses: { "200": { description: "Solana SPL mint risk audit & holder concentration" }, "402": { description: "HTTP 402 Payment Required" } },
+        },
+      },
+      [AGENT_WEB_SEARCH_PATH]: {
+        post: {
+          operationId: "agentWebSearch",
+          summary: "API-key-free Live Web Search for AI Agents ($0.003 USDC)",
+          description: AGENT_WEB_SEARCH_DESCRIPTION,
+          "x-x402-pricing": { priceUsd: "$0.003", maxAmountRequired: "3000", network: config.network, asset: config.networkMeta.usdcAddress, payTo: config.payTo },
+          responses: { "200": { description: "Structured live web search results" }, "402": { description: "HTTP 402 Payment Required" } },
+        },
+      },
+      [PDF_TO_MARKDOWN_PATH]: {
+        post: {
+          operationId: "pdfToMarkdown",
+          summary: "SSRF-Protected Remote PDF-to-Markdown Extractor ($0.003 USDC)",
+          description: PDF_TO_MARKDOWN_DESCRIPTION,
+          "x-x402-pricing": { priceUsd: "$0.003", maxAmountRequired: "3000", network: config.network, asset: config.networkMeta.usdcAddress, payTo: config.payTo },
+          responses: { "200": { description: "Extracted clean LLM-ready Markdown from PDF" }, "402": { description: "HTTP 402 Payment Required" } },
+        },
+      },
     },
   };
 }
@@ -2229,6 +2324,21 @@ export function buildWellKnownX402(config: AppConfig) {
       whenToUse: "USE BEFORE broadcasting an atomic flashloan arbitrage transaction to BaseGuardPublicArbExecutor (0x0896...937) to build calldata and guarantee zero-revert via eth_call ($0.001).",
       exampleRequest: { loanToken: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", midToken: "0x4200000000000000000000000000000000000006", flashLoanAmountWei: "1000000000", router1: "0x2626664c2603336E57B271c5C0b26F421741e481", router2: "0xBE6D8f0d05cC4be24d5167a3eF062215bE6D18a5" },
       exampleResponse: { tier: "arb-simulate", simulation: { status: "SIMULATED_OK", safeToBroadcast: true } },
+    },
+    [SOLANA_TOKEN_AUDIT_PATH]: {
+      whenToUse: "USE BEFORE swapping any Solana SPL / Token-2022 token to verify mint/freeze authorities and top-10 holder concentration ($0.004).",
+      exampleRequest: { mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" },
+      exampleResponse: { chain: "solana-mainnet", riskScore: 10, riskVerdict: "SAFE" },
+    },
+    [AGENT_WEB_SEARCH_PATH]: {
+      whenToUse: "USE WHEN an autonomous agent needs live web search results with zero search API keys ($0.003).",
+      exampleRequest: { query: "Base mainnet x402 protocol", maxResults: 5 },
+      exampleResponse: { resultCount: 5, results: [{ rank: 1, title: "x402", url: "https://x402.org" }] },
+    },
+    [PDF_TO_MARKDOWN_PATH]: {
+      whenToUse: "USE WHEN an agent needs to read a remote PDF whitepaper, invoice, or paper as clean LLM Markdown ($0.003).",
+      exampleRequest: { url: "https://bitcoin.org/bitcoin.pdf", maxChars: 6000 },
+      exampleResponse: { estimatedPages: 9, wordCount: 850, markdown: "# Bitcoin..." },
     },
   };
 

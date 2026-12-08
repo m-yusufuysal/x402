@@ -750,7 +750,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     const x402Res = await fetch(`${baseUrl}/.well-known/x402.json`);
     expect(x402Res.status).toBe(200);
     const x402Json = (await x402Res.json()) as { endpoints: unknown[] };
-    expect(x402Json.endpoints.length).toBe(22);
+    expect(x402Json.endpoints.length).toBe(25);
 
     const llmsFullRes = await fetch(`${baseUrl}/llms-full.txt`);
     expect(llmsFullRes.status).toBe(200);
@@ -1789,7 +1789,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     expect(x402Json.idempotency.header).toBe("Idempotency-Key");
     expect(x402Json.idempotency.preventsDoubleCharge).toBe(true);
     expect(x402Json.markdownNegotiation.acceptHeader).toBe("text/markdown");
-    expect(x402Json.endpoints.length).toBe(22);
+    expect(x402Json.endpoints.length).toBe(25);
     for (const ep of x402Json.endpoints) {
       expect(ep.whenToUse?.startsWith("USE ")).toBe(true);
       expect(ep.exampleRequest).toBeDefined();
@@ -2800,14 +2800,14 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       };
       expect(openapiJson.info.version).toBe("1.9.0");
       const paidOpenApiPaths = Object.entries(openapiJson.paths).filter(([, v]) => Boolean(v.post?.["x-x402-pricing"]));
-      expect(paidOpenApiPaths.length).toBe(22);
+      expect(paidOpenApiPaths.length).toBe(25);
 
       // Verify 100% price consistency between /.well-known/x402.json and /openapi.json across all 18 paid endpoints
       const wkX402Res = await fetch(`${v16BaseUrl}/.well-known/x402.json`);
       const wkX402Json = (await wkX402Res.json()) as {
         endpoints: Array<{ resource: string; pricing: { priceUsd: string; maxAmountRequired: string } }>;
       };
-      expect(wkX402Json.endpoints.length).toBe(22);
+      expect(wkX402Json.endpoints.length).toBe(25);
       for (const ep of wkX402Json.endpoints) {
         const pathname = new URL(ep.resource).pathname;
         const oaPricing = openapiJson.paths[pathname]?.post?.["x-x402-pricing"];
@@ -3490,7 +3490,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         fetch(`${v19Url}/.well-known/jwks.json`).then((r) => r.json()),
       ]);
       expect(x402Res.version).toBe(1);
-      expect(x402Res.resources.length).toBe(22);
+      expect(x402Res.resources.length).toBe(25);
       expect(x402Res.jwksUrl).toContain("/.well-known/jwks.json");
       expect(jwksRes.keys[0].alg).toBe("EdDSA");
 

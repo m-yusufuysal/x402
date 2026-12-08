@@ -10,6 +10,23 @@ import {
   verifyBaseUsdcDepositTx,
 } from "./credits.js";
 import { AgentQuestRegistry } from "./quests.js";
+import {
+  AGENT_WEB_SEARCH_DESCRIPTION,
+  AGENT_WEB_SEARCH_INPUT_SCHEMA,
+  AGENT_WEB_SEARCH_PATH,
+  AgentWebSearchRequestSchema,
+  PDF_TO_MARKDOWN_DESCRIPTION,
+  PDF_TO_MARKDOWN_INPUT_SCHEMA,
+  PDF_TO_MARKDOWN_PATH,
+  PdfToMarkdownRequestSchema,
+  SOLANA_TOKEN_AUDIT_DESCRIPTION,
+  SOLANA_TOKEN_AUDIT_INPUT_SCHEMA,
+  SOLANA_TOKEN_AUDIT_PATH,
+  SolanaTokenAuditRequestSchema,
+  runAgentWebSearch,
+  runPdfToMarkdown,
+  runSolanaTokenAudit,
+} from "./v110-services.js";
 import type { AppConfig } from "./config.js";
 import {
   buildAgentCard,
@@ -326,6 +343,9 @@ export function createApp(options: CreateAppOptions): {
     [BASE_RPC_READ_PATH]: 1_000,
     [DEFI_YIELD_RADAR_PATH]: 4_000,
     [ARB_SIMULATE_PATH]: 1_000,
+    [SOLANA_TOKEN_AUDIT_PATH]: 4_000,
+    [AGENT_WEB_SEARCH_PATH]: 3_000,
+    [PDF_TO_MARKDOWN_PATH]: 3_000,
   };
 
   // Memory-Bounded Per-IP Token-Bucket Rate Limiter (Anti-DDoS & RPC Quota Protection)
@@ -691,6 +711,21 @@ export function createApp(options: CreateAppOptions): {
         router1: "0x2626664c2603336E57B271c5C0b26F421741e481",
         router2: "0xBE6D8f0d05cC4be24d5167a3eF062215bE6D18a5",
       },
+    },
+    {
+      path: SOLANA_TOKEN_AUDIT_PATH,
+      priceUsd: "$0.004",
+      exampleBody: { mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" },
+    },
+    {
+      path: AGENT_WEB_SEARCH_PATH,
+      priceUsd: "$0.003",
+      exampleBody: { query: "Base mainnet x402 protocol", maxResults: 5 },
+    },
+    {
+      path: PDF_TO_MARKDOWN_PATH,
+      priceUsd: "$0.003",
+      exampleBody: { url: "https://bitcoin.org/bitcoin.pdf", maxChars: 6000 },
     },
   ];
   for (const ep of paidGetDescriptors) {
@@ -1444,6 +1479,9 @@ ${entries}
         base_rpc_read: { endpoint: BASE_RPC_READ_PATH, price: "$0.001" },
         defi_yield_radar: { endpoint: DEFI_YIELD_RADAR_PATH, price: "$0.004" },
         arb_simulate: { endpoint: ARB_SIMULATE_PATH, price: "$0.001" },
+        solana_token_audit: { endpoint: SOLANA_TOKEN_AUDIT_PATH, price: "$0.004" },
+        agent_web_search: { endpoint: AGENT_WEB_SEARCH_PATH, price: "$0.003" },
+        pdf_to_markdown: { endpoint: PDF_TO_MARKDOWN_PATH, price: "$0.003" },
       };
       if (toolName && toolName in paidMcpToolMap) {
         const { endpoint, price } = paidMcpToolMap[toolName];
@@ -1998,6 +2036,9 @@ ${entries}
     [BASE_RPC_READ_PATH]: "$0.001",
     [DEFI_YIELD_RADAR_PATH]: "$0.004",
     [ARB_SIMULATE_PATH]: "$0.001",
+    [SOLANA_TOKEN_AUDIT_PATH]: "$0.004",
+    [AGENT_WEB_SEARCH_PATH]: "$0.003",
+    [PDF_TO_MARKDOWN_PATH]: "$0.003",
   };
 
   function buildAlternativeEthRailInfo(priceUsd: string) {
@@ -2284,6 +2325,42 @@ ${entries}
           discoverable: true,
           inputSchema: ARB_SIMULATE_INPUT_SCHEMA,
           resource: `${config.publicBaseUrl}${ARB_SIMULATE_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${SOLANA_TOKEN_AUDIT_PATH}`]: {
+        price: "$0.004",
+        network: config.network,
+        config: {
+          description: SOLANA_TOKEN_AUDIT_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: SOLANA_TOKEN_AUDIT_INPUT_SCHEMA,
+          resource: `${config.publicBaseUrl}${SOLANA_TOKEN_AUDIT_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${AGENT_WEB_SEARCH_PATH}`]: {
+        price: "$0.003",
+        network: config.network,
+        config: {
+          description: AGENT_WEB_SEARCH_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: AGENT_WEB_SEARCH_INPUT_SCHEMA,
+          resource: `${config.publicBaseUrl}${AGENT_WEB_SEARCH_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${PDF_TO_MARKDOWN_PATH}`]: {
+        price: "$0.003",
+        network: config.network,
+        config: {
+          description: PDF_TO_MARKDOWN_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: PDF_TO_MARKDOWN_INPUT_SCHEMA,
+          resource: `${config.publicBaseUrl}${PDF_TO_MARKDOWN_PATH}` as `${string}://${string}`,
         },
       },
     },
@@ -2781,6 +2858,32 @@ ${entries}
                 schemaVersion: "1.0.0",
                 tier: "arb-simulate",
                 simulation: { status: "SIMULATED_OK", willRevert: false, safeToBroadcast: true },
+              },
+            },
+            [SOLANA_TOKEN_AUDIT_PATH]: {
+              body: { mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                chain: "solana-mainnet",
+                riskScore: 10,
+                riskVerdict: "SAFE",
+              },
+            },
+            [AGENT_WEB_SEARCH_PATH]: {
+              body: { query: "Base mainnet x402 protocol", maxResults: 5 },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                resultCount: 5,
+                results: [{ rank: 1, title: "x402 Protocol", url: "https://x402.org" }],
+              },
+            },
+            [PDF_TO_MARKDOWN_PATH]: {
+              body: { url: "https://bitcoin.org/bitcoin.pdf", maxChars: 6000 },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                estimatedPages: 9,
+                wordCount: 850,
+                markdown: "# Bitcoin: A Peer-to-Peer Electronic Cash System...",
               },
             },
           };
@@ -3761,6 +3864,86 @@ ${entries}
       res.status(200).json(result);
     } catch (err) {
       next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tier-23 Paid Endpoint: POST /api/v1/solana-token-audit ($0.004 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(SOLANA_TOKEN_AUDIT_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    const t0 = Date.now();
+    try {
+      const parsed = SolanaTokenAuditRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Solana Token Audit request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const result = await runSolanaTokenAudit(parsed.data);
+      res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+      res.status(200).json(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Solana RPC audit unavailable";
+      if (msg === "NOT_A_SOLANA_SPL_MINT") {
+        res.status(400).json({ error: msg, message: "Address is not a valid Solana SPL mint account." });
+        return;
+      }
+      next(new UpstreamDataUnavailableError("solana-token-audit", msg, 15));
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tier-24 Paid Endpoint: POST /api/v1/agent-web-search ($0.003 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(AGENT_WEB_SEARCH_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    const t0 = Date.now();
+    try {
+      const parsed = AgentWebSearchRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Agent Web Search request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const result = await runAgentWebSearch(parsed.data);
+      res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+      res.status(200).json(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Search upstream unavailable";
+      next(new UpstreamDataUnavailableError("agent-web-search", msg, 15));
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tier-25 Paid Endpoint: POST /api/v1/pdf-to-markdown ($0.003 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(PDF_TO_MARKDOWN_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    const t0 = Date.now();
+    try {
+      const parsed = PdfToMarkdownRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "PDF-to-Markdown request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const result = await runPdfToMarkdown(parsed.data);
+      res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+      res.status(200).json(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "PDF extraction failed";
+      if (/SSRF|PRIVATE|NOT_A_VALID_PDF|PDF_TOO_LARGE/i.test(msg)) {
+        res.status(400).json({ error: "INVALID_PDF_TARGET", message: msg });
+        return;
+      }
+      next(new UpstreamDataUnavailableError("pdf-to-markdown", msg, 15));
     }
   });
 
