@@ -216,6 +216,7 @@ import {
 import {
   FEATURED_BASE_TOKENS,
   renderDirectoryHtml,
+  renderRadarHtml,
   renderDocsHtml,
   renderFaviconSvg,
   renderLandingHtml,
@@ -1606,6 +1607,12 @@ ${entries}
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Cache-Control", "public, max-age=60");
     res.send(renderDirectoryHtml(config, recentFeed.list(50)));
+  });
+
+  app.get("/radar", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=60");
+    res.send(renderRadarHtml(config, recentFeed.list(20)));
   });
 
   app.get(["/docs", "/docs.md"], (req: Request, res: Response) => {

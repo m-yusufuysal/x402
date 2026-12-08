@@ -637,6 +637,7 @@ export function renderShell(params: {
         <small>x402</small>
       </a>
       <div class="nav-links">
+        <a href="/radar">Live Radar</a>
         <a href="/directory">Directory</a>
         <a href="/docs">Docs</a>
         <a href="/guides">Guides</a>
@@ -1598,6 +1599,142 @@ export function renderTrustHtml(config: AppConfig): string {
         "@type": "WebPage",
         name: "BaseGuard Trust & SHA-256 Attestation Verifier",
         url: `${baseUrl}/trust`,
+      },
+    ],
+    bodyHtml,
+  });
+}
+
+export function renderRadarHtml(config: AppConfig, recentFeed: RecentFeedItem[]): string {
+  const baseUrl = config.publicBaseUrl;
+  const recentRows =
+    recentFeed.length > 0
+      ? recentFeed
+          .slice(0, 12)
+          .map((item) => {
+            const cls =
+              item.verdict === "SAFE"
+                ? "pill-safe"
+                : item.verdict === "CAUTION"
+                  ? "pill-caution"
+                  : "pill-risk";
+            return `<tr>
+              <td><a href="/token/${item.address}"><strong>${escapeHtml(item.symbol || "CONTRACT")}</strong></a></td>
+              <td><code>${item.address.slice(0, 10)}...${item.address.slice(-6)}</code></td>
+              <td class="${cls}">${escapeHtml(item.verdict)} [${item.riskScore}/100]</td>
+              <td>${item.isUpgradeableProxy ? "EIP-1967_PROXY" : "IMMUTABLE"}</td>
+              <td><a href="/token/${item.address}">Inspect &rarr;</a></td>
+            </tr>`;
+          })
+          .join("\n")
+      : FEATURED_BASE_TOKENS.slice(0, 10)
+          .map(
+            (t) => `<tr>
+              <td><a href="/token/${t.address}"><strong>$${escapeHtml(t.symbol)}</strong></a> <span class="muted">${escapeHtml(t.name)}</span></td>
+              <td><code>${t.address.slice(0, 10)}...${t.address.slice(-6)}</code></td>
+              <td class="pill-safe">MONITORED</td>
+              <td>${escapeHtml(t.category)}</td>
+              <td><a href="/token/${t.address}">Inspect &rarr;</a></td>
+            </tr>`
+          )
+          .join("\n");
+
+  const bodyHtml = `
+    <section class="hero">
+      <span class="tag">LIVE BASE + SOLANA TOKEN RISK &amp; FLASHLOAN ARB RADAR</span>
+      <h1>Real-Time Token Security &amp; <em>Zero-Revert Arbitrage Radar.</em></h1>
+      <p class="lead">
+        Monitor live Base token risk audits, probe Solana SPL rug-check endpoints, simulate 0%-fee Morpho Blue flashloan spreads, or grab a self-serve <strong>$5 / $9 / $25 Prepaid API Key</strong> for your trading bot.
+      </p>
+      <div class="trust-badges">
+        <span class="trust-badge"><b>●</b> 25 Paid x402 v2 APIs</span>
+        <span class="trust-badge"><b>✓</b> Base + Solana USDC</span>
+        <span class="trust-badge"><b>✓</b> 0% Morpho Flashloan Executor</span>
+        <span class="trust-badge"><b>✓</b> $5/$9/$25 Prepaid API Keys</span>
+      </div>
+    </section>
+
+    <section>
+      <h2>Live Base Token Risk Feed</h2>
+      <div class="card">
+        <table>
+          <thead>
+            <tr><th>Token</th><th>Contract</th><th>Risk Verdict</th><th>Type / Category</th><th>Audit</th></tr>
+          </thead>
+          <tbody>${recentRows}</tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>0%-Fee Morpho Blue Flashloan Arbitrage Radar (Base Mainnet)</h2>
+      <div class="flow-grid">
+        <div class="flow-step">
+          <div class="flow-num">Verified V1 Contract</div>
+          <h3>0x0896...c937</h3>
+          <p class="muted">Exact-match verified on Sourcify v2 &amp; Blockscout. 0% Morpho Blue flashloan fee, 85% profit to caller / 15% protocol.</p>
+          <p><a href="https://base.blockscout.com/address/${escapeHtml(config.arbExecutorAddress || "0x0896cde48eC73D5d452d0F4946bE4FF0Af8bc937")}" target="_blank" rel="noopener">View Verified Contract &rarr;</a></p>
+        </div>
+        <div class="flow-step">
+          <div class="flow-num">V2 Tiered Executor</div>
+          <h3>8% Standard / 5% VIP</h3>
+          <p class="muted">Open-source V2 Solidity contract + Foundry invariant tests supporting Uniswap v3, Aerodrome Slipstream &amp; Universal Router v4.</p>
+          <p><a href="https://github.com/m-yusufuysal/x402/tree/main/flashloan-searcher-kit" target="_blank" rel="noopener">Open Searcher Kit &rarr;</a></p>
+        </div>
+        <div class="flow-step">
+          <div class="flow-num">Zero-Revert API ($0.001)</div>
+          <h3>POST /api/v1/arb-simulate</h3>
+          <p class="muted">Builds ready-to-broadcast <code>executeArb</code> calldata and runs live Base <code>eth_call</code> simulation so searchers burn $0 gas on reverts.</p>
+          <p><a href="/api/v1/samples">Inspect Sample Output &rarr;</a></p>
+        </div>
+        <div class="flow-step">
+          <div class="flow-num">Solana SPL Audit ($0.004)</div>
+          <h3>POST /api/v1/solana-token-audit</h3>
+          <p class="muted">Live Solana Mainnet mintAuthority, freezeAuthority, Token-2022 extensions &amp; top-10 holder concentration check.</p>
+          <p><a href="/.well-known/x402">x402 Discovery Spec &rarr;</a></p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Self-Serve Developer Prepaid API Keys ($5 / $9 / $25)</h2>
+      <div class="terminal-box">
+        <div class="terminal-head">
+          <span>NO x402 WALLET NEEDED — INSTANT ON-CHAIN USDC TOP-UP</span>
+          <span>UP TO +32% BONUS CREDITS</span>
+        </div>
+        <div class="terminal-body">
+          <pre><code># 1) View credit packs ($5 -> $5.50, $9 -> $11.00, $25 -> $33.00)
+curl ${baseUrl}/api/v1/credits/plans
+
+# 2) Send USDC on Base Mainnet to ${config.payTo}, then redeem your txHash:
+curl -X POST ${baseUrl}/api/v1/credits/topup \\
+  -H "Content-Type: application/json" \\
+  -d '{"txHash":"0xYOUR_BASE_USDC_TX_HASH"}'
+
+# 3) Call any of the 25 BaseGuard endpoints with your bg_live_... key:
+curl -X POST ${baseUrl}/api/v1/solana-token-audit \\
+  -H "X-API-Key: bg_live_YOUR_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"mint":"EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"}'</code></pre>
+        </div>
+      </div>
+    </section>
+  `;
+
+  return renderShell({
+    title: "Live Base & Solana Token Risk + Flashloan Arbitrage Radar — BaseGuard",
+    description:
+      "Live Base token security feed, Solana SPL rug-check API, 0%-fee Morpho Blue flashloan arbitrage simulator, and self-serve $5/$9/$25 developer API keys.",
+    canonicalUrl: `${baseUrl}/radar`,
+    baseUrl,
+    network: config.network,
+    jsonLd: [
+      {
+        "@context": "https://schema.org",
+        "@type": "WebPage",
+        name: "BaseGuard Live Token Risk & Arbitrage Radar",
+        url: `${baseUrl}/radar`,
       },
     ],
     bodyHtml,

@@ -2549,6 +2549,7 @@ export function buildSitemapXml(config: AppConfig): string {
     { loc: `${config.publicBaseUrl}/install`, priority: "0.95" },
     { loc: `${config.publicBaseUrl}/skill.md`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/trust`, priority: "0.9" },
+    { loc: `${config.publicBaseUrl}/radar`, priority: "0.95" },
     { loc: `${config.publicBaseUrl}/trust.md`, priority: "0.85" },
     ...GEO_GUIDES.map((g) => ({
       loc: `${config.publicBaseUrl}/guides/${g.slug}`,
