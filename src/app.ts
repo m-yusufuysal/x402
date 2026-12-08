@@ -489,6 +489,10 @@ export function createApp(options: CreateAppOptions): {
     sendMarkdown(res, buildLlmsTxt(config), "public, max-age=300");
   });
 
+  app.get("/api/llms.txt", (_req: Request, res: Response) => {
+    sendMarkdown(res, buildLlmsTxt(config), "public, max-age=300");
+  });
+
   app.get("/llms-full.txt", (_req: Request, res: Response) => {
     sendMarkdown(res, buildLlmsFullTxt(config), "public, max-age=300");
   });
@@ -514,9 +518,33 @@ export function createApp(options: CreateAppOptions): {
     res.json(buildWellKnownX402(config));
   });
 
+  // PayTo discovery alias probed by x402 settlement indexers
+  app.get("/.well-known/x402-payto.json", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.json({
+      version: 1,
+      payTo: config.payTo,
+      network: config.network,
+      asset: "USDC",
+      x402Manifest: `${config.publicBaseUrl}/.well-known/x402`,
+      jwks: `${config.publicBaseUrl}/.well-known/jwks.json`,
+      facilitators: ["coinbase", "payai", "fluxa"],
+    });
+  });
+
   app.get("/.well-known/jwks.json", (_req: Request, res: Response) => {
     res.setHeader("Cache-Control", "public, max-age=3600");
     res.json({ keys: [attestationSigner.publicJwk] });
+  });
+
+  // Standard /health alias for uptime monitors
+  app.get("/health", (_req: Request, res: Response) => {
+    res.json({
+      ok: true,
+      service: config.agentName,
+      version: config.agentVersion,
+      healthEndpoint: "/api/v1/health",
+    });
   });
 
   // Redirect legacy /favicon.ico requests cleanly to /favicon.svg
