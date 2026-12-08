@@ -3,6 +3,12 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import { paymentMiddleware } from "x402-express";
 import { createAttestationSigner } from "./attestation.js";
 import { OracleCache, RecentFeedStore } from "./cache.js";
+import {
+  BASEGUARD_CREDIT_PLANS,
+  PrepaidCreditStore,
+  parseUsdToMicroUsd,
+  verifyBaseUsdcDepositTx,
+} from "./credits.js";
 import { AgentQuestRegistry } from "./quests.js";
 import type { AppConfig } from "./config.js";
 import {
@@ -268,7 +274,7 @@ export function createApp(options: CreateAppOptions): {
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     res.setHeader(
       "Access-Control-Allow-Headers",
-      "Content-Type, Authorization, X-PAYMENT, PAYMENT-SIGNATURE, X-PAYMENT-ETH-TX, Idempotency-Key"
+      "Content-Type, Authorization, X-API-Key, X-PAYMENT, PAYMENT-SIGNATURE, X-PAYMENT-ETH-TX, Idempotency-Key"
     );
     res.setHeader(
       "Access-Control-Expose-Headers",
@@ -1695,6 +1701,126 @@ ${entries}
 
   // Free signed ERC-8004 Agent Reputation & Operational Readiness Card (arXiv:2605.00073)
   const questRegistry = new AgentQuestRegistry();
+  const creditStore = new PrepaidCreditStore(process.env.CREDITS_STATE_PATH || ".baseguard-credits.json");
+
+  const extractApiKeyFromReq = (req: Request): string | null => {
+    const xKey = req.header("X-API-Key")?.trim();
+    if (xKey && xKey.startsWith("bg_live_")) return xKey;
+    const auth = req.header("Authorization")?.trim();
+    if (auth && auth.toLowerCase().startsWith("bearer ")) {
+      const token = auth.slice(7).trim();
+      if (token.startsWith("bg_live_")) return token;
+    }
+    return null;
+  };
+
+  // Hybrid Monetization: Prepaid API Key Credit Packs ($5 / $9 / $25 USDC on Base, zero x402 wallet needed)
+  app.get("/api/v1/credits/plans", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.json({
+      schemaVersion: "1.0.0",
+      mode: "PREPAID_API_KEY",
+      description:
+        "For Python/JS/curl developers without an x402 wallet: send USDC on Base Mainnet to payTo, submit the txHash to POST /api/v1/credits/topup, and receive an instant bg_live_... API key usable on all 22 BaseGuard endpoints.",
+      network: config.networkMeta.caip2,
+      asset: "USDC",
+      usdcContract: config.networkMeta.usdcAddress,
+      payTo: config.payTo,
+      minimumDepositUsd: 1,
+      plans: BASEGUARD_CREDIT_PLANS,
+      endpoints: {
+        topup: `${config.publicBaseUrl}/api/v1/credits/topup`,
+        balance: `${config.publicBaseUrl}/api/v1/credits/balance`,
+      },
+      usageExample: {
+        header: "X-API-Key: bg_live_<your_key>",
+        alternateHeader: "Authorization: Bearer bg_live_<your_key>",
+      },
+    });
+  });
+
+  app.post("/api/v1/credits/topup", async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as { txHash?: unknown; existingApiKey?: unknown };
+    const txHash = typeof body.txHash === "string" ? body.txHash.trim() : "";
+    const existingApiKey =
+      typeof body.existingApiKey === "string" && body.existingApiKey.trim().startsWith("bg_live_")
+        ? body.existingApiKey.trim()
+        : undefined;
+
+    if (!txHash) {
+      res.status(400).json({
+        error: "MISSING_TX_HASH",
+        message: "Provide Base Mainnet USDC transfer txHash in body.txHash.",
+      });
+      return;
+    }
+    if (creditStore.isTxRedeemed(txHash)) {
+      res.status(409).json({
+        error: "TX_ALREADY_REDEEMED",
+        message: "This transaction hash has already been credited.",
+      });
+      return;
+    }
+
+    const verification = await verifyBaseUsdcDepositTx({
+      txHash,
+      payTo: config.payTo,
+    });
+    if (!verification.ok) {
+      res.status(402).json({
+        error: verification.code,
+        message: verification.message,
+        payTo: config.payTo,
+        network: config.networkMeta.caip2,
+      });
+      return;
+    }
+
+    const issued = creditStore.redeemDeposit({
+      txHash,
+      depositedMicroUsd: verification.depositedMicroUsd,
+      existingApiKey,
+    });
+    res.status(201).json({
+      ok: true,
+      apiKey: issued.apiKey,
+      isNewKey: issued.isNewKey,
+      depositedUsd: (verification.depositedMicroUsd / 1_000_000).toFixed(6),
+      bonusPercent: issued.bonusPercent,
+      creditedUsd: (issued.creditedMicroUsd / 1_000_000).toFixed(6),
+      balanceUsd: (issued.balanceMicroUsd / 1_000_000).toFixed(6),
+      payer: verification.payer,
+      blockNumber: verification.blockNumber,
+      usage: `Pass header "X-API-Key: ${issued.apiKey}" on any POST /api/v1/* endpoint.`,
+    });
+  });
+
+  app.get("/api/v1/credits/balance", (req: Request, res: Response) => {
+    const rawKey = extractApiKeyFromReq(req);
+    if (!rawKey) {
+      res.status(401).json({
+        error: "MISSING_API_KEY",
+        message: "Pass X-API-Key: bg_live_... or Authorization: Bearer bg_live_...",
+      });
+      return;
+    }
+    const acct = creditStore.getAccount(rawKey);
+    if (!acct) {
+      res.status(404).json({
+        error: "INVALID_API_KEY",
+        message: "API key not found. Top up via POST /api/v1/credits/topup.",
+      });
+      return;
+    }
+    res.json({
+      keyPrefix: acct.keyPrefix,
+      balanceUsd: (acct.balanceMicroUsd / 1_000_000).toFixed(6),
+      totalDepositedUsd: (acct.totalDepositedMicroUsd / 1_000_000).toFixed(6),
+      totalCalls: acct.totalCalls,
+      createdAt: acct.createdAt,
+      lastUsedAt: acct.lastUsedAt,
+    });
+  });
 
   app.get("/api/v1/quests", (_req: Request, res: Response) => {
     res.setHeader("Cache-Control", "public, max-age=30");
@@ -2248,6 +2374,44 @@ ${entries}
           idempotencyStore.releaseInFlight(normalizedPath, validKey);
         }
       });
+    }
+
+    const prepaidApiKey = extractApiKeyFromReq(req);
+    if (prepaidApiKey) {
+      const costMicroUsd = parseUsdToMicroUsd(tierPriceUsd);
+      const charged = creditStore.charge(prepaidApiKey, costMicroUsd);
+      if (!charged.ok) {
+        res.status(402).json({
+          x402Version: 1,
+          error: "INSUFFICIENT_CREDITS",
+          message: `API key balance ($${(charged.balanceMicroUsd / 1_000_000).toFixed(6)}) is below ${tierPriceUsd}. Top up via POST ${config.publicBaseUrl}/api/v1/credits/topup.`,
+          creditsPlansUrl: `${config.publicBaseUrl}/api/v1/credits/plans`,
+        });
+        return;
+      }
+
+      const origKeyJson = res.json.bind(res);
+      res.json = ((body: unknown) => {
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          res.setHeader("X-PAYMENT-RAIL", "PREPAID_API_KEY");
+          res.setHeader("X-Payment-Verified", "true");
+          res.setHeader("X-BaseGuard-Schema-Valid", "true");
+          res.setHeader(
+            "X-BaseGuard-Credits-Remaining-Usd",
+            (charged.balanceMicroUsd / 1_000_000).toFixed(6)
+          );
+        }
+        return origKeyJson(body);
+      }) as Response["json"];
+
+      res.on("finish", () => {
+        if (res.statusCode >= 400) {
+          creditStore.refund(prepaidApiKey, costMicroUsd);
+        }
+      });
+
+      next();
+      return;
     }
 
     const ethTxHeader = req.header("X-PAYMENT-ETH-TX");

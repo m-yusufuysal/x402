@@ -1,0 +1,292 @@
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+
+const BASE_USDC_ADDRESS = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+const TRANSFER_TOPIC =
+  "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+
+export interface CreditPlan {
+  id: string;
+  name: string;
+  priceUsdc: number;
+  creditUsd: number;
+  bonusPercent: number;
+  approxMicroCalls: number;
+}
+
+export const BASEGUARD_CREDIT_PLANS: readonly CreditPlan[] = [
+  {
+    id: "starter",
+    name: "Starter Pack",
+    priceUsdc: 5,
+    creditUsd: 5.5,
+    bonusPercent: 10,
+    approxMicroCalls: 5500,
+  },
+  {
+    id: "builder",
+    name: "Builder Pack",
+    priceUsdc: 9,
+    creditUsd: 11.0,
+    bonusPercent: 22,
+    approxMicroCalls: 11000,
+  },
+  {
+    id: "pro",
+    name: "Pro Pack",
+    priceUsdc: 25,
+    creditUsd: 33.0,
+    bonusPercent: 32,
+    approxMicroCalls: 33000,
+  },
+] as const;
+
+export interface ApiKeyAccount {
+  keyHash: string;
+  keyPrefix: string;
+  balanceMicroUsd: number;
+  totalCalls: number;
+  totalDepositedMicroUsd: number;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+interface PersistedCreditState {
+  accounts: Record<string, ApiKeyAccount>;
+  redeemedTxHashes: string[];
+}
+
+export function hashApiKey(rawKey: string): string {
+  return createHash("sha256").update(rawKey.trim()).digest("hex");
+}
+
+export function parseUsdToMicroUsd(priceUsd: string): number {
+  const n = Number(String(priceUsd).replace(/[^0-9.]/g, ""));
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.round(n * 1_000_000);
+}
+
+export function computeCreditBonusMicroUsd(depositedMicroUsd: number): {
+  creditedMicroUsd: number;
+  bonusPercent: number;
+} {
+  const usd = depositedMicroUsd / 1_000_000;
+  if (usd >= 25) return { creditedMicroUsd: Math.round(depositedMicroUsd * 1.32), bonusPercent: 32 };
+  if (usd >= 9) return { creditedMicroUsd: Math.round(depositedMicroUsd * 1.22), bonusPercent: 22 };
+  if (usd >= 5) return { creditedMicroUsd: Math.round(depositedMicroUsd * 1.1), bonusPercent: 10 };
+  return { creditedMicroUsd: depositedMicroUsd, bonusPercent: 0 };
+}
+
+export class PrepaidCreditStore {
+  private readonly accounts = new Map<string, ApiKeyAccount>();
+  private readonly redeemedTxHashes = new Set<string>();
+  private readonly persistPath: string | null;
+
+  constructor(persistPath?: string) {
+    this.persistPath = persistPath ?? null;
+    this.load();
+  }
+
+  private load(): void {
+    if (!this.persistPath || !existsSync(this.persistPath)) return;
+    try {
+      const raw = readFileSync(this.persistPath, "utf8");
+      const parsed = JSON.parse(raw) as Partial<PersistedCreditState>;
+      if (parsed.accounts && typeof parsed.accounts === "object") {
+        for (const [k, v] of Object.entries(parsed.accounts)) {
+          if (v && typeof v.balanceMicroUsd === "number") {
+            this.accounts.set(k, v);
+          }
+        }
+      }
+      if (Array.isArray(parsed.redeemedTxHashes)) {
+        for (const h of parsed.redeemedTxHashes) {
+          if (typeof h === "string") this.redeemedTxHashes.add(h.toLowerCase());
+        }
+      }
+    } catch {
+      // Ignore corrupt/empty state on cold boot
+    }
+  }
+
+  private save(): void {
+    if (!this.persistPath) return;
+    try {
+      const state: PersistedCreditState = {
+        accounts: Object.fromEntries(this.accounts.entries()),
+        redeemedTxHashes: Array.from(this.redeemedTxHashes.values()).slice(-5000),
+      };
+      const tmp = `${this.persistPath}.tmp`;
+      writeFileSync(tmp, JSON.stringify(state, null, 2), "utf8");
+      renameSync(tmp, this.persistPath);
+    } catch {
+      // Non-fatal in ephemeral containers
+    }
+  }
+
+  isTxRedeemed(txHash: string): boolean {
+    return this.redeemedTxHashes.has(txHash.toLowerCase());
+  }
+
+  redeemDeposit(input: {
+    txHash: string;
+    depositedMicroUsd: number;
+    existingApiKey?: string;
+  }): {
+    apiKey: string;
+    keyPrefix: string;
+    creditedMicroUsd: number;
+    bonusPercent: number;
+    balanceMicroUsd: number;
+    isNewKey: boolean;
+  } {
+    const txLower = input.txHash.toLowerCase();
+    const { creditedMicroUsd, bonusPercent } = computeCreditBonusMicroUsd(input.depositedMicroUsd);
+    this.redeemedTxHashes.add(txLower);
+
+    if (input.existingApiKey) {
+      const existingHash = hashApiKey(input.existingApiKey);
+      const acct = this.accounts.get(existingHash);
+      if (acct) {
+        acct.balanceMicroUsd += creditedMicroUsd;
+        acct.totalDepositedMicroUsd += input.depositedMicroUsd;
+        this.save();
+        return {
+          apiKey: input.existingApiKey,
+          keyPrefix: acct.keyPrefix,
+          creditedMicroUsd,
+          bonusPercent,
+          balanceMicroUsd: acct.balanceMicroUsd,
+          isNewKey: false,
+        };
+      }
+    }
+
+    const rawKey = `bg_live_${randomBytes(18).toString("hex")}`;
+    const keyHash = hashApiKey(rawKey);
+    const keyPrefix = rawKey.slice(0, 14);
+    const acct: ApiKeyAccount = {
+      keyHash,
+      keyPrefix,
+      balanceMicroUsd: creditedMicroUsd,
+      totalCalls: 0,
+      totalDepositedMicroUsd: input.depositedMicroUsd,
+      createdAt: new Date().toISOString(),
+      lastUsedAt: null,
+    };
+    this.accounts.set(keyHash, acct);
+    this.save();
+    return {
+      apiKey: rawKey,
+      keyPrefix,
+      creditedMicroUsd,
+      bonusPercent,
+      balanceMicroUsd: acct.balanceMicroUsd,
+      isNewKey: true,
+    };
+  }
+
+  getAccount(rawKey: string): ApiKeyAccount | null {
+    return this.accounts.get(hashApiKey(rawKey)) ?? null;
+  }
+
+  charge(rawKey: string, costMicroUsd: number): { ok: boolean; balanceMicroUsd: number } {
+    const acct = this.accounts.get(hashApiKey(rawKey));
+    if (!acct) return { ok: false, balanceMicroUsd: 0 };
+    if (acct.balanceMicroUsd < costMicroUsd) {
+      return { ok: false, balanceMicroUsd: acct.balanceMicroUsd };
+    }
+    acct.balanceMicroUsd -= costMicroUsd;
+    acct.totalCalls += 1;
+    acct.lastUsedAt = new Date().toISOString();
+    this.save();
+    return { ok: true, balanceMicroUsd: acct.balanceMicroUsd };
+  }
+
+  refund(rawKey: string, costMicroUsd: number): void {
+    const acct = this.accounts.get(hashApiKey(rawKey));
+    if (!acct) return;
+    acct.balanceMicroUsd += costMicroUsd;
+    acct.totalCalls = Math.max(0, acct.totalCalls - 1);
+    this.save();
+  }
+}
+
+export async function verifyBaseUsdcDepositTx(input: {
+  txHash: string;
+  payTo: string;
+  rpcUrl?: string;
+}): Promise<
+  | { ok: true; depositedMicroUsd: number; payer: string; blockNumber: number }
+  | { ok: false; code: string; message: string }
+> {
+  const txHash = input.txHash.trim();
+  if (!/^0x[a-fA-F0-9]{64}$/.test(txHash)) {
+    return { ok: false, code: "INVALID_TX_HASH", message: "Provide a valid 0x-prefixed 64-hex Base transaction hash." };
+  }
+
+  const rpcUrl = input.rpcUrl || process.env.BASE_RPC_URL || "https://base-rpc.publicnode.com";
+  const res = await fetch(rpcUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "eth_getTransactionReceipt",
+      params: [txHash],
+    }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) {
+    return { ok: false, code: "RPC_UNAVAILABLE", message: "Base RPC temporarily unavailable; retry shortly." };
+  }
+  const rpcJson = (await res.json()) as {
+    result?: {
+      status?: string;
+      blockNumber?: string;
+      logs?: Array<{ address?: string; topics?: string[]; data?: string }>;
+    } | null;
+  };
+  const receipt = rpcJson.result;
+  if (!receipt) {
+    return { ok: false, code: "TX_NOT_FOUND", message: "Transaction not yet confirmed on Base Mainnet." };
+  }
+  if (receipt.status !== "0x1") {
+    return { ok: false, code: "TX_REVERTED", message: "Transaction reverted on-chain." };
+  }
+
+  const targetPayTo = input.payTo.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+  let totalMicroUsd = 0;
+  let payer = "0x0000000000000000000000000000000000000000";
+
+  for (const log of receipt.logs ?? []) {
+    if (
+      String(log.address || "").toLowerCase() === BASE_USDC_ADDRESS &&
+      Array.isArray(log.topics) &&
+      log.topics.length >= 3 &&
+      log.topics[0].toLowerCase() === TRANSFER_TOPIC &&
+      log.topics[2].toLowerCase().replace(/^0x/, "") === targetPayTo
+    ) {
+      const amount = Number(BigInt(log.data || "0x0"));
+      if (Number.isFinite(amount) && amount > 0) {
+        totalMicroUsd += amount;
+        payer = "0x" + log.topics[1].slice(-40);
+      }
+    }
+  }
+
+  if (totalMicroUsd < 1_000_000) {
+    return {
+      ok: false,
+      code: "INSUFFICIENT_DEPOSIT",
+      message: `No Base USDC transfer >= $1.00 found to ${input.payTo} in this transaction.`,
+    };
+  }
+
+  return {
+    ok: true,
+    depositedMicroUsd: totalMicroUsd,
+    payer,
+    blockNumber: Number(BigInt(receipt.blockNumber || "0x0")),
+  };
+}
