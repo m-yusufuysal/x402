@@ -634,7 +634,7 @@ export function renderShell(params: {
     </div>
     <nav>
       <a class="brand" href="/">
-        <span class="brand-mark"><img src="/logo.png" alt="BaseGuard Raven Logo" width="38" height="38" /></span>
+        <span class="brand-mark"><img src="/logo.png?v=2" alt="BaseGuard Raven Logo" width="38" height="38" /></span>
         <span>BASE<span class="accent">GUARD</span></span>
         <small>x402</small>
       </a>
