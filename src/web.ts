@@ -349,13 +349,15 @@ export function renderShell(params: {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      width: 34px;
-      height: 34px;
-      border-radius: 8px;
+      width: 38px;
+      height: 38px;
+      border-radius: 9px;
       overflow: hidden;
-      box-shadow: 0 0 14px rgba(0, 112, 74, 0.45);
+      border: 1px solid rgba(203, 162, 88, 0.45);
+      box-shadow: 0 0 16px rgba(0, 168, 98, 0.35);
+      background: #040b08;
     }
-    .brand-mark svg { width: 34px; height: 34px; display: block; }
+    .brand-mark img, .brand-mark svg { width: 38px; height: 38px; object-fit: cover; display: block; }
     .brand span.accent { color: var(--matrix-glow); }
     .brand small {
       font-family: var(--font-mono);
@@ -370,7 +372,7 @@ export function renderShell(params: {
     .nav-links a { color: var(--mint-cream); }
     .nav-links a:hover { color: var(--matrix-glow); text-decoration: none; }
 
-    .hero { padding: 48px 0 28px; }
+    .hero { padding: 28px 0 20px; }
     .tag {
       display: inline-block;
       padding: 4px 10px;
@@ -378,8 +380,8 @@ export function renderShell(params: {
       background: rgba(0, 112, 74, 0.2);
       color: var(--mint-cream);
       font-family: var(--font-mono);
-      font-size: 0.72rem;
-      letter-spacing: 0.06em;
+      font-size: 0.7rem;
+      letter-spacing: 0.05em;
       text-transform: uppercase;
       border-radius: 5px;
     }
@@ -389,11 +391,11 @@ export function renderShell(params: {
       color: var(--caramel-gold);
     }
     h1 {
-      font-size: clamp(2.15rem, 4.4vw, 3.45rem);
+      font-size: clamp(1.65rem, 2.8vw, 2.25rem);
       font-weight: 800;
-      line-height: 1.1;
-      letter-spacing: -0.032em;
-      margin: 18px 0 18px;
+      line-height: 1.18;
+      letter-spacing: -0.025em;
+      margin: 14px 0 12px;
       color: var(--oat-cream);
     }
     h1 em {
@@ -401,21 +403,21 @@ export function renderShell(params: {
       color: var(--matrix-glow);
     }
     h2 {
-      font-size: 1.45rem;
+      font-size: 1.18rem;
       font-weight: 700;
-      letter-spacing: -0.02em;
+      letter-spacing: -0.015em;
       color: var(--oat-cream);
-      margin: 48px 0 16px;
+      margin: 34px 0 14px;
       border-left: 3px solid var(--sbux-bright);
-      padding-left: 14px;
+      padding-left: 12px;
     }
-    h3 { font-weight: 700; letter-spacing: -0.015em; }
+    h3 { font-size: 1rem; font-weight: 700; letter-spacing: -0.01em; }
     .lead {
-      font-size: 1.08rem;
+      font-size: 0.95rem;
       color: var(--mint-cream);
-      max-width: 820px;
-      margin: 0 0 26px;
-      line-height: 1.7;
+      max-width: 780px;
+      margin: 0 0 20px;
+      line-height: 1.62;
     }
 
     .trust-badges {
@@ -632,12 +634,13 @@ export function renderShell(params: {
     </div>
     <nav>
       <a class="brand" href="/">
-        <span class="brand-mark">${renderFaviconSvg()}</span>
+        <span class="brand-mark"><img src="/logo.png" alt="BaseGuard Raven Logo" width="38" height="38" /></span>
         <span>BASE<span class="accent">GUARD</span></span>
         <small>x402</small>
       </a>
       <div class="nav-links">
         <a href="/radar">Live Radar</a>
+        <a href="/trading-bots">Trading Bots</a>
         <a href="/directory">Directory</a>
         <a href="/docs">Docs</a>
         <a href="/guides">Guides</a>
@@ -1735,6 +1738,86 @@ curl -X POST ${baseUrl}/api/v1/solana-token-audit \\
         "@type": "WebPage",
         name: "BaseGuard Live Token Risk & Arbitrage Radar",
         url: `${baseUrl}/radar`,
+      },
+    ],
+    bodyHtml,
+  });
+}
+
+export function renderTradingBotsHtml(config: AppConfig): string {
+  const baseUrl = config.publicBaseUrl;
+  const bodyHtml = `
+    <section class="hero">
+      <span class="tag">GROK · CLAUDE · OPENCLAW · ELIZAOS · COINBASE AGENTKIT</span>
+      <h1>Connect Any AI Trading Bot to <em>BaseGuard Pre-Trade Risk Gate.</em></h1>
+      <p class="lead">
+        Drop BaseGuard directly into xAI Grok bots, Claude MCP workflows, or autonomous Base &amp; Solana sniper bots. Every trade runs a <strong>$0.003–$0.004 pre-execution rug &amp; honeypot check</strong> before signing a swap.
+      </p>
+      <div class="trust-badges">
+        <span class="trust-badge"><b>●</b> Grok / OpenAI Tools JSON (/api/v1/grok-tools.json)</span>
+        <span class="trust-badge"><b>✓</b> Claude / Cursor Remote MCP (/mcp)</span>
+        <span class="trust-badge"><b>✓</b> Base + Solana USDC or Prepaid API Key</span>
+      </div>
+    </section>
+
+    <section>
+      <h2>1. xAI Grok / OpenAI Function-Calling Trading Bot (Python)</h2>
+      <div class="terminal-box">
+        <div class="terminal-head">
+          <span>PRE-TRADE SAFETY GATE FOR GROK / OPENAI TRADING BOTS</span>
+          <span>GET ${baseUrl}/api/v1/grok-tools.json</span>
+        </div>
+        <div class="terminal-body">
+          <pre><code>import requests
+
+# 1) Load official BaseGuard tool definitions for Grok / OpenAI function calling
+tools = requests.get("${baseUrl}/api/v1/grok-tools.json").json()["tools"]
+
+# 2) Before executing any swap on Base or Solana, gate it through BaseGuard:
+def safe_to_buy(token_address: str, chain: str = "base", api_key: str = "bg_live_..."):
+    endpoint = "/api/v1/solana-token-audit" if chain == "solana" else "/api/v1/quick-vet"
+    payload = {"mint": token_address} if chain == "solana" else {"address": token_address, "chain": "base"}
+    r = requests.post(f"${baseUrl}{endpoint}", json=payload, headers={"X-API-Key": api_key})
+    verdict = r.json()
+    return verdict.get("riskVerdict") == "SAFE" or verdict.get("verdict") == "SAFE"</code></pre>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>2. Claude Desktop / Claude Duet / Cursor / OpenClaw (1-Line MCP)</h2>
+      <div class="terminal-box">
+        <div class="terminal-head">
+          <span>27 LIVE MCP TOOLS — OFFICIAL MCP REGISTRY</span>
+          <span>xyz.baseguard/x402-token-risk-oracle</span>
+        </div>
+        <div class="terminal-body">
+          <pre><code>{
+  "mcpServers": {
+    "baseguard": {
+      "command": "npx",
+      "args": ["-y", "x402-token-risk-oracle"]
+    }
+  }
+}</code></pre>
+        </div>
+      </div>
+    </section>
+  `;
+
+  return renderShell({
+    title: "AI Trading Bot Integration (Grok, Claude, OpenClaw, Base & Solana) — BaseGuard",
+    description:
+      "Connect xAI Grok bots, Claude MCP, and Base/Solana trading bots to BaseGuard pre-trade rug-check, honeypot firewall, and flashloan simulation APIs.",
+    canonicalUrl: `${baseUrl}/trading-bots`,
+    baseUrl,
+    network: config.network,
+    jsonLd: [
+      {
+        "@context": "https://schema.org",
+        "@type": "TechArticle",
+        headline: "BaseGuard AI Trading Bot Integration (Grok, Claude, MCP, x402)",
+        url: `${baseUrl}/trading-bots`,
       },
     ],
     bodyHtml,

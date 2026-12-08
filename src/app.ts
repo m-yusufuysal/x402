@@ -217,6 +217,7 @@ import {
   FEATURED_BASE_TOKENS,
   renderDirectoryHtml,
   renderRadarHtml,
+  renderTradingBotsHtml,
   renderDocsHtml,
   renderFaviconSvg,
   renderLandingHtml,
@@ -1609,10 +1610,124 @@ ${entries}
     res.send(renderDirectoryHtml(config, recentFeed.list(50)));
   });
 
+  app.get("/logo.png", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    res.sendFile(join(process.cwd(), "public", "baseguard-raven.png"));
+  });
+
+  app.get("/api/v1/grok-tools.json", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.json({
+      schemaVersion: "1.0.0",
+      provider: "BaseGuard",
+      baseUrl: config.publicBaseUrl,
+      authHeaders: {
+        prepaidApiKey: "X-API-Key: bg_live_...",
+        x402v2: "PAYMENT-SIGNATURE: <base64 Base or Solana USDC signature>",
+      },
+      creditPlansUrl: `${config.publicBaseUrl}/api/v1/credits/plans`,
+      tools: [
+        {
+          type: "function",
+          function: {
+            name: "baseguard_quick_vet",
+            description: "Fast $0.003 pre-trade safety gate for any Base ERC-20 token before swapping.",
+            parameters: {
+              type: "object",
+              required: ["address"],
+              properties: {
+                address: { type: "string", description: "0x Base token contract address" },
+                chain: { type: "string", default: "base" },
+              },
+            },
+          },
+          endpoint: `${config.publicBaseUrl}/api/v1/quick-vet`,
+          priceUsd: "$0.003",
+        },
+        {
+          type: "function",
+          function: {
+            name: "baseguard_solana_token_audit",
+            description: "Live $0.004 Solana SPL / Token-2022 rug-check (mint/freeze authority & top-10 holder %).",
+            parameters: {
+              type: "object",
+              required: ["mint"],
+              properties: {
+                mint: { type: "string", description: "Base58 Solana SPL mint address" },
+              },
+            },
+          },
+          endpoint: `${config.publicBaseUrl}/api/v1/solana-token-audit`,
+          priceUsd: "$0.004",
+        },
+        {
+          type: "function",
+          function: {
+            name: "baseguard_tx_firewall",
+            description: "Pre-sign drainer & malicious approval firewall ($0.020) before signing any EVM transaction.",
+            parameters: {
+              type: "object",
+              required: ["to"],
+              properties: {
+                to: { type: "string" },
+                data: { type: "string" },
+                from: { type: "string" },
+              },
+            },
+          },
+          endpoint: `${config.publicBaseUrl}/api/v1/tx-firewall`,
+          priceUsd: "$0.020",
+        },
+        {
+          type: "function",
+          function: {
+            name: "baseguard_dex_liquidity_quote",
+            description: "Live DEX pool liquidity depth & swap quote on Base ($0.002).",
+            parameters: {
+              type: "object",
+              required: ["tokenAddress"],
+              properties: {
+                tokenAddress: { type: "string" },
+              },
+            },
+          },
+          endpoint: `${config.publicBaseUrl}/api/v1/dex-liquidity-quote`,
+          priceUsd: "$0.002",
+        },
+        {
+          type: "function",
+          function: {
+            name: "baseguard_arb_simulate",
+            description: "Zero-revert eth_call simulation & calldata builder for Base 0%-fee Morpho flashloan arbs ($0.001).",
+            parameters: {
+              type: "object",
+              required: ["loanToken", "midToken", "flashLoanAmountWei", "router1", "router2"],
+              properties: {
+                loanToken: { type: "string" },
+                midToken: { type: "string" },
+                flashLoanAmountWei: { type: "string" },
+                router1: { type: "string" },
+                router2: { type: "string" },
+              },
+            },
+          },
+          endpoint: `${config.publicBaseUrl}/api/v1/arb-simulate`,
+          priceUsd: "$0.001",
+        },
+      ],
+    });
+  });
+
   app.get("/radar", (_req: Request, res: Response) => {
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Cache-Control", "public, max-age=60");
     res.send(renderRadarHtml(config, recentFeed.list(20)));
+  });
+
+  app.get("/trading-bots", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(renderTradingBotsHtml(config));
   });
 
   app.get(["/docs", "/docs.md"], (req: Request, res: Response) => {
