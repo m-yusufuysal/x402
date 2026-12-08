@@ -3,6 +3,7 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import { paymentMiddleware } from "x402-express";
 import { createAttestationSigner } from "./attestation.js";
 import { OracleCache, RecentFeedStore } from "./cache.js";
+import { RAVEN_LOGO_PNG } from "./logo-data.js";
 import {
   BASEGUARD_CREDIT_PLANS,
   PrepaidCreditStore,
@@ -1611,8 +1612,9 @@ ${entries}
   });
 
   app.get("/logo.png", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "image/png");
     res.setHeader("Cache-Control", "public, max-age=86400");
-    res.sendFile(join(process.cwd(), "public", "baseguard-raven.png"));
+    res.send(RAVEN_LOGO_PNG);
   });
 
   app.get("/api/v1/grok-tools.json", (_req: Request, res: Response) => {
