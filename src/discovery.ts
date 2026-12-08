@@ -954,7 +954,7 @@ export function buildOpenApiSpec(config: AppConfig) {
       title: config.agentName,
       version: config.agentVersion,
       description:
-        "Institutional Pre-Execution Risk & Gas-Shield Engine on Base powered by the BaseGuard 6-Layer Proprietary Consensus Engine (L1_BYTECODE_VM..L6_THREAT_CONSENSUS). Dual-rail settlement via x402 v1 (USDC EIP-3009) or Native ETH/WETH (X-PAYMENT-ETH-TX) with zero API keys, ownerJustification CFO receipts, and deterministic SHA-256 attestations.",
+        "22 pay-per-call x402 v2 APIs + 24 MCP tools for autonomous agents: Token Risk & Honeypot Audits, Web-to-Markdown, Base RPC Read, DeFi Yield Radar, Zero-Revert Flashloan Arb Simulation, and Live Pricing ($0.001–$0.02). Multi-rail settlement via x402 v2 (Base & Solana USDC), Native ETH/WETH (X-PAYMENT-ETH-TX), or Prepaid API Keys (/api/v1/credits/plans) with Ed25519 JWKS cryptographic attestations.",
       contact: {
         name: "BaseGuard Security",
         email: "security@baseguard.xyz",
