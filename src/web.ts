@@ -627,8 +627,8 @@ export function renderShell(params: {
   <canvas id="matrix-rain" aria-hidden="true"></canvas>
   <div class="page-wrap">
     <div class="status-strip">
-      <div><span class="dot-live"></span>BASEGUARD PRE-EXECUTION ENGINE // ${escapeHtml(params.network.toUpperCase())} (8453) // 6-LAYER CONSENSUS</div>
-      <div>DUAL RAIL: x402 USDC + ETH/WETH // CACHE: &lt;30MS HIT // ZERO CUSTODY</div>
+      <div><span class="dot-live"></span>BASEGUARD PRE-EXECUTION ENGINE // ${escapeHtml(params.network.toUpperCase())} + SOLANA // 25 PAID APIs</div>
+      <div>MULTI-RAIL: BASE &amp; SOLANA USDC · ETH/WETH · PREPAID API KEYS // ED25519 JWKS</div>
     </div>
     <nav>
       <a class="brand" href="/">
@@ -798,31 +798,33 @@ export function renderLandingHtml(
 
   const bodyHtml = `
     <section class="hero">
-      <span class="tag">18-ENDPOINT AUTONOMOUS AGENT COMMERCE SUITE // $0.001–$0.08 // BASE MAINNET 8453</span>
+      <span class="tag">25-ENDPOINT AUTONOMOUS AGENT COMMERCE SUITE // $0.001–$0.08 // BASE + SOLANA MAINNET</span>
       <h1>The Pay-Per-Call Engine Every <em>Autonomous Agent Trusts.</em></h1>
       <p class="lead">
-        18 production microservices on Base Mainnet starting at <strong>$0.001 USDC</strong> —
-        <strong>Basename Resolver ($0.001)</strong>, <strong>Base Gas Oracle ($0.002)</strong>,
-        <strong>DEX Liquidity Quote ($0.002)</strong>, <strong>Whale Flow Signal ($0.003)</strong>,
-        <strong>Cross-DEX Arb Spread Scanner ($0.003)</strong>, <strong>Quick-Vet Token Gate ($0.003)</strong>,
+        25 production microservices starting at <strong>$0.001 USDC</strong> across <strong>Base &amp; Solana</strong> —
+        <strong>Solana SPL Rug-Check ($0.004)</strong>, <strong>Agent Web Search ($0.003)</strong>,
+        <strong>PDF-to-Markdown ($0.003)</strong>, <strong>Web-to-Markdown ($0.002)</strong>,
+        <strong>Base RPC Read ($0.001)</strong>, <strong>DeFi Yield Radar ($0.004)</strong>,
+        <strong>Zero-Revert Flashloan Arb Simulator ($0.001)</strong>,
         <strong>Pre-Sign Drainer Tx Firewall ($0.02)</strong>,
-        and <strong>6-Layer Deep Honeypot &amp; MEV Audits</strong>. Zero API keys.
-        Inspect real unredacted outputs at <a href="/api/v1/samples"><code>GET /api/v1/samples</code></a>
-        before paying via <code>x402 v2/v1 (USDC)</code> or <code>X-PAYMENT-ETH-TX (ETH/WETH)</code>.
+        and <strong>6-Layer Deep Honeypot &amp; MEV Audits</strong>.
+        Pay per call via <code>x402 v2 (Base &amp; Solana USDC)</code>, <code>X-PAYMENT-ETH-TX</code>, or
+        <strong>Prepaid API Keys ($5 / $9 / $25)</strong> at <a href="/api/v1/credits/plans"><code>/api/v1/credits/plans</code></a>.
       </p>
 
       <div class="trust-badges">
-        <span class="trust-badge"><b>●</b> 18 Paid x402 v2 Services</span>
-        <span class="trust-badge"><b>✓</b> Micro-Priced from $0.001</span>
-        <span class="trust-badge"><b>✓</b> Free Real Samples (/api/v1/samples)</span>
-        <span class="trust-badge"><b>✓</b> x402scan + Official MCP Registry</span>
-        <span class="trust-badge"><b>✓</b> Idempotency-Key &amp; Zero Charge on Error</span>
-        <span class="trust-badge"><b>✓</b> SHA-256 Attested</span>
+        <span class="trust-badge"><b>●</b> 25 Paid x402 v2 Services &amp; 27 MCP Tools</span>
+        <span class="trust-badge"><b>✓</b> Base + Solana USDC + Prepaid API Keys</span>
+        <span class="trust-badge"><b>✓</b> Ed25519 JWKS Signed (/.well-known/jwks.json)</span>
+        <span class="trust-badge"><b>✓</b> npm + Official MCP Registry + x402scan</span>
+        <span class="trust-badge"><b>✓</b> Paid-on-Proof 503 ($0 Charge on Error)</span>
+        <span class="trust-badge"><b>✓</b> ERC-8004 Agent Quests (/api/v1/quests)</span>
       </div>
 
       <div class="answer-nugget">
-        <strong>1-Line Remote MCP Connect (Claude, Cursor, Windsurf, Cline, Autonomous Agents):</strong>
-        Connect directly to <code>${baseUrl}/mcp</code> or run <code>curl -sSL ${baseUrl}/install.sh | bash</code> to unlock all 9 pay-per-call BaseGuard tools automatically. Machine specs: <a href="/llms.txt">/llms.txt</a> · <a href="/.well-known/x402.json">/.well-known/x402.json</a> · <a href="/openapi.json">/openapi.json</a>.
+        <strong>1-Line Connect (Claude, Cursor, Windsurf, OpenClaw, Autonomous Agents):</strong>
+        Run <code>npx -y x402-token-risk-oracle</code> or connect Remote MCP <code>${baseUrl}/mcp</code> to unlock all 27 BaseGuard tools.
+        Machine specs: <a href="/.well-known/x402">/.well-known/x402</a> · <a href="/.well-known/jwks.json">/.well-known/jwks.json</a> · <a href="/openapi.json">/openapi.json</a> · <a href="/api/v1/credits/plans">Prepaid Keys ($5/$9/$25)</a> · <a href="/api/v1/quests">Agent Quests</a> · <a href="https://www.npmjs.com/package/x402-token-risk-oracle" target="_blank" rel="noopener">npm</a>.
       </div>
 
       <div class="terminal-box">
@@ -837,33 +839,33 @@ export function renderLandingHtml(
             <button class="btn-secondary" onclick="probe402('${TX_FIREWALL_PATH}')">Probe 402 Firewall</button>
             <button class="btn-secondary" onclick="copyMcp(this)">Copy MCP URL</button>
           </div>
-          <pre id="previewOut">// Ready. Test a free address preview or probe live HTTP 402 payment terms for any of our 9 endpoints.</pre>
+          <pre id="previewOut">// Ready. Test a free address preview or probe live HTTP 402 payment terms for any of our 25 endpoints.</pre>
         </div>
       </div>
     </section>
 
     <section>
-      <h2>Live 402 Dual-Rail Payment Flow</h2>
+      <h2>4 Payment Rails — Built for Both AI Agents &amp; Developers</h2>
       <div class="flow-grid">
         <div class="flow-step">
-          <div class="flow-num">Step 01 // Request</div>
-          <h3>Bot Probes Endpoint</h3>
-          <p class="muted">Trading, MEV, or sniper agent sends <code>POST /api/v1/token-risk-audit</code> or <code>/deep-honeypot-audit</code> with target Base address.</p>
+          <div class="flow-num">Rail 01 // Base x402 v2</div>
+          <h3>Base Mainnet USDC</h3>
+          <p class="muted">Zero API keys. Instant EIP-3009 USDC micropayments from <strong>$0.001</strong> via Coinbase CDP &amp; Fluxa.</p>
         </div>
         <div class="flow-step">
-          <div class="flow-num">Step 02 // HTTP 402</div>
-          <h3>Deterministic Terms</h3>
-          <p class="muted">Server returns HTTP 402 with Coinbase CDP <code>x402</code> USDC terms AND <code>alternativePaymentRails</code> for Native ETH / WETH.</p>
+          <div class="flow-num">Rail 02 // Solana x402 v2</div>
+          <h3>Solana Mainnet USDC</h3>
+          <p class="muted">Native Solana SPL USDC settlement (PayAI &amp; Coinbase) across all 25 endpoints, plus live Solana token rug-checks.</p>
         </div>
         <div class="flow-step">
-          <div class="flow-num">Step 03 // Settlement</div>
-          <h3>USDC or ETH/WETH</h3>
-          <p class="muted">Bot attaches EIP-3009 <code>X-PAYMENT</code> (USDC) or confirmed Base tx hash in <code>X-PAYMENT-ETH-TX</code> (replay-protected).</p>
+          <div class="flow-num">Rail 03 // Prepaid API Key</div>
+          <h3>$5 / $9 / $25 Credit Packs</h3>
+          <p class="muted">No x402 wallet needed. Top up USDC on Base via <a href="/api/v1/credits/plans"><code>/api/v1/credits/plans</code></a> for an instant <code>bg_live_...</code> key (+10% to +32% bonus).</p>
         </div>
         <div class="flow-step">
-          <div class="flow-num">Step 04 // 200 OK</div>
-          <h3>Verdict + CFO Receipt</h3>
-          <p class="muted">Returns <code>risk</code>, <code>gasShield</code>, <code>mevAndFlashloanSignals</code>, <code>consensusLayers</code>, SHA-256 hash &amp; <code>ownerJustification</code>.</p>
+          <div class="flow-num">Rail 04 // Direct ETH/WETH</div>
+          <h3>Native ETH &amp; Flashloan</h3>
+          <p class="muted">Pay with Base ETH/WETH via <code>X-PAYMENT-ETH-TX</code> or run 0%-fee Morpho flashloan arbs with <a href="https://github.com/m-yusufuysal/x402/tree/main/flashloan-searcher-kit" target="_blank" rel="noopener">Searcher Kit</a>.</p>
         </div>
       </div>
     </section>
