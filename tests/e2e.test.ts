@@ -3494,14 +3494,15 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       expect(x402Res.jwksUrl).toContain("/.well-known/jwks.json");
       expect(jwksRes.keys[0].alg).toBe("EdDSA");
 
-      // (b) 402 includes WWW-Authenticate + howToCall
+      // (b) 402 includes PAYMENT-REQUIRED + howToCall (and omits non-MPP WWW-Authenticate for x402scan)
       const probe402 = await fetch(`${v19Url}/api/v1/web-extract-md`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: "https://example.com" }),
       });
       expect(probe402.status).toBe(402);
-      expect(probe402.headers.get("www-authenticate")).toContain("X402 requirements=");
+      expect(probe402.headers.get("payment-required")).toBeTruthy();
+      expect(probe402.headers.get("www-authenticate")).toBeNull();
       const body402 = (await probe402.json()) as { howToCall?: { method: string; priceUsd: string } };
       expect(body402.howToCall?.method).toBe("POST");
       expect(body402.howToCall?.priceUsd).toBe("$0.002");

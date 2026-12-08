@@ -2608,7 +2608,6 @@ ${entries}
           const encodedV2 = Buffer.from(JSON.stringify(v2PaymentRequired)).toString("base64");
           res.setHeader("PAYMENT-REQUIRED", encodedV2);
           res.setHeader("X-PAYMENT-REQUIRED", encodedV2);
-          res.setHeader("WWW-Authenticate", `X402 requirements="${encodedV2}"`);
           return originalJson({
             ...b,
             howToCall: {
