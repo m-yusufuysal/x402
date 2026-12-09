@@ -31,21 +31,34 @@ async function getUsdcBalance(address) {
 
 async function get24hUsdcInflows(address) {
   const latest = Number(BigInt(await rpc("eth_blockNumber", [])));
+  const [bNow, bPrev] = await Promise.all([
+    rpc("eth_getBlockByNumber", ["0x" + latest.toString(16), false]),
+    rpc("eth_getBlockByNumber", ["0x" + Math.max(0, latest - 10000).toString(16), false]),
+  ]);
+  const secPerBlock = Math.max(
+    0.1,
+    (Number(BigInt(bNow.timestamp)) - Number(BigInt(bPrev.timestamp))) / 10000
+  );
+  const blocks24h = Math.min(600000, Math.round(86400 / secPerBlock));
   const toTopic = "0x" + address.toLowerCase().replace(/^0x/, "").padStart(64, "0");
-  const logs = [];
-  // ~43,200 Base blocks per 24h (2s block time), queried in 10k chunks
-  for (let start = latest - 43200; start < latest; start += 10000) {
-    const end = Math.min(start + 9999, latest);
-    const chunk = await rpc("eth_getLogs", [
-      {
-        address: USDC,
-        fromBlock: "0x" + start.toString(16),
-        toBlock: "0x" + end.toString(16),
-        topics: [TRANSFER_TOPIC, null, toTopic],
-      },
-    ]);
-    logs.push(...chunk);
+
+  const ranges = [];
+  for (let start = Math.max(0, latest - blocks24h); start < latest; start += 20000) {
+    ranges.push([start, Math.min(start + 19999, latest)]);
   }
+  const chunks = await Promise.all(
+    ranges.map(([start, end]) =>
+      rpc("eth_getLogs", [
+        {
+          address: USDC,
+          fromBlock: "0x" + start.toString(16),
+          toBlock: "0x" + end.toString(16),
+          topics: [TRANSFER_TOPIC, null, toTopic],
+        },
+      ])
+    )
+  );
+  const logs = chunks.flat();
   const totalUsdc = logs.reduce((sum, l) => sum + Number(BigInt(l.data)) / 1e6, 0);
   const uniquePayers = new Set(logs.map((l) => "0x" + l.topics[1].slice(-40))).size;
   return { count: logs.length, totalUsdc, uniquePayers };
