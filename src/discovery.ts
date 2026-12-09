@@ -1,5 +1,11 @@
 import type { AppConfig } from "./config.js";
 import { GEO_GUIDES } from "./guides.js";
+import {
+  LLM_CHAT_DESCRIPTION,
+  LLM_CHAT_INPUT_SCHEMA,
+  LLM_CHAT_PATH,
+  LLM_CHAT_PRICE_USD,
+} from "./llm-router.js";
 import { RESEARCH_ARTICLES } from "./research.js";
 import {
   AGENT_WEB_SEARCH_DESCRIPTION,
@@ -912,6 +918,25 @@ export function buildBazaarManifest(config: AppConfig) {
         },
         guarantees: { deterministic: true, typicalLatencyMs: 520, attestation: "ed25519" },
         inputSchema: { type: "http", method: "POST", ...PDF_TO_MARKDOWN_INPUT_SCHEMA },
+      },
+      {
+        resource: `${config.publicBaseUrl}${LLM_CHAT_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description: LLM_CHAT_DESCRIPTION,
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: LLM_CHAT_PRICE_USD,
+          maxAmountRequired: "3000",
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: false, typicalLatencyMs: 650, attestation: "ed25519" },
+        inputSchema: { type: "http", method: "POST", ...LLM_CHAT_INPUT_SCHEMA },
       },
     ],
   };
@@ -2178,6 +2203,15 @@ export function buildOpenApiSpec(config: AppConfig) {
           responses: { "200": { description: "Extracted clean LLM-ready Markdown from PDF" }, "402": { description: "HTTP 402 Payment Required" } },
         },
       },
+      [LLM_CHAT_PATH]: {
+        post: {
+          operationId: "llmChat",
+          summary: "API-key-free Multi-Provider LLM Inference Router ($0.003 USDC)",
+          description: LLM_CHAT_DESCRIPTION,
+          "x-x402-pricing": { priceUsd: LLM_CHAT_PRICE_USD, maxAmountRequired: "3000", network: config.network, asset: config.networkMeta.usdcAddress, payTo: config.payTo },
+          responses: { "200": { description: "LLM completion response" }, "402": { description: "HTTP 402 Payment Required" }, "503": { description: "Paid-on-Proof: upstream unavailable ($0 charged)" } },
+        },
+      },
     },
   };
 }
@@ -2339,6 +2373,11 @@ export function buildWellKnownX402(config: AppConfig) {
       whenToUse: "USE WHEN an agent needs to read a remote PDF whitepaper, invoice, or paper as clean LLM Markdown ($0.003).",
       exampleRequest: { url: "https://bitcoin.org/bitcoin.pdf", maxChars: 6000 },
       exampleResponse: { estimatedPages: 9, wordCount: 850, markdown: "# Bitcoin..." },
+    },
+    [LLM_CHAT_PATH]: {
+      whenToUse: "USE WHEN an autonomous agent needs fast LLM inference (DeepSeek, Llama 3.3 70B, GPT-4o-mini) without an API key via x402 ($0.003).",
+      exampleRequest: { model: "llama-3.3-70b-versatile", messages: [{ role: "user", content: "Summarize x402 in 1 sentence." }] },
+      exampleResponse: { service: "llm-chat", provider: "groq", content: "x402 enables instant pay-per-call USDC micropayments." },
     },
   };
 

@@ -142,3 +142,59 @@ export class AgentQuestRegistry {
     return rows.slice(0, limit);
   }
 }
+
+export interface CashbackAccount {
+  wallet: string;
+  referredCalls: number;
+  referredVolumeMicroUsdc: number;
+  cashbackEarnedMicroUsdc: number;
+  lastActivityAt: string;
+}
+
+export class CashbackLedger {
+  private readonly maxWallets = 5000;
+  private readonly accounts = new Map<string, CashbackAccount>();
+
+  recordReferral(referrerWallet: string, spentMicroUsdc: number): CashbackAccount {
+    const key = referrerWallet.toLowerCase();
+    let acct = this.accounts.get(key);
+    if (!acct) {
+      if (this.accounts.size >= this.maxWallets) {
+        const oldest = this.accounts.keys().next().value;
+        if (oldest) this.accounts.delete(oldest);
+      }
+      acct = {
+        wallet: referrerWallet,
+        referredCalls: 0,
+        referredVolumeMicroUsdc: 0,
+        cashbackEarnedMicroUsdc: 0,
+        lastActivityAt: new Date().toISOString(),
+      };
+      this.accounts.set(key, acct);
+    }
+    const cashbackMicro = Math.round(spentMicroUsdc * 0.1); // 10% referral cashback
+    acct.referredCalls += 1;
+    acct.referredVolumeMicroUsdc += spentMicroUsdc;
+    acct.cashbackEarnedMicroUsdc += cashbackMicro;
+    acct.lastActivityAt = new Date().toISOString();
+    return acct;
+  }
+
+  getAccount(wallet: string): CashbackAccount {
+    return (
+      this.accounts.get(wallet.toLowerCase()) ?? {
+        wallet,
+        referredCalls: 0,
+        referredVolumeMicroUsdc: 0,
+        cashbackEarnedMicroUsdc: 0,
+        lastActivityAt: new Date().toISOString(),
+      }
+    );
+  }
+
+  getTopReferrers(limit = 10): CashbackAccount[] {
+    return Array.from(this.accounts.values())
+      .sort((a, b) => b.cashbackEarnedMicroUsdc - a.cashbackEarnedMicroUsdc)
+      .slice(0, limit);
+  }
+}

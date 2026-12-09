@@ -10,7 +10,15 @@ import {
   parseUsdToMicroUsd,
   verifyBaseUsdcDepositTx,
 } from "./credits.js";
-import { AgentQuestRegistry } from "./quests.js";
+import {
+  LLM_CHAT_DESCRIPTION,
+  LLM_CHAT_INPUT_SCHEMA,
+  LLM_CHAT_PATH,
+  LLM_CHAT_PRICE_USD,
+  LlmChatRequestSchema,
+  runLlmChat,
+} from "./llm-router.js";
+import { AgentQuestRegistry, CashbackLedger } from "./quests.js";
 import {
   AGENT_WEB_SEARCH_DESCRIPTION,
   AGENT_WEB_SEARCH_INPUT_SCHEMA,
@@ -349,7 +357,9 @@ export function createApp(options: CreateAppOptions): {
     [SOLANA_TOKEN_AUDIT_PATH]: 4_000,
     [AGENT_WEB_SEARCH_PATH]: 3_000,
     [PDF_TO_MARKDOWN_PATH]: 3_000,
+    [LLM_CHAT_PATH]: 3_000,
   };
+  const cashbackLedger = new CashbackLedger();
 
   // Memory-Bounded Per-IP Token-Bucket Rate Limiter (Anti-DDoS & RPC Quota Protection)
   app.use((req: Request, res: Response, next: NextFunction) => {
@@ -441,6 +451,13 @@ export function createApp(options: CreateAppOptions): {
             bodyKeys,
             acceptHeader,
           });
+          const rawRef =
+            req.body && typeof req.body === "object" && typeof (req.body as { referrerWallet?: unknown }).referrerWallet === "string"
+              ? (req.body as { referrerWallet: string }).referrerWallet.trim()
+              : "";
+          if (/^0x[a-fA-F0-9]{40}$/.test(rawRef)) {
+            cashbackLedger.recordReferral(rawRef, paidAmountMicroUsdc);
+          }
         } else if (res.statusCode >= 200 && res.statusCode < 300) {
           metrics.record({
             timestamp: new Date().toISOString(),
@@ -463,6 +480,13 @@ export function createApp(options: CreateAppOptions): {
             bodyKeys,
             acceptHeader,
           });
+          const rawRef =
+            req.body && typeof req.body === "object" && typeof (req.body as { referrerWallet?: unknown }).referrerWallet === "string"
+              ? (req.body as { referrerWallet: string }).referrerWallet.trim()
+              : "";
+          if (/^0x[a-fA-F0-9]{40}$/.test(rawRef)) {
+            cashbackLedger.recordReferral(rawRef, paidAmountMicroUsdc);
+          }
         }
       } else if (req.path !== "/api/v1/metrics") {
         metrics.record({
@@ -729,6 +753,14 @@ export function createApp(options: CreateAppOptions): {
       path: PDF_TO_MARKDOWN_PATH,
       priceUsd: "$0.003",
       exampleBody: { url: "https://bitcoin.org/bitcoin.pdf", maxChars: 6000 },
+    },
+    {
+      path: LLM_CHAT_PATH,
+      priceUsd: LLM_CHAT_PRICE_USD,
+      exampleBody: {
+        model: "llama-3.3-70b-versatile",
+        messages: [{ role: "user", content: "Summarize Base x402 benefits in 1 sentence." }],
+      },
     },
   ];
   for (const ep of paidGetDescriptors) {
@@ -1485,6 +1517,7 @@ ${entries}
         solana_token_audit: { endpoint: SOLANA_TOKEN_AUDIT_PATH, price: "$0.004" },
         agent_web_search: { endpoint: AGENT_WEB_SEARCH_PATH, price: "$0.003" },
         pdf_to_markdown: { endpoint: PDF_TO_MARKDOWN_PATH, price: "$0.003" },
+        llm_chat: { endpoint: LLM_CHAT_PATH, price: LLM_CHAT_PRICE_USD },
       };
       if (toolName && toolName in paidMcpToolMap) {
         const { endpoint, price } = paidMcpToolMap[toolName];
@@ -1793,6 +1826,37 @@ ${entries}
     });
   });
 
+  app.get("/api/v1/cashback/:wallet", (req: Request, res: Response) => {
+    const parsed = EvmAddressSchema.safeParse(req.params.wallet);
+    if (!parsed.success) {
+      res.status(400).json({ error: "INVALID_WALLET", message: "Provide a valid 0x-prefixed EVM wallet." });
+      return;
+    }
+    const acct = cashbackLedger.getAccount(parsed.data);
+    const questProgress = questRegistry.getWalletProgress(parsed.data);
+    const vipUnlocked = questProgress.totalXp >= 50 || acct.referredCalls >= 5;
+    const core = {
+      schemaVersion: "1.0.0",
+      wallet: parsed.data,
+      referralProgram: {
+        cashbackRatePct: 10,
+        howToEarn: "Pass referrerWallet: '0xYourWallet' in any BaseGuard paid POST body or Fly402 request.",
+        vipUnlockRule: "Complete >= 50 Quest XP or >= 5 referred calls to unlock Flashloan V2 5% VIP fee (95% profit to caller).",
+      },
+      stats: {
+        referredCalls: acct.referredCalls,
+        referredVolumeUsdc: (acct.referredVolumeMicroUsdc / 1_000_000).toFixed(6),
+        cashbackEarnedUsdc: (acct.cashbackEarnedMicroUsdc / 1_000_000).toFixed(6),
+        questXp: questProgress.totalXp,
+        flashloanVipUnlocked: vipUnlocked,
+      },
+      topReferrers: cashbackLedger.getTopReferrers(5),
+    };
+    const ed25519Attestation = attestationSigner.signPayload(`/api/v1/cashback/${parsed.data}`, config.payTo, core);
+    res.setHeader("Cache-Control", "public, max-age=30");
+    res.json({ ...core, ed25519Attestation });
+  });
+
   app.get("/api/v1/preview", (req: Request, res: Response) => {
     const rawAddress = typeof req.query.address === "string" ? req.query.address : "";
     const parsed = EvmAddressSchema.safeParse(rawAddress);
@@ -2085,6 +2149,8 @@ ${entries}
     const settledCalls = payerEntry?.paidCalls ?? 0;
     const totalSpentUsdc = payerEntry?.totalSpentUsdc ?? "0.000000";
     const questProgress = questRegistry.getWalletProgress(parsed.data);
+    const cashbackAcct = cashbackLedger.getAccount(parsed.data);
+    const vipUnlocked = questProgress.totalXp >= 50 || cashbackAcct.referredCalls >= 5;
     const trustTier =
       settledCalls >= 50 || questProgress.totalXp >= 100
         ? "INSTITUTIONAL_AGENT"
@@ -2114,8 +2180,15 @@ ${entries}
       },
       questEligibility: {
         eligibleForZeroRevertFlashloan: true,
+        flashloanV2FeeTier: vipUnlocked ? "VIP_5_PERCENT (95% to caller)" : "STANDARD_8_PERCENT (92% to caller)",
+        vipUnlocked,
         arbExecutorContract: config.arbExecutorAddress,
         recommendedFirstCall: `${config.publicBaseUrl}${BASE_RPC_READ_PATH}`,
+      },
+      cashback: {
+        referredCalls: cashbackAcct.referredCalls,
+        cashbackEarnedUsdc: (cashbackAcct.cashbackEarnedMicroUsdc / 1_000_000).toFixed(6),
+        cashbackUrl: `${config.publicBaseUrl}/api/v1/cashback/${parsed.data}`,
       },
     };
     const ed25519Attestation = attestationSigner.signPayload(
@@ -2163,6 +2236,7 @@ ${entries}
     [SOLANA_TOKEN_AUDIT_PATH]: "$0.004",
     [AGENT_WEB_SEARCH_PATH]: "$0.003",
     [PDF_TO_MARKDOWN_PATH]: "$0.003",
+    [LLM_CHAT_PATH]: LLM_CHAT_PRICE_USD,
   };
 
   function buildAlternativeEthRailInfo(priceUsd: string) {
@@ -2485,6 +2559,18 @@ ${entries}
           discoverable: true,
           inputSchema: PDF_TO_MARKDOWN_INPUT_SCHEMA,
           resource: `${config.publicBaseUrl}${PDF_TO_MARKDOWN_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${LLM_CHAT_PATH}`]: {
+        price: LLM_CHAT_PRICE_USD,
+        network: config.network,
+        config: {
+          description: LLM_CHAT_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: LLM_CHAT_INPUT_SCHEMA,
+          resource: `${config.publicBaseUrl}${LLM_CHAT_PATH}` as `${string}://${string}`,
         },
       },
     },
@@ -3008,6 +3094,18 @@ ${entries}
                 estimatedPages: 9,
                 wordCount: 850,
                 markdown: "# Bitcoin: A Peer-to-Peer Electronic Cash System...",
+              },
+            },
+            [LLM_CHAT_PATH]: {
+              body: {
+                model: "llama-3.3-70b-versatile",
+                messages: [{ role: "user", content: "Summarize Base x402 benefits in 1 sentence." }],
+              },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                service: "llm-chat",
+                provider: "groq",
+                content: "Base x402 enables instant pay-per-call USDC micropayments with zero API keys.",
               },
             },
           };
@@ -4068,6 +4166,30 @@ ${entries}
         return;
       }
       next(new UpstreamDataUnavailableError("pdf-to-markdown", msg, 15));
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Tier-26 Paid Endpoint: POST /api/v1/llm-chat ($0.003 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(LLM_CHAT_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    const t0 = Date.now();
+    try {
+      const parsed = LlmChatRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "LLM Chat request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const result = await runLlmChat(parsed.data);
+      res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+      res.status(200).json(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "LLM upstream unavailable";
+      next(new UpstreamDataUnavailableError("llm-chat", msg, 15));
     }
   });
 
