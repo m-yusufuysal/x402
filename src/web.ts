@@ -338,9 +338,9 @@ export function renderShell(params: {
     .brand {
       display: inline-flex;
       align-items: center;
-      gap: 11px;
+      gap: 14px;
       font-weight: 800;
-      font-size: 1.1rem;
+      font-size: 1.32rem;
       letter-spacing: 0.04em;
       color: var(--oat-cream);
     }
@@ -349,15 +349,22 @@ export function renderShell(params: {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      width: 38px;
-      height: 38px;
-      border-radius: 9px;
+      width: 64px;
+      height: 64px;
+      border-radius: 14px;
       overflow: hidden;
-      border: 1px solid rgba(203, 162, 88, 0.45);
-      box-shadow: 0 0 16px rgba(0, 168, 98, 0.35);
+      border: 1px solid rgba(203, 162, 88, 0.55);
+      box-shadow: 0 0 22px rgba(0, 168, 98, 0.45);
       background: #040b08;
+      flex-shrink: 0;
     }
-    .brand-mark img, .brand-mark svg { width: 38px; height: 38px; object-fit: cover; display: block; }
+    .brand-mark img, .brand-mark svg {
+      width: 64px;
+      height: 64px;
+      object-fit: cover;
+      transform: scale(1.22);
+      display: block;
+    }
     .brand span.accent { color: var(--matrix-glow); }
     .brand small {
       font-family: var(--font-mono);
@@ -634,7 +641,7 @@ export function renderShell(params: {
     </div>
     <nav>
       <a class="brand" href="/">
-        <span class="brand-mark"><img src="/logo.png?v=2" alt="BaseGuard Raven Logo" width="38" height="38" /></span>
+        <span class="brand-mark"><img src="/logo.png?v=3" alt="BaseGuard Raven Logo" width="64" height="64" /></span>
         <span>BASE<span class="accent">GUARD</span></span>
         <small>x402</small>
       </a>
