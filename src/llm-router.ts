@@ -59,7 +59,7 @@ export const LlmChatRequestSchema = z.object({
 });
 
 interface ResolvedProvider {
-  provider: "openrouter" | "groq" | "deepseek" | "custom";
+  provider: "openrouter" | "groq" | "deepseek" | "custom" | "pollinations";
   baseUrl: string;
   apiKey: string;
   defaultModel: string;
@@ -120,50 +120,59 @@ function resolveLlmProvider(requestedModel?: string): ResolvedProvider | null {
       defaultModel: "deepseek-chat",
     };
   }
-  return null;
+  return POLLINATIONS_FALLBACK;
 }
 
-export async function runLlmChat(input: z.infer<typeof LlmChatRequestSchema>) {
-  const resolved = resolveLlmProvider(input.model);
-  if (!resolved) {
-    throw new Error(
-      "LLM_PROVIDER_NOT_CONFIGURED: Configure OPENROUTER_API_KEY, GROQ_API_KEY, or DEEPSEEK_API_KEY on server. Paid-on-Proof: $0.00 charged."
-    );
-  }
+// Free, key-less OpenAI-compatible fallback (always available)
+const POLLINATIONS_FALLBACK: ResolvedProvider = {
+  provider: "pollinations",
+  baseUrl: "https://text.pollinations.ai/openai",
+  apiKey: "",
+  defaultModel: "openai",
+};
 
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    Authorization: `Bearer ${resolved.apiKey}`,
-  };
-  if (resolved.provider === "openrouter") {
+async function callProvider(p: ResolvedProvider, input: z.infer<typeof LlmChatRequestSchema>) {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (p.apiKey) headers.Authorization = `Bearer ${p.apiKey}`;
+  if (p.provider === "openrouter") {
     headers["HTTP-Referer"] = "https://baseguard.xyz";
     headers["X-Title"] = "BaseGuard x402 LLM Router";
   }
-
-  const t0 = Date.now();
-  const res = await fetch(`${resolved.baseUrl}/chat/completions`, {
+  const url = p.provider === "pollinations" ? p.baseUrl : `${p.baseUrl}/chat/completions`;
+  const res = await fetch(url, {
     method: "POST",
     headers,
     body: JSON.stringify({
-      model: resolved.defaultModel,
+      model: p.defaultModel,
       messages: input.messages,
       max_tokens: input.maxTokens,
       temperature: input.temperature,
     }),
     signal: AbortSignal.timeout(20_000),
   });
-
   if (!res.ok) {
     const errText = await res.text().catch(() => "");
     throw new Error(`LLM_UPSTREAM_HTTP_${res.status}: ${errText.slice(0, 160)}`);
   }
-
-  const data = (await res.json()) as {
-    id?: string;
+  return (await res.json()) as {
     model?: string;
-    choices?: Array<{ message?: { role?: string; content?: string }; finish_reason?: string }>;
+    choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
     usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
   };
+}
+
+export async function runLlmChat(input: z.infer<typeof LlmChatRequestSchema>) {
+  let resolved = resolveLlmProvider(input.model) ?? POLLINATIONS_FALLBACK;
+  const t0 = Date.now();
+  let data: Awaited<ReturnType<typeof callProvider>>;
+  try {
+    data = await callProvider(resolved, input);
+    if (!data.choices?.[0]?.message?.content) throw new Error("LLM_UPSTREAM_EMPTY_COMPLETION");
+  } catch (primaryErr) {
+    if (resolved.provider === "pollinations") throw primaryErr;
+    resolved = POLLINATIONS_FALLBACK;
+    data = await callProvider(resolved, input);
+  }
   const first = data.choices?.[0];
   const content = first?.message?.content ?? "";
   if (!content) {
