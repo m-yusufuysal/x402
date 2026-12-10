@@ -1044,7 +1044,9 @@ ${entries}
     });
   });
 
-  app.post("/mcp", async (req: Request, res: Response) => {
+  type McpRes = { status: (code: number) => McpRes; json: (body: unknown) => unknown };
+  const MCP_PROTOCOL_VERSIONS = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
+  const handleMcpSingle = async (req: { body: unknown }, res: McpRes): Promise<void> => {
     const rpc = req.body as {
       jsonrpc?: string;
       id?: string | number | null;
@@ -1555,6 +1557,86 @@ ${entries}
       id,
       error: { code: -32601, message: "Unsupported MCP method or tool" },
     });
+  };
+
+  // Spec-compliant MCP Streamable HTTP front: ping, notifications (202), resources/prompts lists,
+  // protocol version negotiation and JSON-RPC batches. Directory liveness bots (mcpbeat, Glama,
+  // SentinelOracle, histor...) call these; returning 400 marked the server as unhealthy.
+  const mcpDispatch = async (body: unknown): Promise<{ status: number; body: unknown } | null> => {
+    const rpc = (body ?? {}) as { id?: string | number | null; method?: string; params?: { protocolVersion?: string } };
+    const id = rpc.id ?? null;
+    const method = typeof rpc.method === "string" ? rpc.method : "";
+    if (method.startsWith("notifications/") || (rpc.id === undefined && method && method !== "initialize")) {
+      return null; // notification: no response body
+    }
+    if (method === "ping") return { status: 200, body: { jsonrpc: "2.0", id, result: {} } };
+    if (method === "resources/list") return { status: 200, body: { jsonrpc: "2.0", id, result: { resources: [] } } };
+    if (method === "resources/templates/list") return { status: 200, body: { jsonrpc: "2.0", id, result: { resourceTemplates: [] } } };
+    if (method === "prompts/list") return { status: 200, body: { jsonrpc: "2.0", id, result: { prompts: [] } } };
+    if (method === "logging/setLevel") return { status: 200, body: { jsonrpc: "2.0", id, result: {} } };
+    if (method === "initialize") {
+      const requested = rpc.params?.protocolVersion;
+      const protocolVersion = requested && MCP_PROTOCOL_VERSIONS.includes(requested) ? requested : "2025-06-18";
+      return {
+        status: 200,
+        body: {
+          jsonrpc: "2.0",
+          id,
+          result: {
+            protocolVersion,
+            capabilities: { tools: { listChanged: false }, resources: {}, prompts: {}, logging: {} },
+            serverInfo: { name: "baseguard-x402-oracle", title: "BaseGuard x402 Oracle", version: config.agentVersion },
+            instructions: "Call get_oracle_status first (free). Paid tools settle via x402 USDC on Base or Solana.",
+          },
+        },
+      };
+    }
+    if (!method) {
+      return { status: 200, body: { jsonrpc: "2.0", id, error: { code: -32600, message: "Invalid Request: missing method" } } };
+    }
+    let status = 200;
+    let out: unknown = null;
+    const capture: McpRes = {
+      status(code: number) { status = code; return capture; },
+      json(b: unknown) { out = b; return capture; },
+    };
+    await handleMcpSingle({ body }, capture);
+    // JSON-RPC errors are transported with HTTP 200 per MCP Streamable HTTP.
+    return { status: status >= 500 ? status : 200, body: out };
+  };
+
+  app.post("/mcp", async (req: Request, res: Response) => {
+    res.setHeader("MCP-Protocol-Version", String(req.header("mcp-protocol-version") || "2025-06-18"));
+    if (Array.isArray(req.body)) {
+      if (req.body.length === 0) {
+        res.status(200).json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request: empty batch" } });
+        return;
+      }
+      const results = (await Promise.all(req.body.slice(0, 20).map((m: unknown) => mcpDispatch(m))))
+        .filter((r): r is { status: number; body: unknown } => r !== null)
+        .map((r) => r.body);
+      if (results.length === 0) { res.status(202).end(); return; }
+      res.status(200).json(results);
+      return;
+    }
+    const r = await mcpDispatch(req.body);
+    if (!r) { res.status(202).end(); return; }
+    res.status(r.status).json(r.body);
+  });
+  // Some agent clients POST JSON-RPC to the site root instead of /mcp.
+  app.post("/", async (req: Request, res: Response, next) => {
+    const b = req.body as { jsonrpc?: string } | unknown[] | undefined;
+    const isRpc = Array.isArray(b) || (b && typeof b === "object" && (b as { jsonrpc?: string }).jsonrpc === "2.0");
+    if (!isRpc) { next(); return; }
+    const r = Array.isArray(b) ? null : await mcpDispatch(b);
+    if (Array.isArray(b)) {
+      const results = (await Promise.all(b.slice(0, 20).map((m) => mcpDispatch(m)))).filter((x) => x !== null).map((x) => x!.body);
+      if (results.length === 0) { res.status(202).end(); return; }
+      res.json(results);
+      return;
+    }
+    if (!r) { res.status(202).end(); return; }
+    res.status(r.status).json(r.body);
   });
 
   app.get("/api/v1/bazaar.json", (_req: Request, res: Response) => {
