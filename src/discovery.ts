@@ -6,6 +6,7 @@ import {
   LLM_CHAT_PATH,
   LLM_CHAT_PRICE_USD,
 } from "./llm-router.js";
+import { UTILITY_AI_SPECS } from "./utility-ai-services.js";
 import { RESEARCH_ARTICLES } from "./research.js";
 import {
   AGENT_WEB_SEARCH_DESCRIPTION,
@@ -938,6 +939,33 @@ export function buildBazaarManifest(config: AppConfig) {
         guarantees: { deterministic: false, typicalLatencyMs: 650, attestation: "ed25519" },
         inputSchema: { type: "http", method: "POST", ...LLM_CHAT_INPUT_SCHEMA },
       },
+      ...UTILITY_AI_SPECS.map((spec) => ({
+        resource: `${config.publicBaseUrl}${spec.path}`,
+        type: "http" as const,
+        method: spec.method,
+        discoverable: true,
+        description: spec.description,
+        mimeType: "application/json",
+        tags: spec.tags,
+        pricing: {
+          priceUsd: spec.priceUsd,
+          maxAmountRequired: String(spec.priceAtomicUsdc),
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: {
+          deterministic: spec.priceAtomicUsdc === 1000,
+          typicalLatencyMs: spec.priceAtomicUsdc === 1000 ? 2 : 650,
+          attestation: "ed25519",
+        },
+        inputSchema:
+          spec.method === "GET"
+            ? { type: "http", method: "GET" }
+            : { type: "http", method: "POST", bodyType: "json", bodyFields: {} },
+      })),
     ],
   };
 }
@@ -1047,7 +1075,12 @@ export function buildOpenApiSpec(config: AppConfig) {
       title: config.agentName,
       version: config.agentVersion,
       description:
-        "22 pay-per-call x402 v2 APIs + 24 MCP tools for autonomous agents: Token Risk & Honeypot Audits, Web-to-Markdown, Base RPC Read, DeFi Yield Radar, Zero-Revert Flashloan Arb Simulation, and Live Pricing ($0.001–$0.02). Multi-rail settlement via x402 v2 (Base & Solana USDC), Native ETH/WETH (X-PAYMENT-ETH-TX), or Prepaid API Keys (/api/v1/credits/plans) with Ed25519 JWKS cryptographic attestations.",
+        "43 pay-per-call x402 v2 APIs + 27 MCP tools for autonomous agents: Token Risk & Honeypot Audits, AI NLP Suite (Summarize/Rewrite/Sentiment/Keywords/Classify/Outline at $0.003), Ultra-Fast Utility & Crypto Primitives (Ping/UUID/Random/Time/IP/Hash/Keccak/Base64/Slug/Wordcount at $0.001), LLM Router, Base RPC Read, DeFi Yield Radar, and Live Pricing ($0.001–$0.02). Multi-rail settlement via x402 v2 (Base & Solana USDC), Native ETH/WETH, or Prepaid API Keys with Ed25519 JWKS attestations.",
+      "x-logo": `${config.publicBaseUrl}/logo.png?v=3`,
+      "x-service-name": config.agentName,
+      "x-guidance":
+        "Utility ($0.001): GET /api/v1/ping|/uuid|/random|/time|/ip; POST /api/v1/echo|/hash|/keccak|/base64|/slug|/wordcount. AI ($0.003): POST /api/v1/llm-chat|/ai-summarize|/ai-rewrite|/ai-sentiment|/ai-keywords|/ai-classify|/ai-outline. Security & Trading ($0.001-$0.02): POST /api/v1/quick-vet|/token-risk-audit|/deep-honeypot-audit|/live-token-price|/base-gas-oracle|/solana-token-audit.",
+      "x-tags": ["x402", "utility", "crypto", "trading", "ai", "random", "security", "defi", "usdc", "base", "solana"],
       contact: {
         name: "BaseGuard Security",
         email: "security@baseguard.xyz",
@@ -2212,6 +2245,30 @@ export function buildOpenApiSpec(config: AppConfig) {
           responses: { "200": { description: "LLM completion response" }, "402": { description: "HTTP 402 Payment Required" }, "503": { description: "Paid-on-Proof: upstream unavailable ($0 charged)" } },
         },
       },
+      ...Object.fromEntries(
+        UTILITY_AI_SPECS.map((spec) => [
+          spec.path,
+          {
+            [spec.method.toLowerCase()]: {
+              operationId: spec.path.replace(/^\/api\/v1\//, "").replace(/-([a-z])/g, (_, c: string) => c.toUpperCase()),
+              summary: spec.summary,
+              description: spec.description,
+              tags: spec.tags,
+              "x-x402-pricing": {
+                priceUsd: spec.priceUsd,
+                maxAmountRequired: String(spec.priceAtomicUsdc),
+                network: config.network,
+                asset: config.networkMeta.usdcAddress,
+                payTo: config.payTo,
+              },
+              responses: {
+                "200": { description: `${spec.summary} response` },
+                "402": { description: "HTTP 402 Payment Required" },
+              },
+            },
+          },
+        ])
+      ),
     },
   };
 }
@@ -2375,10 +2432,20 @@ export function buildWellKnownX402(config: AppConfig) {
       exampleResponse: { estimatedPages: 9, wordCount: 850, markdown: "# Bitcoin..." },
     },
     [LLM_CHAT_PATH]: {
-      whenToUse: "USE WHEN an autonomous agent needs fast LLM inference (DeepSeek, Llama 3.3 70B, GPT-4o-mini) without an API key via x402 ($0.003).",
-      exampleRequest: { model: "llama-3.3-70b-versatile", messages: [{ role: "user", content: "Summarize x402 in 1 sentence." }] },
-      exampleResponse: { service: "llm-chat", provider: "groq", content: "x402 enables instant pay-per-call USDC micropayments." },
+      whenToUse: "USE WHEN an autonomous agent needs fast LLM inference (DeepSeek + free fallback) without an API key via x402 ($0.003).",
+      exampleRequest: { model: "deepseek-chat", messages: [{ role: "user", content: "Summarize x402 in 1 sentence." }] },
+      exampleResponse: { service: "llm-chat", provider: "deepseek", content: "x402 enables instant pay-per-call USDC micropayments." },
     },
+    ...Object.fromEntries(
+      UTILITY_AI_SPECS.map((spec) => [
+        spec.path,
+        {
+          whenToUse: `USE WHEN needing ${spec.summary} — ${spec.description}`,
+          exampleRequest: spec.bazaarSampleBody ?? {},
+          exampleResponse: spec.bazaarOutputExample,
+        },
+      ])
+    ),
   };
 
   const enrichedEndpoints = bazaar.resources.map((ep) => {

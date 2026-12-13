@@ -451,24 +451,24 @@ export const BASE_GAS_ORACLE_DESCRIPTION =
 export const URL_PHISHING_DESCRIPTION =
   "SSRF-hardened Web3 dApp & URL phishing/drainer verifier ($0.005 USDC via x402 or ETH/WETH). Checks HTTPS/HSTS/CSP headers, punycode/lookalike Web3 brand spoofing, and wallet-drainer HTML script patterns with SHA-256 attestation. Try free real sample: GET https://baseguard.xyz/api/v1/samples.";
 export const TX_FIREWALL_DESCRIPTION =
-  "Pre-sign transaction calldata & approval drainer firewall on Base ($0.02 USDC via x402 or ETH/WETH). Decodes approve/setApprovalForAll/permit/transferFrom, flags MAX_UINT256 unlimited approvals, screens spenders via L6 Threat Consensus, and runs live eth_call revert simulation. Try free real sample: GET https://baseguard.xyz/api/v1/samples.";
+  "Pre-sign transaction calldata & approval drainer firewall on Base ($0.005 USDC via x402 or ETH/WETH). Decodes approve/setApprovalForAll/permit/transferFrom, flags MAX_UINT256 unlimited approvals, screens spenders via L6 Threat Consensus, and runs live eth_call revert simulation. Try free real sample: GET https://baseguard.xyz/api/v1/samples.";
 export const LAUNCH_RADAR_DESCRIPTION =
-  "Live Base new token safety radar ($0.05 USDC via x402 or ETH/WETH). Returns liquidity-filtered active Base launches with flashloan trap screening and safety verdicts for sniper and trading agents.";
+  "Live Base new token safety radar ($0.008 USDC via x402 or ETH/WETH). Returns liquidity-filtered active Base launches with flashloan trap screening and safety verdicts for sniper and trading agents.";
 export const X402_TRUST_DESCRIPTION =
   "Third-party x402 endpoint trust & compliance verifier ($0.005 USDC via x402 or ETH/WETH). Probes SSRF-safe public URLs for HTTP 402 x402 schema validity, latency, and payTo wallet sanctions screening before your agent sends funds.";
 export const CLEAN_EXTRACT_DESCRIPTION =
   "Token-saving SSRF-safe HTML-to-clean-text web extractor ($0.005 USDC via x402 or ETH/WETH). Strips scripts, styles, SVGs, and boilerplate, returning clean LLM-ready text, prompt-injection screening, and exact token savings telemetry.";
 export const WALLET_ALPHA_DESCRIPTION =
-  "Base smart-money, whale, and smart-account wallet profiler ($0.03 USDC via x402 or ETH/WETH). Returns live ETH/USDC balances, outbound nonce, contract detection, walletTier classification, and sanctions flags.";
+  "Base smart-money, whale, and smart-account wallet profiler ($0.008 USDC via x402 or ETH/WETH). Returns live ETH/USDC balances, outbound nonce, contract detection, walletTier classification, and sanctions flags.";
 
 export const COMPLIANCE_ENDPOINT_DESCRIPTION =
-  "Real-time OFAC sanctions, cybercrime, money-laundering, phishing, mixer, and malicious-contract-deployer screening via BaseGuard L6_THREAT_CONSENSUS on Base ($0.02 USDC via x402 or Native ETH/WETH via X-PAYMENT-ETH-TX). Returns SHA-256 attestation and ownerJustification CFO receipt.";
+  "Real-time OFAC sanctions, cybercrime, money-laundering, phishing, mixer, and malicious-contract-deployer screening via BaseGuard L6_THREAT_CONSENSUS on Base ($0.005 USDC via x402 or Native ETH/WETH via X-PAYMENT-ETH-TX). Returns SHA-256 attestation and ownerJustification CFO receipt.";
 export const PAID_ENDPOINT_DESCRIPTION =
-  "Deterministic pre-execution risk & gas-shield audit on Base ($0.01 USDC via x402 or ETH/WETH via X-PAYMENT-ETH-TX). Runs L1_BYTECODE_VM + L2_PROXY_IMPL (EIP-1967 implementation scan, SELFDESTRUCT/DELEGATECALL, privileged selectors, gasShield revert probability, mevAndFlashloanSignals) with SHA-256 attestation and ownerJustification receipt.";
+  "Deterministic pre-execution risk & gas-shield audit on Base ($0.004 USDC via x402 or ETH/WETH via X-PAYMENT-ETH-TX). Runs L1_BYTECODE_VM + L2_PROXY_IMPL (EIP-1967 implementation scan, SELFDESTRUCT/DELEGATECALL, privileged selectors, gasShield revert probability, mevAndFlashloanSignals) with SHA-256 attestation and ownerJustification receipt.";
 export const DEEP_ENDPOINT_DESCRIPTION =
-  "Institutional 6-layer pre-trade sniper, MEV & flashloan audit on Base ($0.05 USDC via x402 or ETH/WETH via X-PAYMENT-ETH-TX). Runs BaseGuard 6-Layer Proprietary Consensus Engine (L1_BYTECODE_VM, L2_PROXY_IMPL, L3_EVM_SIMULATION, L4_MEV_LIQUIDITY, L5_DEPLOYER_GRAPH, L6_THREAT_CONSENSUS) returning gasShield, mevAndFlashloanSignals, consensusLayers, SHA-256 attestation, and ownerJustification receipt.";
+  "Institutional 6-layer pre-trade sniper, MEV & flashloan audit on Base ($0.01 USDC via x402 or ETH/WETH via X-PAYMENT-ETH-TX). Runs BaseGuard 6-Layer Proprietary Consensus Engine (L1_BYTECODE_VM, L2_PROXY_IMPL, L3_EVM_SIMULATION, L4_MEV_LIQUIDITY, L5_DEPLOYER_GRAPH, L6_THREAT_CONSENSUS) returning gasShield, mevAndFlashloanSignals, consensusLayers, SHA-256 attestation, and ownerJustification receipt.";
 export const BATCH_ENDPOINT_DESCRIPTION =
-  "High-throughput parallel batch pre-execution risk & gas-shield audit for up to 10 Base contracts in one x402 call ($0.08 USDC — 20% discount vs individual calls, or ETH/WETH via X-PAYMENT-ETH-TX). Built for sniper, MEV, and arbitrage bots needing <30ms cached verdicts with SHA-256 attestation.";
+  "High-throughput parallel batch pre-execution risk & gas-shield audit for up to 10 Base contracts in one x402 call ($0.02 USDC — 50% discount vs individual calls, or ETH/WETH via X-PAYMENT-ETH-TX). Built for sniper, MEV, and arbitrage bots needing <30ms cached verdicts with SHA-256 attestation.";
 
 export const BATCH_ENDPOINT_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["inputSchema"]> = {
   bodyType: "json",

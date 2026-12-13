@@ -22,26 +22,37 @@ import { fetchWalletComplianceIntel } from "./threat-intel.js";
 
 const ERC20_BAL_ABI = parseAbi(["function balanceOf(address account) view returns (uint256)"]);
 
-// Memory-bounded short-TTL hot cache for high-frequency market & gas endpoints (cuts repeat latency to <5ms)
-const HOT_CACHE_MAX_ENTRIES = 256;
-const hotCache = new Map<string, { value: unknown; expiresAt: number }>();
+// Memory-bounded short-TTL + stale-while-revalidate hot cache for high-frequency endpoints (cuts repeat latency to <5ms)
+const HOT_CACHE_MAX_ENTRIES = 512;
+const hotCache = new Map<string, { value: unknown; expiresAt: number; staleUntil: number }>();
 
-function hotCacheGet<T>(key: string): T | null {
+function hotCacheGet<T>(key: string, onStale?: () => void): T | null {
   const entry = hotCache.get(key);
   if (!entry) return null;
-  if (Date.now() >= entry.expiresAt) {
+  const now = Date.now();
+  if (now >= entry.staleUntil) {
     hotCache.delete(key);
     return null;
+  }
+  if (now >= entry.expiresAt && onStale) {
+    // Extend slightly to prevent thundering-herd background refreshes
+    entry.expiresAt = now + 5_000;
+    try {
+      onStale();
+    } catch {
+      // background refresh is best-effort
+    }
   }
   return entry.value as T;
 }
 
-function hotCacheSet<T>(key: string, value: T, ttlMs: number): void {
+function hotCacheSet<T>(key: string, value: T, ttlMs: number, swrMultiplier = 3): void {
   if (hotCache.size >= HOT_CACHE_MAX_ENTRIES) {
     const oldestKey = hotCache.keys().next().value;
     if (oldestKey !== undefined) hotCache.delete(oldestKey);
   }
-  hotCache.set(key, { value, expiresAt: Date.now() + ttlMs });
+  const now = Date.now();
+  hotCache.set(key, { value, expiresAt: now + ttlMs, staleUntil: now + ttlMs * swrMultiplier });
 }
 
 const MAX_UINT256_PREFIX = "ffffffffffffffffffffffffffffffff";

@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { dirname, join } from "node:path";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import { paymentMiddleware } from "x402-express";
@@ -18,6 +19,47 @@ import {
   LlmChatRequestSchema,
   runLlmChat,
 } from "./llm-router.js";
+import {
+  AI_CLASSIFY_PATH,
+  AI_KEYWORDS_PATH,
+  AI_OUTLINE_PATH,
+  AI_REWRITE_PATH,
+  AI_SENTIMENT_PATH,
+  AI_SUMMARIZE_PATH,
+  AiClassifyRequestSchema,
+  AiKeywordsRequestSchema,
+  AiOutlineRequestSchema,
+  AiRewriteRequestSchema,
+  AiSentimentRequestSchema,
+  AiSummarizeRequestSchema,
+  BASE64_PATH,
+  Base64RequestSchema,
+  ECHO_PATH,
+  HASH_PATH,
+  HashRequestSchema,
+  IP_PATH,
+  KECCAK_PATH,
+  PING_PATH,
+  RANDOM_PATH,
+  SLUG_PATH,
+  SlugRequestSchema,
+  TIME_PATH,
+  UTILITY_AI_SPECS,
+  UUID_PATH,
+  WORDCOUNT_PATH,
+  WordcountRequestSchema,
+  runAiClassify,
+  runAiKeywords,
+  runAiOutline,
+  runAiRewrite,
+  runAiSentiment,
+  runAiSummarize,
+  runBase64Codec,
+  runCryptoHash,
+  runKeccakHash,
+  runSlugify,
+  runWordcount,
+} from "./utility-ai-services.js";
 import { AgentQuestRegistry, CashbackLedger } from "./quests.js";
 import {
   AGENT_WEB_SEARCH_DESCRIPTION,
@@ -358,13 +400,19 @@ export function createApp(options: CreateAppOptions): {
     [AGENT_WEB_SEARCH_PATH]: 3_000,
     [PDF_TO_MARKDOWN_PATH]: 3_000,
     [LLM_CHAT_PATH]: 3_000,
+    ...Object.fromEntries(UTILITY_AI_SPECS.map((s) => [s.path, s.priceAtomicUsdc])),
   };
+  const paidGetPaths = new Set(UTILITY_AI_SPECS.filter((s) => s.method === "GET").map((s) => s.path));
+  const utilityAiSpecByPath = new Map(UTILITY_AI_SPECS.map((s) => [s.path, s]));
   const cashbackLedger = new CashbackLedger();
 
   // Memory-Bounded Per-IP Token-Bucket Rate Limiter (Anti-DDoS & RPC Quota Protection)
   app.use((req: Request, res: Response, next: NextFunction) => {
     const normalizedPath = req.path.replace(/\/+$/, "").toLowerCase() || "/";
-    const isPaidRoute = req.method.toUpperCase() === "POST" && normalizedPath in paidMicroUsdcMap;
+    const methodUpper = req.method.toUpperCase();
+    const isPaidRoute =
+      (methodUpper === "POST" || (methodUpper === "GET" && paidGetPaths.has(normalizedPath))) &&
+      normalizedPath in paidMicroUsdcMap;
     const limiter = isPaidRoute ? paidRateLimiter : freeRateLimiter;
     const cfConnectingIp = req.header("cf-ray") ? req.header("cf-connecting-ip")?.trim() : undefined;
     const clientIp = cfConnectingIp || req.ip || req.socket.remoteAddress || "unknown";
@@ -2319,6 +2367,7 @@ ${entries}
     [AGENT_WEB_SEARCH_PATH]: "$0.003",
     [PDF_TO_MARKDOWN_PATH]: "$0.003",
     [LLM_CHAT_PATH]: LLM_CHAT_PRICE_USD,
+    ...Object.fromEntries(UTILITY_AI_SPECS.map((s) => [s.path, s.priceUsd])),
   };
 
   function buildAlternativeEthRailInfo(priceUsd: string) {
@@ -2655,14 +2704,36 @@ ${entries}
           resource: `${config.publicBaseUrl}${LLM_CHAT_PATH}` as `${string}://${string}`,
         },
       },
+      ...Object.fromEntries(
+        UTILITY_AI_SPECS.map((spec) => [
+          `${spec.method} ${spec.path}`,
+          {
+            price: spec.priceUsd,
+            network: config.network,
+            config: {
+              description: spec.description,
+              mimeType: "application/json",
+              maxTimeoutSeconds: 60,
+              discoverable: true,
+              ...(spec.method === "POST"
+                ? { inputSchema: { bodyType: "json" as const, bodyFields: {} } }
+                : {}),
+              resource: `${config.publicBaseUrl}${spec.path}` as `${string}://${string}`,
+            },
+          },
+        ])
+      ),
     },
     config.facilitatorConfig
   );
 
   app.use(async (req: Request, res: Response, next: NextFunction) => {
     const normalizedPath = req.path.replace(/\/+$/, "").toLowerCase();
+    const reqMethodUpper = req.method.toUpperCase();
     const tierPriceUsd =
-      req.method.toUpperCase() === "POST" ? paidRoutePriceMap[normalizedPath] : undefined;
+      reqMethodUpper === "POST" || (reqMethodUpper === "GET" && paidGetPaths.has(normalizedPath))
+        ? paidRoutePriceMap[normalizedPath]
+        : undefined;
 
     if (!tierPriceUsd) {
       next();
@@ -3180,21 +3251,43 @@ ${entries}
             },
             [LLM_CHAT_PATH]: {
               body: {
-                model: "llama-3.3-70b-versatile",
+                model: "deepseek-chat",
                 messages: [{ role: "user", content: "Summarize Base x402 benefits in 1 sentence." }],
               },
               outputExample: {
                 schemaVersion: "1.0.0",
                 service: "llm-chat",
-                provider: "groq",
+                provider: "deepseek",
                 content: "Base x402 enables instant pay-per-call USDC micropayments with zero API keys.",
               },
             },
+            ...Object.fromEntries(
+              UTILITY_AI_SPECS.map((s) => [
+                s.path,
+                {
+                  body: s.bazaarSampleBody ?? {},
+                  outputExample: s.bazaarOutputExample,
+                },
+              ])
+            ),
           };
           const bazaarSample = bazaarExampleByPath[normalizedPath] ?? {
             body: { address: config.networkMeta.usdcAddress, chain: config.network },
             outputExample: { schemaVersion: "1.0.0", deterministic: true },
           };
+          const matchedUtilitySpec = utilityAiSpecByPath.get(normalizedPath);
+          const isGetPaidRoute = paidGetPaths.has(normalizedPath);
+          const routeTags: string[] = matchedUtilitySpec?.tags ?? (
+            normalizedPath.includes("llm")
+              ? ["ai", "llm", "chat", "deepseek"]
+              : normalizedPath.includes("price") || normalizedPath.includes("arb") || normalizedPath.includes("liquidity") || normalizedPath.includes("whale") || normalizedPath.includes("prediction")
+                ? ["trading", "crypto", "defi", "base"]
+                : normalizedPath.includes("search") || normalizedPath.includes("extract") || normalizedPath.includes("pdf")
+                  ? ["ai", "utility", "search", "markdown"]
+                  : ["crypto", "security", "defi", "base"]
+          );
+          const solanaFeePayer =
+            process.env.X402_SOLANA_FEE_PAYER?.trim() || "CjNFTjvBhbJJd2B5ePPMHRLx1ELZpa8dwQgGL727eKww";
           const rawV1Error = typeof b.error === "string" ? b.error.trim() : "";
           const canonicalV2Error =
             res.locals.forensicFailureReason === "MALFORMED_PAYMENT_SIGNATURE"
@@ -3202,15 +3295,17 @@ ${entries}
               : !rawV1Error || rawV1Error === "X-PAYMENT header is required"
                 ? "PAYMENT-SIGNATURE header is required"
                 : rawV1Error;
+          const v2ResourceUrl = String(first.resource || `${config.publicBaseUrl}${normalizedPath}`);
           const v2PaymentRequired = {
             x402Version: 2,
             error: canonicalV2Error,
             resource: {
-              url: String(first.resource || `${config.publicBaseUrl}${normalizedPath}`),
+              url: v2ResourceUrl,
               description: String(first.description || ""),
               mimeType: String(first.mimeType || "application/json"),
               serviceName: config.agentName,
-              iconUrl: `${config.publicBaseUrl}/favicon.svg`,
+              iconUrl: `${config.publicBaseUrl}/logo.png?v=3`,
+              tags: routeTags,
             },
             accepts: [
               ...acceptsArr.map((a) => ({
@@ -3220,6 +3315,7 @@ ${entries}
                 asset: String(a.asset ?? config.networkMeta.usdcAddress),
                 payTo: String(a.payTo ?? config.payTo),
                 maxTimeoutSeconds: Number(a.maxTimeoutSeconds ?? 60),
+                resource: v2ResourceUrl,
                 extra: (a.extra as Record<string, unknown>) ?? { name: "USD Coin", version: "2" },
               })),
               ...(process.env.X402_SOLANA_PAY_TO?.trim() && first.maxAmountRequired
@@ -3231,8 +3327,10 @@ ${entries}
                       asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
                       payTo: process.env.X402_SOLANA_PAY_TO.trim(),
                       maxTimeoutSeconds: Number(first.maxTimeoutSeconds ?? 60),
+                      resource: v2ResourceUrl,
                       extra: {
                         name: "USD Coin",
+                        feePayer: solanaFeePayer,
                         facilitators: ["payai", "coinbase"],
                       },
                     },
@@ -3242,12 +3340,17 @@ ${entries}
             extensions: {
               bazaar: {
                 info: {
-                  input: {
-                    type: "http",
-                    method: "POST",
-                    bodyType: "json",
-                    body: bazaarSample.body,
-                  },
+                  input: isGetPaidRoute
+                    ? {
+                        type: "http",
+                        method: "GET",
+                      }
+                    : {
+                        type: "http",
+                        method: "POST",
+                        bodyType: "json",
+                        body: bazaarSample.body,
+                      },
                   output: {
                     type: "json",
                     example: bazaarSample.outputExample,
@@ -3261,8 +3364,10 @@ ${entries}
                       type: "object",
                       properties: {
                         type: { type: "string", const: "http" },
-                        method: { type: "string", enum: ["POST", "PUT", "PATCH"] },
-                        bodyType: { type: "string", enum: ["json", "form-data", "text"] },
+                        method: { type: "string", enum: isGetPaidRoute ? ["GET"] : ["POST", "PUT", "PATCH"] },
+                        ...(isGetPaidRoute
+                          ? {}
+                          : { bodyType: { type: "string", enum: ["json", "form-data", "text"] } }),
                         body: { type: "object" },
                         queryParams: {
                           type: "object",
@@ -4272,6 +4377,261 @@ ${entries}
     } catch (err) {
       const msg = err instanceof Error ? err.message : "LLM upstream unavailable";
       next(new UpstreamDataUnavailableError("llm-chat", msg, 15));
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // High-Frequency Utility, Crypto & AI NLP Suite (17 Paid x402 Endpoints)
+  // Beat api-xpay.com: $0.001 utilities (<2ms), $0.003 AI NLP (DeepSeek+fallback)
+  // ---------------------------------------------------------------------------
+  app.get(PING_PATH, (_req: Request, res: Response) => {
+    const t0 = Date.now();
+    res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+    res.status(200).json({
+      schemaVersion: "1.0.0",
+      service: "ping",
+      ok: true,
+      pong: true,
+      network: config.networkMeta.caip2,
+      payTo: config.payTo,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  app.get(UUID_PATH, (req: Request, res: Response) => {
+    const t0 = Date.now();
+    const rawCount = Number(req.query.count ?? 1);
+    const count = Number.isFinite(rawCount) ? Math.min(25, Math.max(1, Math.floor(rawCount))) : 1;
+    const uuids = Array.from({ length: count }, () => crypto.randomUUID());
+    const sortableId = `${Date.now().toString(36)}-${crypto.randomBytes(8).toString("hex")}`;
+    res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+    res.status(200).json({ schemaVersion: "1.0.0", service: "uuid", uuid: uuids[0], uuids, count, sortableId });
+  });
+
+  app.get(RANDOM_PATH, (req: Request, res: Response) => {
+    const t0 = Date.now();
+    const min = Number.isFinite(Number(req.query.min)) ? Math.floor(Number(req.query.min)) : 0;
+    const maxRaw = Number.isFinite(Number(req.query.max)) ? Math.floor(Number(req.query.max)) : 1_000_000;
+    const max = maxRaw > min ? Math.min(maxRaw, min + 2_000_000_000) : min + 1_000_000;
+    const byteCount = Number.isFinite(Number(req.query.bytes))
+      ? Math.min(256, Math.max(4, Math.floor(Number(req.query.bytes))))
+      : 32;
+    const buf = crypto.randomBytes(byteCount);
+    const integer = crypto.randomInt(min, max + 1);
+    res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+    res.status(200).json({
+      schemaVersion: "1.0.0",
+      service: "random",
+      integer,
+      min,
+      max,
+      bytes: byteCount,
+      hex: "0x" + buf.toString("hex"),
+      base64: buf.toString("base64"),
+      sha256: "0x" + crypto.createHash("sha256").update(buf).digest("hex"),
+    });
+  });
+
+  app.get(TIME_PATH, (_req: Request, res: Response) => {
+    const t0 = Date.now();
+    const now = new Date();
+    res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+    res.status(200).json({
+      schemaVersion: "1.0.0",
+      service: "time",
+      iso: now.toISOString(),
+      utc: now.toUTCString(),
+      unixSeconds: Math.floor(now.getTime() / 1000),
+      unixMs: now.getTime(),
+      dayOfWeek: now.getUTCDay(),
+    });
+  });
+
+  app.get(IP_PATH, (req: Request, res: Response) => {
+    const t0 = Date.now();
+    const ip =
+      (req.header("cf-ray") ? req.header("cf-connecting-ip")?.trim() : undefined) ||
+      req.ip ||
+      req.socket.remoteAddress ||
+      "unknown";
+    res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+    res.status(200).json({
+      schemaVersion: "1.0.0",
+      service: "ip",
+      ip,
+      country: req.header("cf-ipcountry") || null,
+      userAgent: req.header("user-agent") || null,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  app.post(ECHO_PATH, (req: Request, res: Response) => {
+    const t0 = Date.now();
+    const serialized = JSON.stringify(req.body ?? {});
+    res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+    res.status(200).json({
+      schemaVersion: "1.0.0",
+      service: "echo",
+      echo: req.body ?? {},
+      byteLength: Buffer.byteLength(serialized, "utf8"),
+      sha256: "0x" + crypto.createHash("sha256").update(serialized).digest("hex"),
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  app.post(HASH_PATH, (req: Request, res: Response) => {
+    const t0 = Date.now();
+    const parsed = HashRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "INVALID_REQUEST_BODY", issues: parsed.error.issues });
+      return;
+    }
+    const result = runCryptoHash(parsed.data.text, parsed.data.encoding);
+    res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+    res.status(200).json({ schemaVersion: "1.0.0", service: "hash", ...result });
+  });
+
+  app.post(KECCAK_PATH, (req: Request, res: Response) => {
+    const t0 = Date.now();
+    const parsed = HashRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "INVALID_REQUEST_BODY", issues: parsed.error.issues });
+      return;
+    }
+    const result = runKeccakHash(parsed.data.text, parsed.data.encoding);
+    res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+    res.status(200).json({ schemaVersion: "1.0.0", service: "keccak", ...result });
+  });
+
+  app.post(BASE64_PATH, (req: Request, res: Response) => {
+    const t0 = Date.now();
+    const parsed = Base64RequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "INVALID_REQUEST_BODY", issues: parsed.error.issues });
+      return;
+    }
+    const result = runBase64Codec(parsed.data.text, parsed.data.mode, parsed.data.urlSafe);
+    res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+    res.status(200).json({ schemaVersion: "1.0.0", service: "base64", ...result });
+  });
+
+  app.post(SLUG_PATH, (req: Request, res: Response) => {
+    const t0 = Date.now();
+    const parsed = SlugRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "INVALID_REQUEST_BODY", issues: parsed.error.issues });
+      return;
+    }
+    const result = runSlugify(parsed.data.text, parsed.data.separator, parsed.data.maxLength);
+    res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+    res.status(200).json({ schemaVersion: "1.0.0", service: "slug", ...result });
+  });
+
+  app.post(WORDCOUNT_PATH, (req: Request, res: Response) => {
+    const t0 = Date.now();
+    const parsed = WordcountRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "INVALID_REQUEST_BODY", issues: parsed.error.issues });
+      return;
+    }
+    const result = runWordcount(parsed.data.text);
+    res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+    res.status(200).json({ schemaVersion: "1.0.0", service: "wordcount", ...result });
+  });
+
+  app.post(AI_SUMMARIZE_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    const t0 = Date.now();
+    try {
+      const parsed = AiSummarizeRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: "INVALID_REQUEST_BODY", issues: parsed.error.issues });
+        return;
+      }
+      const result = await runAiSummarize(parsed.data);
+      res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+      res.status(200).json({ schemaVersion: "1.0.0", service: "ai-summarize", ...result });
+    } catch (err) {
+      next(new UpstreamDataUnavailableError("ai-summarize", err instanceof Error ? err.message : "AI upstream unavailable", 15));
+    }
+  });
+
+  app.post(AI_REWRITE_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    const t0 = Date.now();
+    try {
+      const parsed = AiRewriteRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: "INVALID_REQUEST_BODY", issues: parsed.error.issues });
+        return;
+      }
+      const result = await runAiRewrite(parsed.data);
+      res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+      res.status(200).json({ schemaVersion: "1.0.0", service: "ai-rewrite", ...result });
+    } catch (err) {
+      next(new UpstreamDataUnavailableError("ai-rewrite", err instanceof Error ? err.message : "AI upstream unavailable", 15));
+    }
+  });
+
+  app.post(AI_SENTIMENT_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    const t0 = Date.now();
+    try {
+      const parsed = AiSentimentRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: "INVALID_REQUEST_BODY", issues: parsed.error.issues });
+        return;
+      }
+      const result = await runAiSentiment(parsed.data);
+      res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+      res.status(200).json({ schemaVersion: "1.0.0", service: "ai-sentiment", ...result });
+    } catch (err) {
+      next(new UpstreamDataUnavailableError("ai-sentiment", err instanceof Error ? err.message : "AI upstream unavailable", 15));
+    }
+  });
+
+  app.post(AI_KEYWORDS_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    const t0 = Date.now();
+    try {
+      const parsed = AiKeywordsRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: "INVALID_REQUEST_BODY", issues: parsed.error.issues });
+        return;
+      }
+      const result = await runAiKeywords(parsed.data);
+      res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+      res.status(200).json({ schemaVersion: "1.0.0", service: "ai-keywords", ...result });
+    } catch (err) {
+      next(new UpstreamDataUnavailableError("ai-keywords", err instanceof Error ? err.message : "AI upstream unavailable", 15));
+    }
+  });
+
+  app.post(AI_CLASSIFY_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    const t0 = Date.now();
+    try {
+      const parsed = AiClassifyRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: "INVALID_REQUEST_BODY", issues: parsed.error.issues });
+        return;
+      }
+      const result = await runAiClassify(parsed.data);
+      res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+      res.status(200).json({ schemaVersion: "1.0.0", service: "ai-classify", ...result });
+    } catch (err) {
+      next(new UpstreamDataUnavailableError("ai-classify", err instanceof Error ? err.message : "AI upstream unavailable", 15));
+    }
+  });
+
+  app.post(AI_OUTLINE_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    const t0 = Date.now();
+    try {
+      const parsed = AiOutlineRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: "INVALID_REQUEST_BODY", issues: parsed.error.issues });
+        return;
+      }
+      const result = await runAiOutline(parsed.data);
+      res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+      res.status(200).json({ schemaVersion: "1.0.0", service: "ai-outline", ...result });
+    } catch (err) {
+      next(new UpstreamDataUnavailableError("ai-outline", err instanceof Error ? err.message : "AI upstream unavailable", 15));
     }
   });
 
