@@ -1075,7 +1075,7 @@ export function buildOpenApiSpec(config: AppConfig) {
       title: config.agentName,
       version: config.agentVersion,
       description:
-        "43 pay-per-call x402 v2 APIs + 27 MCP tools for autonomous agents: Token Risk & Honeypot Audits, AI NLP Suite (Summarize/Rewrite/Sentiment/Keywords/Classify/Outline at $0.003), Ultra-Fast Utility & Crypto Primitives (Ping/UUID/Random/Time/IP/Hash/Keccak/Base64/Slug/Wordcount at $0.001), LLM Router, Base RPC Read, DeFi Yield Radar, and Live Pricing ($0.001–$0.02). Multi-rail settlement via x402 v2 (Base & Solana USDC), Native ETH/WETH, or Prepaid API Keys with Ed25519 JWKS attestations.",
+        "46 pay-per-call x402 v2 APIs + 27 MCP tools for autonomous agents: Token Risk & Honeypot Audits, AI Image Generation ($0.015), AI NLP Suite ($0.003), Solana & Base RPC Read ($0.001), Solana New-Pairs Alpha ($0.003), Ultra-Fast Utility & Crypto Primitives ($0.001), LLM Router, DeFi Yield Radar, and Live Pricing ($0.001–$0.02). Multi-rail settlement via x402 v2 (Base & Solana USDC), Native ETH/WETH, or Prepaid API Keys with Ed25519 JWKS attestations.",
       "x-logo": `${config.publicBaseUrl}/logo.png?v=3`,
       "x-service-name": config.agentName,
       "x-guidance":

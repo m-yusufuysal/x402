@@ -11,6 +11,7 @@ import { runLlmChat } from "./llm-router.js";
 
 export const XPAY_UTILITY_PRICE_USD = "$0.001";
 export const XPAY_AI_PRICE_USD = "$0.003";
+export const AI_IMAGE_PRICE_USD = "$0.015";
 
 // Paths
 export const PING_PATH = "/api/v1/ping";
@@ -30,6 +31,9 @@ export const AI_SENTIMENT_PATH = "/api/v1/ai-sentiment";
 export const AI_KEYWORDS_PATH = "/api/v1/ai-keywords";
 export const AI_CLASSIFY_PATH = "/api/v1/ai-classify";
 export const AI_OUTLINE_PATH = "/api/v1/ai-outline";
+export const AI_IMAGE_PATH = "/api/v1/ai-image";
+export const SOLANA_RPC_READ_PATH = "/api/v1/solana-rpc-read";
+export const SOLANA_NEWPAIRS_ALPHA_PATH = "/api/v1/solana-newpairs-alpha";
 
 export interface UtilityAiSpec {
   method: "GET" | "POST";
@@ -243,6 +247,42 @@ export const UTILITY_AI_SPECS: UtilityAiSpec[] = [
     bazaarSampleBody: { text: "How autonomous AI agents discover, pay for, and verify APIs using HTTP 402 and USDC." },
     bazaarOutputExample: { title: "Autonomous Agent Commerce with x402", sections: [{ heading: "Discovery", bullets: ["/.well-known/x402"] }] },
   },
+  {
+    method: "POST",
+    path: AI_IMAGE_PATH,
+    priceUsd: AI_IMAGE_PRICE_USD,
+    priceAtomicUsdc: 15000,
+    summary: "AI Image Generation ($0.015 USDC)",
+    description:
+      "API-key-free AI text-to-image generator (Flux/Turbo diffusion, up to 1024x1024) returning verified image URL, SHA-256 digest, and optional base64 payload ($0.015 USDC via x402 — Paid-on-Proof 503 protected).",
+    tags: ["ai", "image", "generation", "diffusion", "utility"],
+    bazaarSampleBody: { prompt: "Minimalist metallic raven emblem on obsidian dark background, geometric vector art", width: 768, height: 768 },
+    bazaarOutputExample: { imageUrl: "https://...", mimeType: "image/jpeg", width: 768, height: 768, bytes: 84210, sha256: "0x..." },
+  },
+  {
+    method: "POST",
+    path: SOLANA_RPC_READ_PATH,
+    priceUsd: XPAY_UTILITY_PRICE_USD,
+    priceAtomicUsdc: 1000,
+    summary: "Solana Mainnet Read-Only JSON-RPC Bridge ($0.001 USDC)",
+    description:
+      "Zero-API-key Solana Mainnet read-only JSON-RPC bridge ($0.001 USDC via x402). Supports getSlot, getBlockHeight, getBalance, getAccountInfo, getTokenAccountBalance, getTokenSupply, getLatestBlockhash, getSignatureStatuses, and getTransaction with automatic RPC failover.",
+    tags: ["crypto", "solana", "rpc", "utility", "trading"],
+    bazaarSampleBody: { method: "getSlot", params: [] },
+    bazaarOutputExample: { network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", method: "getSlot", result: 481036488, latencyMs: 110 },
+  },
+  {
+    method: "POST",
+    path: SOLANA_NEWPAIRS_ALPHA_PATH,
+    priceUsd: XPAY_AI_PRICE_USD,
+    priceAtomicUsdc: 3000,
+    summary: "Solana New Pairs & Smart-Flow Alpha Scanner ($0.003 USDC)",
+    description:
+      "Live Solana DEX new-pair and momentum alpha scanner ($0.003 USDC via x402). Filters active Solana liquidity pools by minimum USD liquidity and returns 5m/1h/24h price change, buy/sell order-flow ratio, volume velocity, and accumulation/breakout signal.",
+    tags: ["trading", "crypto", "solana", "alpha", "defi"],
+    bazaarSampleBody: { minLiquidityUsd: 10000, limit: 10, sortBy: "volume24h" },
+    bazaarOutputExample: { network: "solana", count: 10, pairs: [{ symbol: "SOL", liquidityUsd: 2500000, volume24hUsd: 8900000, signal: "ACCUMULATION" }] },
+  },
 ];
 
 // Schemas
@@ -296,6 +336,38 @@ export const AiClassifyRequestSchema = z.object({
 export const AiOutlineRequestSchema = z.object({
   text: z.string().min(5).max(20_000),
   maxSections: z.number().int().min(2).max(10).optional().default(5),
+});
+
+export const AiImageRequestSchema = z.object({
+  prompt: z.string().trim().min(3).max(1_000),
+  width: z.number().int().min(256).max(1024).optional().default(768),
+  height: z.number().int().min(256).max(1024).optional().default(768),
+  model: z.enum(["flux", "turbo"]).optional().default("flux"),
+  seed: z.number().int().min(1).max(2_147_483_647).optional(),
+  returnBase64: z.boolean().optional().default(false),
+});
+
+const ALLOWED_SOLANA_RPC_METHODS = [
+  "getSlot",
+  "getBlockHeight",
+  "getBalance",
+  "getAccountInfo",
+  "getTokenAccountBalance",
+  "getTokenSupply",
+  "getLatestBlockhash",
+  "getSignatureStatuses",
+  "getTransaction",
+] as const;
+
+export const SolanaRpcReadRequestSchema = z.object({
+  method: z.enum(ALLOWED_SOLANA_RPC_METHODS),
+  params: z.array(z.unknown()).max(4).optional().default([]),
+});
+
+export const SolanaNewpairsAlphaRequestSchema = z.object({
+  minLiquidityUsd: z.number().min(0).max(50_000_000).optional().default(10_000),
+  limit: z.number().int().min(1).max(20).optional().default(10),
+  sortBy: z.enum(["volume24h", "liquidity", "priceChange1h"]).optional().default("volume24h"),
 });
 
 // =============================================================================
@@ -550,5 +622,193 @@ export async function runAiOutline(input: z.infer<typeof AiOutlineRequestSchema>
     takeaways: Array.isArray(parsed?.takeaways) ? parsed.takeaways.map(String).slice(0, 5) : [],
     model: llm.model,
     latencyMs: llm.latencyMs,
+  };
+}
+
+// =============================================================================
+// High-Demand Additions: AI Image ($0.015), Solana RPC ($0.001), Solana Alpha ($0.003)
+// =============================================================================
+
+export async function runAiImage(input: z.infer<typeof AiImageRequestSchema>) {
+  const t0 = Date.now();
+  const seed = input.seed ?? crypto.randomInt(1, 2_000_000_000);
+  const encoded = encodeURIComponent(input.prompt);
+  const imageUrl = `https://image.pollinations.ai/prompt/${encoded}?width=${input.width}&height=${input.height}&model=${input.model}&seed=${seed}&nologo=true`;
+  const resp = await fetch(imageUrl, {
+    method: "GET",
+    signal: AbortSignal.timeout(22_000),
+  });
+  if (!resp.ok) {
+    throw new Error(`Image generation engine returned HTTP ${resp.status}`);
+  }
+  const mimeType = resp.headers.get("content-type")?.split(";")[0]?.trim() || "image/jpeg";
+  if (!mimeType.startsWith("image/")) {
+    throw new Error(`Unexpected image content-type: ${mimeType}`);
+  }
+  const buf = Buffer.from(await resp.arrayBuffer());
+  if (buf.length < 512) {
+    throw new Error("Generated image payload was empty or truncated");
+  }
+  const sha256 = "0x" + crypto.createHash("sha256").update(buf).digest("hex");
+  return {
+    engine: `baseguard-diffusion-${input.model}`,
+    prompt: input.prompt,
+    width: input.width,
+    height: input.height,
+    seed,
+    mimeType,
+    bytes: buf.length,
+    sha256,
+    imageUrl,
+    ...(input.returnBase64 ? { base64: buf.toString("base64") } : {}),
+    latencyMs: Date.now() - t0,
+  };
+}
+
+const SOLANA_RPC_URLS = [
+  process.env.SOLANA_RPC_URL?.trim(),
+  "https://api.mainnet-beta.solana.com",
+  "https://solana-rpc.publicnode.com",
+].filter((u): u is string => Boolean(u));
+
+export async function runSolanaRpcRead(input: z.infer<typeof SolanaRpcReadRequestSchema>) {
+  const t0 = Date.now();
+  let lastErr = "All Solana RPC endpoints failed";
+  for (const rpcUrl of SOLANA_RPC_URLS) {
+    try {
+      const resp = await fetch(rpcUrl, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: input.method, params: input.params }),
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!resp.ok) {
+        lastErr = `Solana RPC HTTP ${resp.status}`;
+        continue;
+      }
+      const data = (await resp.json()) as { result?: unknown; error?: { code?: number; message?: string } };
+      if (data.error) {
+        lastErr = data.error.message || "Solana RPC error";
+        continue;
+      }
+      return {
+        network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+        method: input.method,
+        result: data.result ?? null,
+        latencyMs: Date.now() - t0,
+      };
+    } catch (e) {
+      lastErr = e instanceof Error ? e.message : String(e);
+    }
+  }
+  throw new Error(lastErr);
+}
+
+let solanaAlphaCache: { ts: number; rawPairs: Array<Record<string, unknown>> } | null = null;
+
+export async function runSolanaNewpairsAlpha(input: z.infer<typeof SolanaNewpairsAlphaRequestSchema>) {
+  const t0 = Date.now();
+  let rawPairs: Array<Record<string, unknown>> = [];
+  if (solanaAlphaCache && Date.now() - solanaAlphaCache.ts < 30_000) {
+    rawPairs = solanaAlphaCache.rawPairs;
+  } else {
+    // Stage 1: fetch latest boosted/active Solana token profiles
+    const profRes = await fetch("https://api.dexscreener.com/token-profiles/latest/v1", {
+      signal: AbortSignal.timeout(8_000),
+    });
+    const profList = profRes.ok ? ((await profRes.json()) as Array<{ chainId?: string; tokenAddress?: string }>) : [];
+    const solMints = Array.from(
+      new Set(
+        profList
+          .filter((p) => p.chainId === "solana" && typeof p.tokenAddress === "string")
+          .map((p) => p.tokenAddress!)
+      )
+    ).slice(0, 25);
+
+    const mintsQuery =
+      solMints.length > 0
+        ? solMints.join(",")
+        : "So11111111111111111111111111111111111111112,JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN,DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263,EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm";
+
+    const pairRes = await fetch(`https://api.dexscreener.com/tokens/v1/solana/${mintsQuery}`, {
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!pairRes.ok) {
+      throw new Error(`Solana market feed unavailable (HTTP ${pairRes.status})`);
+    }
+    const fetched = (await pairRes.json()) as Array<Record<string, unknown>>;
+    rawPairs = Array.isArray(fetched) ? fetched : [];
+    solanaAlphaCache = { ts: Date.now(), rawPairs };
+  }
+
+  // Deduplicate by base token mint (keep deepest liquidity pool)
+  const bestByMint = new Map<string, Record<string, unknown>>();
+  for (const p of rawPairs) {
+    const base = p.baseToken as { address?: string; symbol?: string; name?: string } | undefined;
+    const mint = base?.address;
+    if (!mint) continue;
+    const liq = Number((p.liquidity as { usd?: number } | undefined)?.usd ?? 0);
+    const prev = bestByMint.get(mint);
+    const prevLiq = Number((prev?.liquidity as { usd?: number } | undefined)?.usd ?? 0);
+    if (!prev || liq > prevLiq) bestByMint.set(mint, p);
+  }
+
+  const normalized = Array.from(bestByMint.values())
+    .map((p) => {
+      const base = (p.baseToken ?? {}) as { address?: string; symbol?: string; name?: string };
+      const liqUsd = Number((p.liquidity as { usd?: number } | undefined)?.usd ?? 0);
+      const vol = (p.volume ?? {}) as { m5?: number; h1?: number; h24?: number };
+      const chg = (p.priceChange ?? {}) as { m5?: number; h1?: number; h24?: number };
+      const txns = (p.txns ?? {}) as { h1?: { buys?: number; sells?: number }; h24?: { buys?: number; sells?: number } };
+      const buys1h = Number(txns.h1?.buys ?? 0);
+      const sells1h = Number(txns.h1?.sells ?? 0);
+      const buyRatio1h = Number((buys1h / Math.max(1, buys1h + sells1h)).toFixed(3));
+      const vol24h = Number(vol.h24 ?? 0);
+      const velocity = Number((vol24h / Math.max(1, liqUsd)).toFixed(2));
+      const p1h = Number(chg.h1 ?? 0);
+      const signal =
+        buyRatio1h >= 0.62 && p1h > 5
+          ? "BREAKOUT"
+          : buyRatio1h >= 0.55 && velocity >= 1.2
+            ? "ACCUMULATION"
+            : buyRatio1h <= 0.4 && p1h < -5
+              ? "DISTRIBUTION"
+              : "NEUTRAL";
+      return {
+        mint: String(base.address ?? ""),
+        symbol: String(base.symbol ?? "UNKNOWN"),
+        name: String(base.name ?? ""),
+        dex: String(p.dexId ?? "solana-dex"),
+        priceUsd: Number(p.priceUsd ?? 0),
+        liquidityUsd: Math.round(liqUsd),
+        volume1hUsd: Math.round(Number(vol.h1 ?? 0)),
+        volume24hUsd: Math.round(vol24h),
+        priceChange5mPct: Number(chg.m5 ?? 0),
+        priceChange1hPct: p1h,
+        priceChange24hPct: Number(chg.h24 ?? 0),
+        buys1h,
+        sells1h,
+        buyRatio1h,
+        volumeToLiquidityRatio: velocity,
+        signal,
+        pairCreatedAt: typeof p.pairCreatedAt === "number" ? new Date(p.pairCreatedAt).toISOString() : null,
+      };
+    })
+    .filter((x) => x.liquidityUsd >= input.minLiquidityUsd);
+
+  normalized.sort((a, b) => {
+    if (input.sortBy === "liquidity") return b.liquidityUsd - a.liquidityUsd;
+    if (input.sortBy === "priceChange1h") return b.priceChange1hPct - a.priceChange1hPct;
+    return b.volume24hUsd - a.volume24hUsd;
+  });
+
+  const pairs = normalized.slice(0, input.limit);
+  return {
+    network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+    minLiquidityUsd: input.minLiquidityUsd,
+    sortBy: input.sortBy,
+    count: pairs.length,
+    pairs,
+    latencyMs: Date.now() - t0,
   };
 }

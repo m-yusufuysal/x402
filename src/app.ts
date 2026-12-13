@@ -21,12 +21,14 @@ import {
 } from "./llm-router.js";
 import {
   AI_CLASSIFY_PATH,
+  AI_IMAGE_PATH,
   AI_KEYWORDS_PATH,
   AI_OUTLINE_PATH,
   AI_REWRITE_PATH,
   AI_SENTIMENT_PATH,
   AI_SUMMARIZE_PATH,
   AiClassifyRequestSchema,
+  AiImageRequestSchema,
   AiKeywordsRequestSchema,
   AiOutlineRequestSchema,
   AiRewriteRequestSchema,
@@ -42,13 +44,18 @@ import {
   PING_PATH,
   RANDOM_PATH,
   SLUG_PATH,
+  SOLANA_NEWPAIRS_ALPHA_PATH,
+  SOLANA_RPC_READ_PATH,
   SlugRequestSchema,
+  SolanaNewpairsAlphaRequestSchema,
+  SolanaRpcReadRequestSchema,
   TIME_PATH,
   UTILITY_AI_SPECS,
   UUID_PATH,
   WORDCOUNT_PATH,
   WordcountRequestSchema,
   runAiClassify,
+  runAiImage,
   runAiKeywords,
   runAiOutline,
   runAiRewrite,
@@ -58,6 +65,8 @@ import {
   runCryptoHash,
   runKeccakHash,
   runSlugify,
+  runSolanaNewpairsAlpha,
+  runSolanaRpcRead,
   runWordcount,
 } from "./utility-ai-services.js";
 import { AgentQuestRegistry, CashbackLedger } from "./quests.js";
@@ -4637,6 +4646,54 @@ ${entries}
       res.status(200).json({ schemaVersion: "1.0.0", service: "ai-outline", ...result });
     } catch (err) {
       next(new UpstreamDataUnavailableError("ai-outline", err instanceof Error ? err.message : "AI upstream unavailable", 15));
+    }
+  });
+
+  app.post(AI_IMAGE_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    const t0 = Date.now();
+    try {
+      const parsed = AiImageRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: "INVALID_REQUEST_BODY", issues: parsed.error.issues });
+        return;
+      }
+      const result = await runAiImage(parsed.data);
+      res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+      res.status(200).json({ schemaVersion: "1.0.0", service: "ai-image", ...result });
+    } catch (err) {
+      next(new UpstreamDataUnavailableError("ai-image", err instanceof Error ? err.message : "Image generation unavailable", 15));
+    }
+  });
+
+  app.post(SOLANA_RPC_READ_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    const t0 = Date.now();
+    try {
+      const parsed = SolanaRpcReadRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: "INVALID_REQUEST_BODY", issues: parsed.error.issues });
+        return;
+      }
+      const result = await runSolanaRpcRead(parsed.data);
+      res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+      res.status(200).json({ schemaVersion: "1.0.0", service: "solana-rpc-read", ...result });
+    } catch (err) {
+      next(new UpstreamDataUnavailableError("solana-rpc-read", err instanceof Error ? err.message : "Solana RPC unavailable", 10));
+    }
+  });
+
+  app.post(SOLANA_NEWPAIRS_ALPHA_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    const t0 = Date.now();
+    try {
+      const parsed = SolanaNewpairsAlphaRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: "INVALID_REQUEST_BODY", issues: parsed.error.issues });
+        return;
+      }
+      const result = await runSolanaNewpairsAlpha(parsed.data);
+      res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+      res.status(200).json({ schemaVersion: "1.0.0", service: "solana-newpairs-alpha", ...result });
+    } catch (err) {
+      next(new UpstreamDataUnavailableError("solana-newpairs-alpha", err instanceof Error ? err.message : "Solana alpha feed unavailable", 15));
     }
   });
 
