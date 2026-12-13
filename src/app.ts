@@ -806,10 +806,15 @@ export function createApp(options: CreateAppOptions): {
       path: LLM_CHAT_PATH,
       priceUsd: LLM_CHAT_PRICE_USD,
       exampleBody: {
-        model: "llama-3.3-70b-versatile",
+        model: "deepseek-chat",
         messages: [{ role: "user", content: "Summarize Base x402 benefits in 1 sentence." }],
       },
     },
+    ...UTILITY_AI_SPECS.filter((s) => s.method === "POST").map((s) => ({
+      path: s.path,
+      priceUsd: s.priceUsd,
+      exampleBody: s.bazaarSampleBody ?? {},
+    })),
   ];
   for (const ep of paidGetDescriptors) {
     app.get(ep.path, (_req: Request, res: Response) => {
