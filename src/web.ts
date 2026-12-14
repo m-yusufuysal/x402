@@ -667,6 +667,9 @@ export function renderShell(params: {
         <a href="/.well-known/x402.json">x402.json</a> ·
         <a href="/.well-known/security.txt">security.txt</a> ·
         <a href="/sitemap.xml">sitemap.xml</a> ·
+        <a href="https://glama.ai/mcp/connectors/xyz.baseguard/x402-token-risk-oracle" target="_blank" rel="noopener">glama mcp</a> ·
+        <a href="https://www.x402scan.com/server/8293a3eb-60f0-4a81-9045-d9138cc116b1" target="_blank" rel="noopener">x402scan</a> ·
+        <a href="https://www.npmjs.com/package/@baseguard1324/x402-oracle" target="_blank" rel="noopener">npm</a> ·
         <a href="https://github.com/m-yusufuysal/x402" target="_blank" rel="noopener">github</a>
       </div>
     </footer>
