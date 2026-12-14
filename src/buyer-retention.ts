@@ -194,27 +194,27 @@ export function computeLoyaltyTier(paidCalls: number): {
     return {
       tier: "Whale",
       nextTierAt: null,
-      volumeIncentive: "Whale tier unlocked: get +32% bonus calls with Prepaid USDC Pro Pack ($25 -> $33 credit) via POST /api/v1/credits/quote",
+      volumeIncentive: "Whale tier unlocked: get +15% bonus calls with Prepaid USDC Pro Pack ($50 -> $57.50 credit) via POST /api/v1/credits/quote",
     };
   }
   if (paidCalls >= 20) {
     return {
       tier: "Gold",
       nextTierAt: 100,
-      volumeIncentive: "Gold tier: save 32% per call with Prepaid USDC Pro Pack ($25 -> $33 credit, zero per-call signing latency) via POST /api/v1/credits/quote",
+      volumeIncentive: "Gold tier: get +10% bonus credits with Prepaid USDC Builder Pack ($25 -> $27.50 credit, zero per-call signing latency) via POST /api/v1/credits/quote",
     };
   }
   if (paidCalls >= 5) {
     return {
       tier: "Silver",
       nextTierAt: 20,
-      volumeIncentive: "Silver repeat buyer: get +22% bonus credits ($9 -> $11 credit) & skip per-call x402 signing via POST /api/v1/credits/quote",
+      volumeIncentive: "Silver repeat buyer: get +5% bonus credits ($10 -> $10.50 credit) & skip per-call x402 signing via POST /api/v1/credits/quote",
     };
   }
   return {
     tier: "Bronze",
     nextTierAt: 5,
-    volumeIncentive: "Reach 5 calls for Silver tier, or pre-fund $5 USDC for +10% bonus calls via POST /api/v1/credits/quote",
+    volumeIncentive: "Pre-fund $10+ USDC for +5% to +15% bonus calls & faster API key auth via POST /api/v1/credits/quote",
   };
 }
 

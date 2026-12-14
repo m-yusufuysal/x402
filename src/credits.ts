@@ -18,26 +18,26 @@ export const BASEGUARD_CREDIT_PLANS: readonly CreditPlan[] = [
   {
     id: "starter",
     name: "Starter Pack",
-    priceUsdc: 5,
-    creditUsd: 5.5,
-    bonusPercent: 10,
-    approxMicroCalls: 5500,
+    priceUsdc: 10,
+    creditUsd: 10.5,
+    bonusPercent: 5,
+    approxMicroCalls: 5250,
   },
   {
     id: "builder",
     name: "Builder Pack",
-    priceUsdc: 9,
-    creditUsd: 11.0,
-    bonusPercent: 22,
-    approxMicroCalls: 11000,
+    priceUsdc: 25,
+    creditUsd: 27.5,
+    bonusPercent: 10,
+    approxMicroCalls: 13750,
   },
   {
     id: "pro",
     name: "Pro Pack",
-    priceUsdc: 25,
-    creditUsd: 33.0,
-    bonusPercent: 32,
-    approxMicroCalls: 33000,
+    priceUsdc: 50,
+    creditUsd: 57.5,
+    bonusPercent: 15,
+    approxMicroCalls: 28750,
   },
 ] as const;
 
@@ -71,9 +71,9 @@ export function computeCreditBonusMicroUsd(depositedMicroUsd: number): {
   bonusPercent: number;
 } {
   const usd = depositedMicroUsd / 1_000_000;
-  if (usd >= 25) return { creditedMicroUsd: Math.round(depositedMicroUsd * 1.32), bonusPercent: 32 };
-  if (usd >= 9) return { creditedMicroUsd: Math.round(depositedMicroUsd * 1.22), bonusPercent: 22 };
-  if (usd >= 5) return { creditedMicroUsd: Math.round(depositedMicroUsd * 1.1), bonusPercent: 10 };
+  if (usd >= 50) return { creditedMicroUsd: Math.round(depositedMicroUsd * 1.15), bonusPercent: 15 };
+  if (usd >= 25) return { creditedMicroUsd: Math.round(depositedMicroUsd * 1.1), bonusPercent: 10 };
+  if (usd >= 10) return { creditedMicroUsd: Math.round(depositedMicroUsd * 1.05), bonusPercent: 5 };
   return { creditedMicroUsd: depositedMicroUsd, bonusPercent: 0 };
 }
 
