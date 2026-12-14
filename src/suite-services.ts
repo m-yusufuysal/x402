@@ -1885,9 +1885,9 @@ export async function runLiveTokenPrice(params: {
   let name = "Base Token";
   let topPool: { dex: string; pairAddress: string; quoteSymbol: string; liquidityUsd: number } | null = null;
 
-  // Source 1: Primary Base DEX market aggregator
+  // Source 1: Primary Base & EVM DEX market aggregator
   const primaryController = new AbortController();
-  const primaryTimer = setTimeout(() => primaryController.abort(), 3_500);
+  const primaryTimer = setTimeout(() => primaryController.abort(), 4_500);
   try {
     const res = await fetcher(`https://api.dexscreener.com/latest/dex/tokens/${checksummed}`, {
       signal: primaryController.signal,
@@ -1907,14 +1907,16 @@ export async function runLiveTokenPrice(params: {
           liquidity?: { usd?: number };
         }>;
       };
-      const basePairs = (data.pairs ?? []).filter((p) => p.chainId?.toLowerCase() === "base");
-      basePairs.sort((a, b) => Number(b.liquidity?.usd ?? 0) - Number(a.liquidity?.usd ?? 0));
-      for (const p of basePairs) {
+      const allPairs = data.pairs ?? [];
+      const baseOnly = allPairs.filter((p) => p.chainId?.toLowerCase() === "base");
+      const activePairs = baseOnly.length > 0 ? baseOnly : allPairs;
+      activePairs.sort((a, b) => Number(b.liquidity?.usd ?? 0) - Number(a.liquidity?.usd ?? 0));
+      for (const p of activePairs) {
         totalLiquidityUsd += Number(p.liquidity?.usd ?? 0);
         volume24hUsd += Number(p.volume?.h24 ?? 0);
       }
-      if (basePairs.length > 0) {
-        const best = basePairs[0];
+      if (activePairs.length > 0) {
+        const best = activePairs[0];
         symbol = best.baseToken?.symbol || symbol;
         name = best.baseToken?.name || name;
         const parsedPrice = Number(best.priceUsd);
@@ -1931,7 +1933,7 @@ export async function runLiveTokenPrice(params: {
       }
     }
   } catch {
-    // Fall through to backup market feed + Base Mainnet RPC fallback
+    // Fall through to backup market feed + DefiLlama + Base Mainnet RPC fallback
   } finally {
     clearTimeout(primaryTimer);
   }
@@ -1978,6 +1980,43 @@ export async function runLiveTokenPrice(params: {
       // Fall through to Base Mainnet RPC fallback
     } finally {
       clearTimeout(backupTimer);
+    }
+  }
+
+  // Source 2.5: Multi-chain aggregated price feed fallback (covers Base + EVM tokens without active DEX pairs)
+  if (priceUsd === null) {
+    const llamaController = new AbortController();
+    const llamaTimer = setTimeout(() => llamaController.abort(), 3_500);
+    try {
+      const lower = checksummed.toLowerCase();
+      const query = `base:${lower},ethereum:${lower},arbitrum:${lower},optimism:${lower},polygon:${lower}`;
+      const llamaRes = await fetcher(`https://coins.llama.fi/prices/current/${query}`, {
+        signal: llamaController.signal,
+        headers: { Accept: "application/json" },
+      });
+      if (llamaRes.ok) {
+        const llamaJson = (await llamaRes.json()) as {
+          coins?: Record<string, { price?: number; symbol?: string; confidence?: number }>;
+        };
+        const coins = llamaJson.coins ?? {};
+        const picked =
+          coins[`base:${lower}`] ??
+          coins[`ethereum:${lower}`] ??
+          coins[`arbitrum:${lower}`] ??
+          coins[`optimism:${lower}`] ??
+          coins[`polygon:${lower}`];
+        if (picked && Number.isFinite(Number(picked.price)) && Number(picked.price) > 0) {
+          priceUsd = Number(picked.price);
+          if (picked.symbol) {
+            symbol = picked.symbol;
+            name = picked.symbol;
+          }
+        }
+      }
+    } catch {
+      // Fall through to on-chain price oracle fallback
+    } finally {
+      clearTimeout(llamaTimer);
     }
   }
 
