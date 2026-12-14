@@ -1938,7 +1938,7 @@ export async function runLiveTokenPrice(params: {
     clearTimeout(primaryTimer);
   }
 
-  // Source 2: Secondary Base token market feed fallback if primary is slow or empty
+  // Source 2: Secondary multi-chain token & pool search fallback if primary is slow, rate-limited, or empty
   if (priceUsd === null) {
     const backupController = new AbortController();
     const backupTimer = setTimeout(() => backupController.abort(), 3_500);
@@ -1976,20 +1976,61 @@ export async function runLiveTokenPrice(params: {
           }
         }
       }
+      // Cross-chain pool search fallback if Base-specific lookup had no match (e.g. ETH/ARB/BSC/OP/MATIC tokens)
+      if (priceUsd === null) {
+        const searchRes = await fetcher(
+          `https://api.geckoterminal.com/api/v2/search/pools?query=${encodeURIComponent(checksummed.toLowerCase())}`,
+          {
+            signal: backupController.signal,
+            headers: { Accept: "application/json" },
+          }
+        );
+        if (searchRes.ok) {
+          const searchJson = (await searchRes.json()) as {
+            data?: Array<{
+              attributes?: {
+                name?: string;
+                base_token_price_usd?: string | number;
+                reserve_in_usd?: string | number;
+                volume_usd?: { h24?: string | number };
+              };
+            }>;
+          };
+          const bestPool = (searchJson.data ?? [])
+            .filter((p) => Number(p.attributes?.base_token_price_usd ?? 0) > 0)
+            .sort((a, b) => Number(b.attributes?.reserve_in_usd ?? 0) - Number(a.attributes?.reserve_in_usd ?? 0))[0];
+          if (bestPool?.attributes) {
+            const pVal = Number(bestPool.attributes.base_token_price_usd);
+            if (Number.isFinite(pVal) && pVal > 0) {
+              priceUsd = pVal;
+              const poolName = String(bestPool.attributes.name || "").split("/")[0]?.trim();
+              if (poolName) {
+                symbol = poolName;
+                name = poolName;
+              }
+              const liq = Number(bestPool.attributes.reserve_in_usd ?? 0);
+              const vol = Number(bestPool.attributes.volume_usd?.h24 ?? 0);
+              if (Number.isFinite(liq) && liq > 0) totalLiquidityUsd = liq;
+              if (Number.isFinite(vol) && vol > 0) volume24hUsd = vol;
+            }
+          }
+        }
+      }
     } catch {
-      // Fall through to Base Mainnet RPC fallback
+      // Fall through to multi-chain aggregated price feed + Base Mainnet RPC fallback
     } finally {
       clearTimeout(backupTimer);
     }
   }
 
-  // Source 2.5: Multi-chain aggregated price feed fallback (covers Base + EVM tokens without active DEX pairs)
+  // Source 2.5: 12-chain aggregated price feed fallback (covers Base + major EVM tokens without active DEX pairs)
   if (priceUsd === null) {
     const llamaController = new AbortController();
     const llamaTimer = setTimeout(() => llamaController.abort(), 3_500);
     try {
       const lower = checksummed.toLowerCase();
-      const query = `base:${lower},ethereum:${lower},arbitrum:${lower},optimism:${lower},polygon:${lower}`;
+      const chains = ["base", "ethereum", "arbitrum", "optimism", "polygon", "bsc", "avax", "linea", "blast", "scroll", "mantle", "sonic"];
+      const query = chains.map((c) => `${c}:${lower}`).join(",");
       const llamaRes = await fetcher(`https://coins.llama.fi/prices/current/${query}`, {
         signal: llamaController.signal,
         headers: { Accept: "application/json" },
@@ -1999,13 +2040,8 @@ export async function runLiveTokenPrice(params: {
           coins?: Record<string, { price?: number; symbol?: string; confidence?: number }>;
         };
         const coins = llamaJson.coins ?? {};
-        const picked =
-          coins[`base:${lower}`] ??
-          coins[`ethereum:${lower}`] ??
-          coins[`arbitrum:${lower}`] ??
-          coins[`optimism:${lower}`] ??
-          coins[`polygon:${lower}`];
-        if (picked && Number.isFinite(Number(picked.price)) && Number(picked.price) > 0) {
+        const picked = chains.map((c) => coins[`${c}:${lower}`]).find((v) => v && Number.isFinite(Number(v.price)) && Number(v.price) > 0);
+        if (picked) {
           priceUsd = Number(picked.price);
           if (picked.symbol) {
             symbol = picked.symbol;

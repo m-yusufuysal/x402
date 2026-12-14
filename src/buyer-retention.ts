@@ -49,7 +49,7 @@ export interface BuyerProfile {
 
 interface PersistedBuyerState {
   buyers: Record<string, BuyerProfile>;
-  endpointDrops: Record<string, { status400: number; status503: number; lastAt: string }>;
+  endpointDrops: Record<string, { status400: number; status503: number; lastAt: string; recentSamples?: string[] }>;
 }
 
 // Endpoints whose JSON bodies are safe to enrich with `_agentRetention` (never touches Ed25519 attested risk audits)
@@ -332,7 +332,7 @@ export function computeLoyaltyTier(paidCalls: number): {
 
 class BuyerRetentionStore {
   private readonly buyers = new Map<string, BuyerProfile>();
-  private readonly endpointDrops = new Map<string, { status400: number; status503: number; lastAt: string }>();
+  private readonly endpointDrops = new Map<string, { status400: number; status503: number; lastAt: string; recentSamples?: string[] }>();
   private readonly persistPath: string;
   private dirty = false;
 
@@ -397,7 +397,7 @@ class BuyerRetentionStore {
     return p;
   }
 
-  recordEvent(buyerId: string, ua: string, path: string, status: number): BuyerProfile {
+  recordEvent(buyerId: string, ua: string, path: string, status: number, sampleHint?: string): BuyerProfile {
     const p = this.getOrCreate(buyerId, ua);
     if (status === 200) {
       p.paidCalls += 1;
@@ -409,10 +409,15 @@ class BuyerRetentionStore {
     } else if (status === 400 || status === 503 || status >= 500) {
       p.errorCalls += 1;
       p.lastError = { path, status, at: new Date().toISOString() };
-      const cur = this.endpointDrops.get(path) || { status400: 0, status503: 0, lastAt: "" };
+      const cur = this.endpointDrops.get(path) || { status400: 0, status503: 0, lastAt: "", recentSamples: [] };
       if (status === 400) cur.status400 += 1;
       if (status === 503) cur.status503 += 1;
       cur.lastAt = new Date().toISOString();
+      if (sampleHint) {
+        const list = cur.recentSamples || [];
+        list.push(`${status}:${sampleHint.slice(0, 80)}`);
+        cur.recentSamples = list.slice(-10);
+      }
       this.endpointDrops.set(path, cur);
     }
     this.dirty = true;
@@ -754,7 +759,11 @@ export function registerBuyerRetentionEngine(
     res.json = ((payload: unknown) => {
       const status = res.statusCode;
       const { buyerId } = extractBuyerIdentity(req);
-      const profile = store.recordEvent(buyerId, ua, cleanPath, status);
+      const sampleHint =
+        status >= 400 && status !== 402 && req.body && typeof req.body === "object"
+          ? JSON.stringify(req.body).slice(0, 80)
+          : undefined;
+      const profile = store.recordEvent(buyerId, ua, cleanPath, status, sampleHint);
 
       if (status === 200) {
         const loyalty = computeLoyaltyTier(profile.paidCalls);
