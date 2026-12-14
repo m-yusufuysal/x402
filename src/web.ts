@@ -728,7 +728,7 @@ export function renderShell(params: {
   <canvas id="matrix-rain" aria-hidden="true"></canvas>
   <div class="page-wrap">
     <div class="status-strip">
-      <div><span class="dot-live"></span>BASEGUARD PRE-EXECUTION ENGINE // ${escapeHtml(params.network.toUpperCase())} + SOLANA + CEX // 50 PAID APIs</div>
+      <div><span class="dot-live"></span>BASEGUARD PRE-EXECUTION ENGINE // ${escapeHtml(params.network.toUpperCase())} + SOLANA + CEX // 58 PAID APIs</div>
       <div>MULTI-RAIL: BASE &amp; SOLANA USDC · ETH/WETH · PREPAID API KEYS // ED25519 JWKS</div>
     </div>
     <nav>
@@ -1023,36 +1023,38 @@ export function renderLandingHtml(
 
   const bodyHtml = `
     <section class="hero">
-      <span class="tag">50-ENDPOINT AUTONOMOUS AGENT COMMERCE SUITE // $0.001–$0.02 // BASE + SOLANA + CEX</span>
+      <span class="tag">58-ENDPOINT AUTONOMOUS AGENT COMMERCE SUITE // $0.001–$0.05 // 41 REMOTE MCP TOOLS</span>
       <h1>The Pay-Per-Call Engine Every <em>Autonomous Agent Trusts.</em></h1>
       <p class="lead">
-        <strong>50 production x402 v2 APIs</strong> starting at <strong>$0.001 USDC</strong> across <strong>Base, Solana &amp; Global CEX/Perps (BTC, ETH, SOL, DOGE, XRP)</strong> —
-        <strong>CEX Arbitrage &amp; Perp Funding Radar ($0.003)</strong>, <strong>RSI/MACD/EMA Technical Signals ($0.003)</strong>,
-        <strong>Crypto Macro Pulse ($0.002)</strong>, <strong>6-Layer Token &amp; Solana SPL Security</strong>,
-        <strong>AI Image ($0.015) &amp; Multi-LLM Chat ($0.003)</strong>, <strong>Base &amp; Solana RPC ($0.001)</strong>,
-        and <strong>Sub-2ms Crypto &amp; Utility Primitives ($0.001)</strong>.
+        <strong>58 production x402 v2 APIs</strong> starting at <strong>$0.001 USDC</strong> across <strong>Base, Solana &amp; Global CEX/Perps (BTC, ETH, SOL, DOGE, XRP)</strong> —
+        <strong>Pre-Trade Bundle ($0.006)</strong>, <strong>Polymarket Arbitrage &amp; Perp Liquidation Radar ($0.008–$0.01)</strong>,
+        <strong>MEV Slippage Simulator ($0.008)</strong>, <strong>Smart-Money PnL ($0.015)</strong>, <strong>Crypto Catalyst Signals ($0.008)</strong>,
+        <strong>Institutional Ed25519 Signed Compliance &amp; Price Certificates ($0.05)</strong>,
+        <strong>CEX Arbitrage &amp; Perp Funding Radar ($0.003)</strong>, <strong>6-Layer Token &amp; Solana SPL Security</strong>,
+        and <strong>Prepaid Webhooks ($0.002/event)</strong>.
         Pay per call via <code>x402 v2 (Base &amp; Solana USDC)</code>, <code>X-PAYMENT-ETH-TX</code>, or
-        <strong>Prepaid API Keys ($5 / $9 / $25)</strong> at <a href="/api/v1/credits/plans"><code>/api/v1/credits/plans</code></a>.
+        <strong>Prepaid API Keys ($10/+5% · $25/+10% · $50/+15%)</strong> at <a href="/api/v1/credits/plans"><code>/api/v1/credits/plans</code></a>.
       </p>
 
       <div class="trust-badges">
-        <a class="trust-badge" href="https://www.x402scan.com/server/8293a3eb-60f0-4a81-9045-d9138cc116b1" target="_blank" rel="noopener"><b>●</b> x402scan: 50/50 Verified (0 Errors)</a>
-        <a class="trust-badge" href="https://glama.ai/mcp/connectors/xyz.baseguard/x402-token-risk-oracle" target="_blank" rel="noopener"><b>✓</b> Glama MCP Connector Live</a>
+        <a class="trust-badge" href="https://www.x402scan.com/server/8293a3eb-60f0-4a81-9045-d9138cc116b1" target="_blank" rel="noopener"><b>●</b> x402scan: 62/62 Verified (0 Errors)</a>
+        <a class="trust-badge" href="https://glama.ai/mcp/connectors/xyz.baseguard/x402-token-risk-oracle" target="_blank" rel="noopener"><b>✓</b> 41 Remote MCP Tools (Glama Live)</a>
+        <a class="trust-badge" href="https://apify.com/baseguardxx" target="_blank" rel="noopener"><b>✓</b> 5 Live Apify Store Actors</a>
+        <a class="trust-badge" href="https://t.me/BaseGuardRadarBot" target="_blank" rel="noopener"><b>✓</b> Telegram @BaseGuardRadarBot</a>
         <a class="trust-badge" href="https://www.npmjs.com/package/@baseguard1324/x402-oracle" target="_blank" rel="noopener"><b>✓</b> npm @baseguard1324/x402-oracle</a>
-        <span class="trust-badge"><b>✓</b> Base + Solana USDC (PayAI feePayer)</span>
-        <span class="trust-badge"><b>✓</b> Ed25519 JWKS Signed + Paid-on-Proof 503</span>
-        <span class="trust-badge"><b>✓</b> 10% Referral Cashback (/api/v1/quests)</span>
+        <span class="trust-badge"><b>✓</b> RFC 8785 Ed25519 Signed + Paid-on-Proof 503</span>
+        <span class="trust-badge"><b>✓</b> 10% Agent Referral Credits (/api/v1/credits/claim-referral)</span>
       </div>
 
       <div class="answer-nugget">
         <strong>1-Line Connect (Claude Code, Cursor, Windsurf, OpenClaw, Autonomous Bots):</strong>
-        Run <code>npx -y @baseguard1324/x402-oracle</code> or connect Remote MCP <code>${baseUrl}/mcp</code> (Official MCP Registry: <code>xyz.baseguard/x402-token-risk-oracle@2.0.0</code>).
-        Machine discovery: <a href="/.well-known/x402">/.well-known/x402</a> · <a href="/openapi.json">/openapi.json</a> · <a href="/.well-known/jwks.json">/.well-known/jwks.json</a> · <a href="/llms.txt">/llms.txt</a> · <a href="/api/v1/credits/plans">Prepaid Keys ($5/$9/$25)</a>.
+        Run <code>npx -y @baseguard1324/x402-oracle</code> or connect Remote MCP <code>${baseUrl}/mcp</code> (41 tools · Official MCP Registry: <code>xyz.baseguard/x402-token-risk-oracle@2.0.0</code>).
+        Machine discovery: <a href="/.well-known/x402">/.well-known/x402</a> · <a href="/openapi.json">/openapi.json</a> · <a href="/.well-known/jwks.json">/.well-known/jwks.json</a> · <a href="/llms.txt">/llms.txt</a> · <a href="/api/v1/credits/plans">Prepaid Keys ($10/$25/$50)</a>.
       </div>
 
       <div class="terminal-box">
         <div class="terminal-head">
-          <span>LIVE PREFLIGHT SCANNER &amp; HTTP 402 PROBE (ALL 46 APIs)</span>
+          <span>LIVE PREFLIGHT SCANNER &amp; HTTP 402 PROBE (ALL 58 PAID APIs)</span>
           <span>ZERO API KEY REQUIRED</span>
         </div>
         <div class="terminal-body">
@@ -1256,9 +1258,9 @@ const audit = await res.json();
   `;
 
   return renderShell({
-    title: "BaseGuard x402 — 50 Pay-Per-Call AI, CEX/Perp Trading, Security & RPC APIs",
+    title: "BaseGuard x402 — 58 Pay-Per-Call Crypto Trading, Security, Institutional Oracle & AI APIs",
     description:
-      "50 pay-per-call x402 v2 APIs ($0.001–$0.02 USDC on Base & Solana) + Remote MCP: BTC/ETH/SOL/DOGE CEX arbitrage, perp funding rates, RSI/MACD technical signals, token/SPL honeypot audits, AI image & multi-LLM router, Base/Solana RPC & sub-2ms utilities.",
+      "58 pay-per-call x402 v2 APIs ($0.001–$0.05 USDC on Base & Solana) + 41 Remote MCP tools: Pre-Trade Bundle, Polymarket Arbitrage, Perp Liquidation Radar, MEV Slippage Simulator, Smart-Money PnL, Institutional Ed25519 Signed Compliance & Price Certificates, CEX Arbitrage, Solana/Base Honeypot Audits & Prepaid Webhooks.",
     canonicalUrl: `${baseUrl}/`,
     baseUrl,
     network: config.network,
