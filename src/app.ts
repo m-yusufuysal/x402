@@ -367,7 +367,7 @@ export function createApp(options: CreateAppOptions): {
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
     res.setHeader(
       "Access-Control-Allow-Headers",
-      "Content-Type, Authorization, X-API-Key, X-PAYMENT, PAYMENT-SIGNATURE, X-PAYMENT-ETH-TX, Idempotency-Key"
+      "Content-Type, Authorization, X-API-Key, X-PAYMENT, PAYMENT-SIGNATURE, X-PAYMENT-ETH-TX, Idempotency-Key, X-RapidAPI-Key, X-RapidAPI-Host, X-RapidAPI-Proxy-Secret"
     );
     res.setHeader(
       "Access-Control-Expose-Headers",
@@ -2768,6 +2768,24 @@ ${entries}
     if (!tierPriceUsd) {
       next();
       return;
+    }
+
+    // Rail 05: RapidAPI / Web2 API Marketplace Proxy-Secret Settlement
+    // When RAPIDAPI_PROXY_SECRET is configured, verified RapidAPI gateway requests bypass HTTP 402
+    // so credit-card & monthly-subscription developers on RapidAPI can call all 50 endpoints seamlessly.
+    const rapidSecret = process.env.RAPIDAPI_PROXY_SECRET?.trim();
+    const providedRapidSecret = req.header("X-RapidAPI-Proxy-Secret")?.trim();
+    if (rapidSecret && providedRapidSecret) {
+      const a = Buffer.from(rapidSecret, "utf8");
+      const b = Buffer.from(providedRapidSecret, "utf8");
+      if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+        res.setHeader("X-Payment-Verified", "true");
+        res.setHeader("X-PAYMENT-RAIL", "rapidapi-subscription");
+        res.locals.paymentRail = "rapidapi-subscription";
+        res.locals.payer = req.header("X-RapidAPI-User")?.trim() || "rapidapi-subscriber";
+        next();
+        return;
+      }
     }
 
     // Idempotency-Key Replay Protection across all 9 paid x402 endpoints:
