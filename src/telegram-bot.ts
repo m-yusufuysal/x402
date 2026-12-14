@@ -214,39 +214,69 @@ async function tgApi(token: string, method: string, body: Record<string, unknown
 const MAIN_KEYBOARD = {
   inline_keyboard: [
     [
-      { text: "⚡ CEX Arbitrage", callback_data: "cmd:arb" },
-      { text: "🔥 Funding APR", callback_data: "cmd:funding" },
+      { text: "⚡ Live Arbitrage", callback_data: "cmd:arb" },
+      { text: "🔥 Funding Yield (APR)", callback_data: "cmd:funding" },
     ],
     [
-      { text: "📊 BTC/ETH/SOL Signals", callback_data: "cmd:signals" },
+      { text: "📊 Buy / Sell Signals", callback_data: "cmd:signals" },
       { text: "🎯 Polymarket Odds", callback_data: "cmd:polymarket" },
     ],
     [
-      { text: "🚀 New Launches", callback_data: "cmd:launches" },
-      { text: "🌍 Macro Pulse", callback_data: "cmd:macro" },
+      { text: "🚀 Trending New Coins", callback_data: "cmd:launches" },
+      { text: "🛡 Scan a Token", callback_data: "cmd:scan_help" },
     ],
     [
-      { text: "💎 Upgrade to Pro ($49/mo)", callback_data: "cmd:pro" },
-      { text: "➕ Add to Group (Free)", url: `https://t.me/${BOT_USERNAME}?startgroup=true` },
+      { text: "🌍 Market Mood", callback_data: "cmd:macro" },
+      { text: "💎 Pro Alerts ($49/mo)", callback_data: "cmd:pro" },
+    ],
+    [
+      { text: "➕ Add Free Scanner to Your Group", url: `https://t.me/${BOT_USERNAME}?startgroup=true` },
     ],
   ],
 };
 
-function buildViralFooter(isGroup: boolean) {
-  return {
-    inline_keyboard: [
-      isGroup
-        ? [
-            { text: "⚡ Live CEX Arb & Pro Alerts", url: `https://t.me/${BOT_USERNAME}?start=group` },
-            { text: "🌐 BaseGuard API", url: "https://baseguard.xyz" },
-          ]
-        : [
-            { text: "⚡ CEX Arb", callback_data: "cmd:arb" },
-            { text: "🔥 Funding", callback_data: "cmd:funding" },
-            { text: "💎 Pro Alerts", callback_data: "cmd:pro" },
-          ],
+const PRO_KEYBOARD = {
+  inline_keyboard: [
+    [
+      { text: "📋 Tap to Copy Payment Wallet", callback_data: "cmd:copy_wallet" },
     ],
-  };
+    [
+      { text: "❓ How to Verify Payment (10s)", callback_data: "cmd:verify_help" },
+      { text: "🔔 Toggle Alerts", callback_data: "cmd:alerts" },
+    ],
+    [
+      { text: "⬅️ Back to Main Menu", callback_data: "cmd:start" },
+    ],
+  ],
+};
+
+const SCAN_HELP_KEYBOARD = {
+  inline_keyboard: [
+    [
+      { text: "🧪 Try Example Scan (Base USDC)", callback_data: "cmd:scan 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" },
+    ],
+    [
+      { text: "⬅️ Back to Main Menu", callback_data: "cmd:start" },
+    ],
+  ],
+};
+
+function buildViralFooter(isGroup: boolean, refreshCmd?: string) {
+  if (isGroup) {
+    return {
+      inline_keyboard: [
+        [
+          { text: "⚡ Live Arb & Pro Alerts", url: `https://t.me/${BOT_USERNAME}?start=group` },
+          { text: "🌐 BaseGuard API", url: "https://baseguard.xyz" },
+        ],
+      ],
+    };
+  }
+  const row1: Array<{ text: string; callback_data: string }> = [];
+  if (refreshCmd) row1.push({ text: "🔄 Refresh", callback_data: `cmd:${refreshCmd}` });
+  row1.push({ text: "⬅️ Menu", callback_data: "cmd:start" });
+  row1.push({ text: "💎 Auto-Alerts", callback_data: "cmd:pro" });
+  return { inline_keyboard: [row1] };
 }
 
 async function scanBaseAddressQuick(address: string): Promise<string> {
@@ -338,7 +368,10 @@ async function scanSolanaMint(mint: string): Promise<string> {
 
 async function buildArbMessage(symbolArg?: string): Promise<string> {
   const syms = symbolArg ? [symbolArg.toUpperCase()] : ["BTC", "ETH", "SOL", "DOGE"];
-  const lines: string[] = ["⚡ <b>BaseGuard Live CEX Arbitrage Scanner</b>\n<i>OKX · Coinbase · Kraken real-time spreads</i>\n"];
+  const lines: string[] = [
+    "⚡ <b>Live Exchange Arbitrage</b>",
+    "<i>Buy cheaper on one exchange, sell higher on another (OKX · Coinbase · Kraken).</i>\n",
+  ];
   for (const s of syms) {
     try {
       const a = (await runCexArbScanner({ symbol: s as "BTC" })) as unknown as {
@@ -351,16 +384,16 @@ async function buildArbMessage(symbolArg?: string): Promise<string> {
         bestSellVenue?: string;
         bestSellPriceUsd?: number;
       };
-      const flag = a.actionableArb ? "🟢 ARB" : "⚪";
+      const flag = a.actionableArb ? "🟢 LIVE ARB" : "⚪";
       lines.push(
-        `${flag} <b>${a.symbol || s}</b> | Spread: <b>${Number(a.spreadPct || 0).toFixed(3)}%</b> (${fmtUsd(a.spreadUsd)})\n` +
-          `   Buy <code>${a.bestBuyVenue || "?"}</code> (${fmtUsd(a.bestBuyPriceUsd)}) → Sell <code>${a.bestSellVenue || "?"}</code> (${fmtUsd(a.bestSellPriceUsd)})`
+        `${flag} <b>${a.symbol || s}</b> — Gap: <b>${Number(a.spreadPct || 0).toFixed(3)}%</b> (${fmtUsd(a.spreadUsd)})\n` +
+          `   Buy <b>${a.bestBuyVenue || "?"}</b> (${fmtUsd(a.bestBuyPriceUsd)}) → Sell <b>${a.bestSellVenue || "?"}</b> (${fmtUsd(a.bestSellPriceUsd)})`
       );
     } catch {
-      lines.push(`⚪ <b>${escapeHtml(s)}</b> — feed temporarily busy`);
+      lines.push(`⚪ <b>${escapeHtml(s)}</b> — temporarily busy`);
     }
   }
-  lines.push(`\n<i>Tip: /arb SOL or /pro for real-time 24/7 spread alerts</i>`);
+  lines.push(`\n💡 <i>Want a single coin? Send <code>/arb XRP</code> or <code>/arb PEPE</code></i>`);
   return lines.join("\n");
 }
 
@@ -377,20 +410,26 @@ async function buildFundingMessage(): Promise<string> {
       strategy: string;
     }>;
   };
-  const lines = ["🔥 <b>BaseGuard Perpetual Funding Rate Radar</b>\n<i>Top annualized funding APR opportunities</i>\n"];
+  const lines = [
+    "🔥 <b>Perpetual Funding Yield (APR)</b>",
+    "<i>Funding paid every 8h. High positive APR = longs pay shorts (carry yield opportunity).</i>\n",
+  ];
   for (const r of (f.rates || []).slice(0, 8)) {
     const icon = r.annualizedAprPct >= 15 ? "🔥" : r.annualizedAprPct < 0 ? "❄️" : "⚡";
     lines.push(
-      `${icon} <b>${r.symbol}</b> (${r.venue}): <b>${r.fundingRatePct.toFixed(4)}%</b> | APR: <b>${r.annualizedAprPct.toFixed(1)}%</b> | <code>${r.squeezeRisk}</code>`
+      `${icon} <b>${r.symbol}</b> — <b>${r.annualizedAprPct.toFixed(1)}% APR</b> (${r.fundingRatePct.toFixed(4)}%/8h) · <code>${r.squeezeRisk}</code>`
     );
   }
-  lines.push(`\n<i>Use /alerts (Pro) to get instant alerts when APR &gt; 15%</i>`);
+  lines.push(`\n🔔 <i>Pro members get instant alerts whenever any coin crosses 15% APR.</i>`);
   return lines.join("\n");
 }
 
 async function buildSignalsMessage(symbolArg?: string): Promise<string> {
   const syms = symbolArg ? [symbolArg.toUpperCase()] : ["BTC", "ETH", "SOL"];
-  const lines = ["📊 <b>BaseGuard 1H Technical Signals</b>\n<i>RSI(14) · EMA20/50 · MACD · Bollinger</i>\n"];
+  const lines = [
+    "📊 <b>1-Hour Buy / Sell Signals</b>",
+    "<i>Auto-calculated from RSI(14), EMA20/50, MACD &amp; Bollinger Bands.</i>\n",
+  ];
   for (const s of syms) {
     try {
       const sig = (await runMarketTechnicalSignals({ symbol: s as "BTC", timeframe: "1H" })) as unknown as {
@@ -405,13 +444,14 @@ async function buildSignalsMessage(symbolArg?: string): Promise<string> {
       const sigStr = sig.signal || "HOLD";
       const icon = sigStr.includes("BUY") ? "🟢" : sigStr.includes("SELL") ? "🔴" : "🟡";
       lines.push(
-        `${icon} <b>${sig.symbol || s}</b> (${fmtUsd(sig.priceUsd)}) → <b>${sigStr}</b> (Score ${sig.score ?? 0}, Conf ${sig.confidence ?? 0}%)\n` +
-          `   RSI14: <code>${sig.indicators?.rsi14 ?? "?"}</code> | Sup: ${fmtUsd(sig.levels?.support20)} | Res: ${fmtUsd(sig.levels?.resistance20)}`
+        `${icon} <b>${sig.symbol || s}</b> (${fmtUsd(sig.priceUsd)}) → <b>${sigStr}</b> (${sig.confidence ?? 0}% conf.)\n` +
+          `   RSI: <code>${sig.indicators?.rsi14 ?? "?"}</code> | Floor: ${fmtUsd(sig.levels?.support20)} | Ceiling: ${fmtUsd(sig.levels?.resistance20)}`
       );
     } catch {
       lines.push(`🟡 <b>${escapeHtml(s)}</b> — unavailable`);
     }
   }
+  lines.push(`\n💡 <i>Check any coin: <code>/signals DOGE</code> or <code>/signals SUI</code></i>`);
   return lines.join("\n");
 }
 
@@ -498,21 +538,22 @@ async function buildMacroMessage(): Promise<string> {
 
 function buildProMessage(isPro: boolean): string {
   return (
-    `💎 <b>BaseGuard Pro — Unlimited Trading &amp; Security Radar</b>\n\n` +
-    (isPro ? `✅ <b>Status: ACTIVE PRO SUBSCRIBER</b>\n\n` : "") +
-    `<b>What Pro unlocks:</b>\n` +
-    `• ⚡ <b>24/7 Real-Time Push Alerts</b> (CEX arb spreads, high funding APR &gt; 15%, Solana accumulation launches)\n` +
-    `• ♾️ <b>Unlimited Private Scans &amp; Signals</b> (no 10/day cap)\n` +
-    `• 🛡 <b>Priority Honeypot &amp; Rug Audits</b> (Base + Solana)\n\n` +
-    `<b>Plans (Instant On-Chain Activation):</b>\n` +
-    `• 🗓 <b>Pro Monthly:</b> <b>$49 USDC</b> (30 days)\n` +
-    `• ⚡ <b>Pro Weekly Trial:</b> <b>$15 USDC</b> (7 days)\n\n` +
-    `<b>How to activate in 30 seconds:</b>\n` +
-    `1. Send <b>$49 USDC</b> (or $15 USDC for 7-day trial) on <b>Base Network</b> to:\n` +
-    `<code>${PAY_TO_BASE}</code>\n` +
-    `2. Reply here with:\n` +
-    `<code>/verify 0xYOUR_BASE_TX_HASH</code>\n\n` +
-    `<i>Your Pro access activates automatically on-chain! Need API access? Visit https://baseguard.xyz</i>`
+    `💎 <b>BaseGuard Pro — Trade Faster, Never Miss a Move</b>\n\n` +
+    (isPro ? `✅ <b>Your Status: ACTIVE PRO MEMBER</b>\n\n` : "") +
+    `<b>Free vs. Pro:</b>\n` +
+    `• <b>Free:</b> 10 private checks/day · Manual checks only\n` +
+    `• <b>Pro:</b> ♾️ <b>Unlimited checks</b> + 🔔 <b>24/7 Automatic Push Alerts</b>\n\n` +
+    `<b>What Pro Alerts send you automatically:</b>\n` +
+    `⚡ Live exchange arbitrage gaps as they open\n` +
+    `🔥 High Funding Rate opportunities (&gt;15% APR)\n` +
+    `🛡 Priority Base &amp; Solana rug/honeypot checks\n\n` +
+    `<b>Simple Pricing (No Card Needed):</b>\n` +
+    `• ⚡ <b>7-Day Trial:</b> <b>$15 USDC</b>\n` +
+    `• 💎 <b>30-Day Pro:</b> <b>$49 USDC</b> <i>(Best Value)</i>\n\n` +
+    `<b>Activate in 3 Easy Steps (30 sec):</b>\n` +
+    `1️⃣ Tap <b>"Copy Payment Wallet"</b> below\n` +
+    `2️⃣ Send <b>$15</b> or <b>$49 USDC</b> on <b>Base Network</b>\n` +
+    `3️⃣ Send <code>/verify 0xYOUR_TX_HASH</code> here → <b>Instant Pro!</b>`
   );
 }
 
@@ -553,16 +594,65 @@ export function registerTelegramBot(app: Express): void {
         parse_mode: "HTML",
         reply_markup: MAIN_KEYBOARD,
         text:
-          `🦅 <b>Welcome to BaseGuard Crypto Scanner &amp; Arbitrage Radar</b>\n\n` +
-          `Paste any <b>Base (0x...)</b> or <b>Solana</b> token address for an instant honeypot/rug audit, or use live trading commands:\n\n` +
-          `• <code>/arb BTC</code> — Live CEX Arbitrage (OKX/Coinbase/Kraken)\n` +
-          `• <code>/funding</code> — Top Perp Funding Rate APRs\n` +
-          `• <code>/signals ETH</code> — 1H RSI/EMA/MACD BUY/SELL Signals\n` +
-          `• <code>/polymarket Bitcoin</code> — Live Polymarket Odds\n` +
-          `• <code>/launches solana</code> — New High-Volume DEX Pairs\n` +
-          `• <code>/scan 0x...</code> — Token Security &amp; Risk Audit\n` +
-          `• <code>/pro</code> — Unlimited + 24/7 Push Alerts ($49/mo)\n\n` +
-          `💡 <i>Add @${BOT_USERNAME} to your crypto Telegram group for <b>100% FREE unlimited</b> instant token scans!</i>`,
+          `🦅 <b>BaseGuard — Your 24/7 Crypto Radar</b>\n\n` +
+          `Tap any button below — no commands needed:\n\n` +
+          `⚡ <b>Live Arbitrage</b> — Spot price gaps across exchanges\n` +
+          `🔥 <b>Funding Yield</b> — Highest perp funding APRs right now\n` +
+          `📊 <b>Buy / Sell Signals</b> — 1H RSI, EMA &amp; MACD signals\n` +
+          `🎯 <b>Polymarket Odds</b> — Real-time prediction market odds\n` +
+          `🚀 <b>Trending New Coins</b> — High-volume Solana &amp; Base pairs\n` +
+          `🛡 <b>Scan a Token</b> — Paste any <code>0x...</code> or Solana address to check for rugs/honeypots\n\n` +
+          `👇 <b>Pick an option below to start:</b>`,
+      });
+      return;
+    }
+
+    // /scan_help
+    if (lower === "/scan_help") {
+      await tgApi(botToken, "sendMessage", {
+        chat_id: chatId,
+        parse_mode: "HTML",
+        reply_markup: SCAN_HELP_KEYBOARD,
+        text:
+          `🛡 <b>How to Scan Any Token (2 Seconds)</b>\n\n` +
+          `Just <b>paste any token contract address</b> right here in chat:\n` +
+          `• <b>Base (EVM):</b> starts with <code>0x...</code>\n` +
+          `• <b>Solana (SPL):</b> mint address\n\n` +
+          `I'll check price, liquidity, honeypot/proxy risks, and give a clear <b>SAFE / CAUTION / HIGH RISK</b> verdict.\n\n` +
+          `👇 Or tap below to see a live example:`,
+      });
+      return;
+    }
+
+    // /copy_wallet
+    if (lower === "/copy_wallet") {
+      await tgApi(botToken, "sendMessage", {
+        chat_id: chatId,
+        parse_mode: "HTML",
+        text:
+          `📋 <b>Tap the address below to copy (Base Network USDC):</b>\n\n` +
+          `<code>${PAY_TO_BASE}</code>\n\n` +
+          `• Send <b>$15 USDC</b> → 7-Day Pro Trial\n` +
+          `• Send <b>$49 USDC</b> → 30-Day Full Pro\n\n` +
+          `After sending, reply here with:\n<code>/verify 0xYOUR_TX_HASH</code>`,
+      });
+      return;
+    }
+
+    // /verify_help
+    if (lower === "/verify_help") {
+      await tgApi(botToken, "sendMessage", {
+        chat_id: chatId,
+        parse_mode: "HTML",
+        reply_markup: PRO_KEYBOARD,
+        text:
+          `❓ <b>How to Verify Your Payment (10 Seconds)</b>\n\n` +
+          `1️⃣ Open your wallet (Coinbase Wallet, MetaMask, Rabby, Trust)\n` +
+          `2️⃣ Open the USDC transfer you just sent on <b>Base</b>\n` +
+          `3️⃣ Tap <b>"View on BaseScan"</b> and copy the <b>Transaction Hash</b> (starts with <code>0x...</code>)\n` +
+          `4️⃣ Paste it here like this:\n` +
+          `<code>/verify 0x1234abcd...</code>\n\n` +
+          `✅ Your Pro access unlocks <b>automatically in 3 seconds!</b>`,
       });
       return;
     }
@@ -572,6 +662,7 @@ export function registerTelegramBot(app: Express): void {
       await tgApi(botToken, "sendMessage", {
         chat_id: chatId,
         parse_mode: "HTML",
+        reply_markup: PRO_KEYBOARD,
         text: buildProMessage(store.isPro(chatId)),
       });
       return;
@@ -671,35 +762,46 @@ export function registerTelegramBot(app: Express): void {
     }
 
     let replyHtml = "";
+    let refreshCmd: string | undefined;
     try {
       if (lower.startsWith("/arb")) {
         const sym = text.split(/\s+/)[1];
+        refreshCmd = sym ? `arb ${sym}` : "arb";
         replyHtml = await buildArbMessage(sym);
       } else if (lower.startsWith("/funding")) {
+        refreshCmd = "funding";
         replyHtml = await buildFundingMessage();
       } else if (lower.startsWith("/signals") || lower.startsWith("/signal")) {
         const sym = text.split(/\s+/)[1];
+        refreshCmd = sym ? `signals ${sym}` : "signals";
         replyHtml = await buildSignalsMessage(sym);
       } else if (lower.startsWith("/polymarket") || lower.startsWith("/poly")) {
         const q = text.replace(/^\/\w+(@\w+)?\s*/i, "").trim() || "Bitcoin";
+        refreshCmd = `polymarket ${q}`;
         replyHtml = await buildPolymarketMessage(q);
       } else if (lower.startsWith("/launches") || lower.startsWith("/launch")) {
         const net = (text.split(/\s+/)[1] || "solana").toLowerCase();
+        refreshCmd = `launches ${net}`;
         replyHtml = await buildLaunchesMessage(net);
       } else if (lower.startsWith("/macro")) {
+        refreshCmd = "macro";
         replyHtml = await buildMacroMessage();
       } else if (lower.startsWith("/scan")) {
         const target = text.split(/\s+/)[1] || "";
         if (/^0x[a-fA-F0-9]{40}$/.test(target)) {
+          refreshCmd = `scan ${target}`;
           replyHtml = await scanBaseAddressQuick(target);
         } else if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(target)) {
+          refreshCmd = `scan ${target}`;
           replyHtml = await scanSolanaMint(target);
         } else {
-          replyHtml = `Usage: <code>/scan 0xBaseAddress</code> or <code>/scan SolanaMintAddress</code>`;
+          replyHtml = `Paste any Base (<code>0x...</code>) or Solana token address, or send <code>/scan 0x...</code>`;
         }
       } else if (evmMatch) {
+        refreshCmd = `scan ${evmMatch[0]}`;
         replyHtml = await scanBaseAddressQuick(evmMatch[0]);
       } else if (solMatch) {
+        refreshCmd = `scan ${solMatch}`;
         replyHtml = await scanSolanaMint(solMatch);
       }
     } catch (err) {
@@ -712,7 +814,7 @@ export function registerTelegramBot(app: Express): void {
         parse_mode: "HTML",
         disable_web_page_preview: true,
         reply_to_message_id: isGroup ? replyToMessageId : undefined,
-        reply_markup: buildViralFooter(isGroup),
+        reply_markup: buildViralFooter(isGroup, refreshCmd),
         text: replyHtml,
       });
     }
