@@ -1908,9 +1908,11 @@ export async function runLiveTokenPrice(params: {
         }>;
       };
       const allPairs = data.pairs ?? [];
-      // Only use pools where the requested token is the baseToken (prevents returning a paired token's price for quote tokens like USDC)
+      // Only use pools where the requested token is the baseToken and pool liquidity >= $1,000 (prevents dust/scam pool price distortions like $0.0006 on USDC)
       const exactBaseAll = allPairs.filter(
-        (p) => !p.baseToken?.address || p.baseToken.address.toLowerCase() === checksummed.toLowerCase()
+        (p) =>
+          (!p.baseToken?.address || p.baseToken.address.toLowerCase() === checksummed.toLowerCase()) &&
+          (p.liquidity?.usd === undefined || Number(p.liquidity.usd) >= 1000)
       );
       const baseOnly = exactBaseAll.filter((p) => p.chainId?.toLowerCase() === "base");
       const activePairs = baseOnly.length > 0 ? baseOnly : exactBaseAll;
@@ -2197,7 +2199,7 @@ export async function runPredictionMarketOdds(params: {
 
   try {
     const res = await fetcher(
-      "https://gamma-api.polymarket.com/markets?active=true&closed=false&order=volume24hr&ascending=false&limit=40",
+      "https://gamma-api.polymarket.com/markets?active=true&closed=false&order=volume24hr&ascending=false&limit=100",
       { signal: controller.signal, headers: { Accept: "application/json" } }
     );
     if (res.ok) {
@@ -2212,13 +2214,33 @@ export async function runPredictionMarketOdds(params: {
         endDate?: string;
       }>;
       const q = params.query?.toLowerCase().trim();
-      const filtered = q
+      let filtered = q
         ? raw.filter(
             (m) =>
               (m.question || "").toLowerCase().includes(q) ||
               (m.slug || "").toLowerCase().includes(q)
           )
         : raw;
+
+      // If top-100 volume markets had no keyword match, query Polymarket public-search for exact keyword matches
+      if (q && filtered.length === 0) {
+        try {
+          const searchRes = await fetcher(
+            `https://gamma-api.polymarket.com/public-search?q=${encodeURIComponent(q)}&limit_per_type=20`,
+            { signal: controller.signal, headers: { Accept: "application/json" } }
+          );
+          if (searchRes.ok) {
+            const searchJson = (await searchRes.json()) as {
+              events?: Array<{ markets?: typeof raw }>;
+            };
+            const found = (searchJson.events ?? []).flatMap((e) => e.markets ?? []);
+            const activeFound = found.filter((m) => m.question && m.outcomePrices);
+            if (activeFound.length > 0) filtered = activeFound;
+          }
+        } catch {
+          // non-fatal
+        }
+      }
 
       markets = filtered.slice(0, params.limit).map((m) => {
         let outcomes: string[] = ["Yes", "No"];
