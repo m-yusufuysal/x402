@@ -236,7 +236,9 @@ export function renderShell(params: {
   <title>${escapeHtml(params.title)}</title>
   <meta name="description" content="${escapeHtml(params.description)}" />
   <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large" />
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="512x512" href="/logo.png?v=4" />
+  <link rel="shortcut icon" type="image/png" href="/logo.png?v=4" />
+  <link rel="apple-touch-icon" href="/logo.png?v=4" />
   <link rel="canonical" href="${escapeHtml(params.canonicalUrl)}" />
   <link rel="alternate" type="text/markdown" title="LLMs.txt Agent Reference" href="${escapeHtml(params.baseUrl)}/llms.txt" />
   <link rel="alternate" type="application/feed+json" title="BaseGuard Research JSON Feed" href="${escapeHtml(params.baseUrl)}/feed.json" />
@@ -349,20 +351,21 @@ export function renderShell(params: {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      width: 64px;
-      height: 64px;
-      border-radius: 14px;
+      width: 88px;
+      height: 88px;
+      border-radius: 18px;
       overflow: hidden;
-      border: 1px solid rgba(203, 162, 88, 0.55);
-      box-shadow: 0 0 22px rgba(0, 168, 98, 0.45);
+      border: 1.5px solid rgba(203, 162, 88, 0.72);
+      box-shadow: 0 0 28px rgba(0, 168, 98, 0.55);
       background: #040b08;
       flex-shrink: 0;
     }
     .brand-mark img, .brand-mark svg {
-      width: 64px;
-      height: 64px;
+      width: 88px;
+      height: 88px;
       object-fit: cover;
-      transform: scale(1.22);
+      transform: scale(1.28);
+      filter: brightness(1.12) contrast(1.08);
       display: block;
     }
     .brand span.accent { color: var(--matrix-glow); }
@@ -636,12 +639,12 @@ export function renderShell(params: {
   <canvas id="matrix-rain" aria-hidden="true"></canvas>
   <div class="page-wrap">
     <div class="status-strip">
-      <div><span class="dot-live"></span>BASEGUARD PRE-EXECUTION ENGINE // ${escapeHtml(params.network.toUpperCase())} + SOLANA // 25 PAID APIs</div>
+      <div><span class="dot-live"></span>BASEGUARD PRE-EXECUTION ENGINE // ${escapeHtml(params.network.toUpperCase())} + SOLANA // 46 PAID APIs</div>
       <div>MULTI-RAIL: BASE &amp; SOLANA USDC · ETH/WETH · PREPAID API KEYS // ED25519 JWKS</div>
     </div>
     <nav>
       <a class="brand" href="/">
-        <span class="brand-mark"><img src="/logo.png?v=3" alt="BaseGuard Raven Logo" width="64" height="64" /></span>
+        <span class="brand-mark"><img src="/logo.png?v=4" alt="BaseGuard Raven Logo" width="88" height="88" /></span>
         <span>BASE<span class="accent">GUARD</span></span>
         <small>x402</small>
       </a>
@@ -812,7 +815,7 @@ export function renderLandingHtml(
 
   const bodyHtml = `
     <section class="hero">
-      <span class="tag">25-ENDPOINT AUTONOMOUS AGENT COMMERCE SUITE // $0.001–$0.08 // BASE + SOLANA MAINNET</span>
+      <span class="tag">46-ENDPOINT AUTONOMOUS AGENT COMMERCE SUITE // $0.001–$0.02 // BASE + SOLANA MAINNET</span>
       <h1>The Pay-Per-Call Engine Every <em>Autonomous Agent Trusts.</em></h1>
       <p class="lead">
         25 production microservices starting at <strong>$0.001 USDC</strong> across <strong>Base &amp; Solana</strong> —
@@ -827,7 +830,7 @@ export function renderLandingHtml(
       </p>
 
       <div class="trust-badges">
-        <span class="trust-badge"><b>●</b> 25 Paid x402 v2 Services &amp; 27 MCP Tools</span>
+        <span class="trust-badge"><b>●</b> 46 Paid x402 v2 Services &amp; 27 MCP Tools</span>
         <span class="trust-badge"><b>✓</b> Base + Solana USDC + Prepaid API Keys</span>
         <span class="trust-badge"><b>✓</b> Ed25519 JWKS Signed (/.well-known/jwks.json)</span>
         <span class="trust-badge"><b>✓</b> npm + Official MCP Registry + x402scan</span>
@@ -837,8 +840,8 @@ export function renderLandingHtml(
 
       <div class="answer-nugget">
         <strong>1-Line Connect (Claude, Cursor, Windsurf, OpenClaw, Autonomous Agents):</strong>
-        Run <code>npx -y x402-token-risk-oracle</code> or connect Remote MCP <code>${baseUrl}/mcp</code> to unlock all 27 BaseGuard tools.
-        Machine specs: <a href="/.well-known/x402">/.well-known/x402</a> · <a href="/.well-known/jwks.json">/.well-known/jwks.json</a> · <a href="/openapi.json">/openapi.json</a> · <a href="/api/v1/credits/plans">Prepaid Keys ($5/$9/$25)</a> · <a href="/api/v1/quests">Agent Quests</a> · <a href="https://www.npmjs.com/package/x402-token-risk-oracle" target="_blank" rel="noopener">npm</a>.
+        Run <code>npx -y @baseguard1324/x402-oracle</code> or connect Remote MCP <code>${baseUrl}/mcp</code> to unlock all 27 BaseGuard tools.
+        Machine specs: <a href="/.well-known/x402">/.well-known/x402</a> · <a href="/.well-known/jwks.json">/.well-known/jwks.json</a> · <a href="/openapi.json">/openapi.json</a> · <a href="/api/v1/credits/plans">Prepaid Keys ($5/$9/$25)</a> · <a href="/api/v1/quests">Agent Quests</a> · <a href="https://www.npmjs.com/package/@baseguard1324/x402-oracle" target="_blank" rel="noopener">npm</a>.
       </div>
 
       <div class="terminal-box">
@@ -1660,7 +1663,7 @@ export function renderRadarHtml(config: AppConfig, recentFeed: RecentFeedItem[])
         Monitor live Base token risk audits, probe Solana SPL rug-check endpoints, simulate 0%-fee Morpho Blue flashloan spreads, or grab a self-serve <strong>$5 / $9 / $25 Prepaid API Key</strong> for your trading bot.
       </p>
       <div class="trust-badges">
-        <span class="trust-badge"><b>●</b> 25 Paid x402 v2 APIs</span>
+        <span class="trust-badge"><b>●</b> 46 Paid x402 v2 APIs</span>
         <span class="trust-badge"><b>✓</b> Base + Solana USDC</span>
         <span class="trust-badge"><b>✓</b> 0% Morpho Flashloan Executor</span>
         <span class="trust-badge"><b>✓</b> $5/$9/$25 Prepaid API Keys</span>
@@ -1806,7 +1809,7 @@ def safe_to_buy(token_address: str, chain: str = "base", api_key: str = "bg_live
   "mcpServers": {
     "baseguard": {
       "command": "npx",
-      "args": ["-y", "x402-token-risk-oracle"]
+      "args": ["-y", "@baseguard1324/x402-oracle"]
     }
   }
 }</code></pre>

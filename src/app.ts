@@ -658,9 +658,11 @@ export function createApp(options: CreateAppOptions): {
     });
   });
 
-  // Redirect legacy /favicon.ico requests cleanly to /favicon.svg
+  // Serve raven crest PNG directly on /favicon.ico so browser tabs show the raven instead of legacy B icon
   app.get("/favicon.ico", (_req: Request, res: Response) => {
-    res.redirect(301, "/favicon.svg");
+    res.setHeader("Content-Type", "image/png");
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    res.status(200).send(RAVEN_LOGO_PNG);
   });
 
   // Guide AI bots & crawlers that probe paid endpoints with GET instead of POST
