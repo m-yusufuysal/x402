@@ -101,6 +101,7 @@ import {
   runPdfToMarkdown,
   runSolanaTokenAudit,
 } from "./v110-services.js";
+import { registerTelegramBot } from "./telegram-bot.js";
 import type { AppConfig } from "./config.js";
 import {
   buildAgentCard,
@@ -4797,6 +4798,9 @@ ${entries}
       next(new UpstreamDataUnavailableError("crypto-macro-pulse", err instanceof Error ? err.message : "Macro crypto feed unavailable", 15));
     }
   });
+
+  // Telegram Scanner, CEX Arb & Pro Subscription Bot webhook (/telegram/webhook)
+  registerTelegramBot(app);
 
   // JSON parse / Paid-on-Proof 503 / unexpected error handler
   app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
