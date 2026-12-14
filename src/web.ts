@@ -2,13 +2,16 @@ import type { RecentFeedItem } from "./cache.js";
 import type { AppConfig } from "./config.js";
 import type { MetricsSummary } from "./metrics.js";
 import {
+  ARB_SIMULATE_PATH,
   ARB_SPREAD_SCANNER_PATH,
   BASE_GAS_ORACLE_PATH,
+  BASE_RPC_READ_PATH,
   BASENAME_RESOLVE_PATH,
   BATCH_ENDPOINT_PATH,
   CLEAN_EXTRACT_PATH,
   COMPLIANCE_ENDPOINT_PATH,
   DEEP_ENDPOINT_PATH,
+  DEFI_YIELD_RADAR_PATH,
   DEX_LIQUIDITY_QUOTE_PATH,
   LAUNCH_RADAR_PATH,
   LIVE_TOKEN_PRICE_PATH,
@@ -18,9 +21,17 @@ import {
   TX_FIREWALL_PATH,
   URL_PHISHING_PATH,
   WALLET_ALPHA_PATH,
+  WEB_EXTRACT_MD_PATH,
   WHALE_FLOW_SIGNAL_PATH,
   X402_TRUST_PATH,
 } from "./schemas.js";
+import { LLM_CHAT_PATH, LLM_CHAT_PRICE_USD } from "./llm-router.js";
+import { UTILITY_AI_SPECS } from "./utility-ai-services.js";
+import {
+  AGENT_WEB_SEARCH_PATH,
+  PDF_TO_MARKDOWN_PATH,
+  SOLANA_TOKEN_AUDIT_PATH,
+} from "./v110-services.js";
 
 export interface FeaturedBaseToken {
   symbol: string;
@@ -378,6 +389,65 @@ export function renderShell(params: {
       padding: 2px 7px;
       border-radius: 4px;
     }
+    .catalog-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.55rem;
+      align-items: center;
+      margin-bottom: 1rem;
+    }
+    .filter-btn {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      padding: 0.42rem 0.78rem;
+      border-radius: 999px;
+      border: 1px solid rgba(0, 168, 98, 0.35);
+      background: rgba(11, 29, 23, 0.75);
+      color: var(--mint-cream);
+      cursor: pointer;
+    }
+    .filter-btn.active, .filter-btn:hover {
+      background: rgba(0, 168, 98, 0.28);
+      border-color: var(--matrix-glow);
+      color: #fff;
+    }
+    .api-search {
+      flex: 1 1 220px;
+      min-width: 180px;
+      padding: 0.48rem 0.85rem;
+      border-radius: 10px;
+      border: 1px solid rgba(0, 168, 98, 0.35);
+      background: rgba(4, 14, 11, 0.88);
+      color: var(--oat-cream);
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+    }
+    .method-pill {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 700;
+      padding: 0.14rem 0.45rem;
+      border-radius: 6px;
+      margin-right: 0.35rem;
+      letter-spacing: 0.04em;
+    }
+    .method-get { background: rgba(0, 168, 98, 0.25); color: #6ef7c0; border: 1px solid rgba(0, 168, 98, 0.5); }
+    .method-post { background: rgba(203, 162, 88, 0.22); color: #f6d58c; border: 1px solid rgba(203, 162, 88, 0.48); }
+    .mini-btn {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      padding: 0.24rem 0.58rem;
+      border-radius: 6px;
+      border: 1px solid rgba(0, 168, 98, 0.42);
+      background: rgba(11, 29, 23, 0.9);
+      color: var(--mint-cream);
+      cursor: pointer;
+      margin-right: 0.35rem;
+    }
+    .mini-btn:hover { border-color: var(--matrix-glow); color: #fff; }
+    .catalog-meta { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+    .cat-tag { font-family: var(--font-mono); font-size: 0.68rem; color: var(--caramel-gold); text-transform: uppercase; letter-spacing: 0.06em; }
     .nav-links { display: flex; gap: 20px; font-size: 0.88rem; font-weight: 500; flex-wrap: wrap; }
     .nav-links a { color: var(--mint-cream); }
     .nav-links a:hover { color: var(--matrix-glow); text-decoration: none; }
@@ -813,66 +883,163 @@ export function renderLandingHtml(
     })
     .join("\n");
 
+  interface CatalogItem {
+    method: "GET" | "POST";
+    path: string;
+    name: string;
+    price: string;
+    category: "security" | "trading" | "ai" | "data" | "utility";
+    categoryLabel: string;
+    desc: string;
+    featured?: boolean;
+    sampleBody?: Record<string, unknown>;
+  }
+
+  const catalogItems: CatalogItem[] = [
+    // Security & Pre-Trade
+    { method: "POST", path: QUICK_VET_PATH, name: "Quick-Vet Pre-Trade Gate", price: "$0.003", category: "security", categoryLabel: "Security", desc: "Ultra-fast ALLOW/CAUTION/BLOCK verdict with proxy, mint & blacklist flags.", featured: true, sampleBody: { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", chain: "base" } },
+    { method: "POST", path: PAID_ENDPOINT_PATH, name: "Standard Token Risk & Gas-Shield", price: config.priceUsd, category: "security", categoryLabel: "Security", desc: "L1 bytecode VM + L2 EIP-1967 proxy scan, gasShield revert probability & SHA-256 attestation.", featured: true, sampleBody: { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", chain: "base" } },
+    { method: "POST", path: DEEP_ENDPOINT_PATH, name: "Deep 6-Layer Honeypot & MEV Audit", price: config.deepPriceUsd, category: "security", categoryLabel: "Security", desc: "Full L1–L6 consensus: live eth_call buy/sell simulation, DEX reserves, deployer graph & MEV risk.", featured: true, sampleBody: { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", chain: "base" } },
+    { method: "POST", path: BATCH_ENDPOINT_PATH, name: "Parallel Batch Audit (Up to 10 Tokens)", price: config.batchPriceUsd, category: "security", categoryLabel: "Security", desc: "Audit up to 10 Base contracts concurrently in 1 settlement (50% unit discount).", sampleBody: { addresses: ["0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", "0x4200000000000000000000000000000000000006"], chain: "base" } },
+    { method: "POST", path: SOLANA_TOKEN_AUDIT_PATH, name: "Solana SPL Token Rug-Check", price: "$0.004", category: "security", categoryLabel: "Security", desc: "Mint/freeze authority, top-holder concentration, liquidity depth & honeypot signals for Solana SPL tokens.", featured: true, sampleBody: { mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" } },
+    { method: "POST", path: TX_FIREWALL_PATH, name: "Pre-Sign Tx & Drainer Firewall", price: config.txFirewallPriceUsd, category: "security", categoryLabel: "Security", desc: "Decodes approve/permit/setApprovalForAll, flags MAX_UINT256 drainers & simulates eth_call reverts.", featured: true, sampleBody: { to: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", data: "0x095ea7b3...", chain: "base" } },
+    { method: "POST", path: COMPLIANCE_ENDPOINT_PATH, name: "OFAC & AML Wallet Compliance", price: config.compliancePriceUsd, category: "security", categoryLabel: "Security", desc: "L6 sanctions, mixer, cybercrime, phishing & malicious-deployer counterparty screening.", sampleBody: { wallet: config.payTo, chain: "base" } },
+    { method: "POST", path: URL_PHISHING_PATH, name: "Web3 URL Phishing & Drainer Check", price: "$0.005", category: "security", categoryLabel: "Security", desc: "SSRF-hardened dApp HTTPS/HSTS/CSP, homograph brand spoofing & drainer script detector.", sampleBody: { url: baseUrl } },
+    { method: "POST", path: X402_TRUST_PATH, name: "x402 Endpoint Trust Verifier", price: "$0.005", category: "security", categoryLabel: "Security", desc: "Verifies any third-party x402 API's liveness, 402 schema validity & payTo sanctions before paying.", sampleBody: { url: `${baseUrl}/api/v1/ping` } },
+    // Trading, DeFi & Alpha
+    { method: "POST", path: LIVE_TOKEN_PRICE_PATH, name: "Live Token Price & Pool Depth", price: "$0.002", category: "trading", categoryLabel: "Trading & Alpha", desc: "Multi-source Base & EVM real-time USD price, 24h change, volume & deepest DEX liquidity (SWR cached).", featured: true, sampleBody: { address: "0x4200000000000000000000000000000000000006", chain: "base" } },
+    { method: "POST", path: DEX_LIQUIDITY_QUOTE_PATH, name: "DEX Slippage & Liquidity Quote", price: "$0.002", category: "trading", categoryLabel: "Trading & Alpha", desc: "Constant-product slippage (bps), price impact %, execution risk & maxRecommendedTradeUsd.", sampleBody: { address: "0x4200000000000000000000000000000000000006", tradeUsd: 5000 } },
+    { method: "POST", path: WHALE_FLOW_SIGNAL_PATH, name: "Whale Order-Flow Signal", price: "$0.003", category: "trading", categoryLabel: "Trading & Alpha", desc: "5m/1h/24h buy/sell pressure, volume-to-liquidity velocity & accumulation/selloff score.", sampleBody: { address: "0x4200000000000000000000000000000000000006", chain: "base" } },
+    { method: "POST", path: ARB_SPREAD_SCANNER_PATH, name: "Cross-DEX Arb & Flashloan Scanner", price: config.arbSpreadScannerPriceUsd, category: "trading", categoryLabel: "Trading & Alpha", desc: "Scans Base DEX spreads (>= $5k pools) with Morpho Blue 0%-fee flashloan execution blueprint.", sampleBody: { token: "0x4200000000000000000000000000000000000006", minLiquidityUsd: 10000 } },
+    { method: "POST", path: ARB_SIMULATE_PATH, name: "Flashloan Arb eth_call Simulator", price: "$0.001", category: "trading", categoryLabel: "Trading & Alpha", desc: "Builds executeArb calldata & simulates against Base Mainnet with zero-revert verification.", sampleBody: { loanToken: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", midToken: "0x4200000000000000000000000000000000000006" } },
+    { method: "POST", path: DEFI_YIELD_RADAR_PATH, name: "DeFi Yield Radar", price: "$0.004", category: "trading", categoryLabel: "Trading & Alpha", desc: "Risk-adjusted Base & multi-chain DeFi yield rankings by TVL, stablecoin safety & organic base APY.", sampleBody: { chain: "base", minTvlUsd: 100000, limit: 5 } },
+    { method: "POST", path: LAUNCH_RADAR_PATH, name: "Base New-Token Launch Radar", price: config.launchRadarPriceUsd, category: "trading", categoryLabel: "Trading & Alpha", desc: "Liquidity-filtered active Base launches with automatic flashloan-trap & safety screening.", sampleBody: { limit: 5, minLiquidityUsd: 10000 } },
+    { method: "POST", path: WALLET_ALPHA_PATH, name: "Smart-Money & Whale Wallet Profiler", price: config.walletAlphaPriceUsd, category: "trading", categoryLabel: "Trading & Alpha", desc: "Classifies WHALE, ACTIVE_TRADER, SMART_ACCOUNT & FRESH_WALLET with live ETH/USDC balances.", sampleBody: { wallet: config.payTo, chain: "base" } },
+    { method: "POST", path: PREDICTION_ODDS_PATH, name: "Prediction Market Odds", price: "$0.003", category: "trading", categoryLabel: "Trading & Alpha", desc: "Live prediction market implied yes/no probabilities, 24h volume & topic search.", sampleBody: { query: "bitcoin", limit: 5 } },
+    // AI, LLM & Web/PDF Data
+    { method: "POST", path: LLM_CHAT_PATH, name: "Multi-Provider LLM Chat Router", price: LLM_CHAT_PRICE_USD, category: "ai", categoryLabel: "AI & LLM", desc: "API-key-free DeepSeek + free fallback LLM chat completions with Paid-on-Proof 503 protection.", featured: true, sampleBody: { model: "deepseek-chat", messages: [{ role: "user", content: "Summarize x402 in 1 sentence." }] } },
+    { method: "POST", path: AGENT_WEB_SEARCH_PATH, name: "Agent Web Search", price: "$0.003", category: "data", categoryLabel: "RPC & Data", desc: "Live clean web search results formatted for autonomous research & RAG agents.", sampleBody: { query: "Base mainnet x402 protocol", maxResults: 5 } },
+    { method: "POST", path: WEB_EXTRACT_MD_PATH, name: "Web-to-Markdown Extractor", price: "$0.002", category: "data", categoryLabel: "RPC & Data", desc: "SSRF-safe HTML-to-Markdown converter with headings, links, token savings & prompt-injection defense.", sampleBody: { url: baseUrl } },
+    { method: "POST", path: PDF_TO_MARKDOWN_PATH, name: "PDF-to-Markdown Extractor", price: "$0.003", category: "data", categoryLabel: "RPC & Data", desc: "Extracts clean LLM-ready Markdown from public PDFs with page count & token telemetry.", sampleBody: { url: "https://bitcoin.org/bitcoin.pdf", maxChars: 4000 } },
+    { method: "POST", path: CLEAN_EXTRACT_PATH, name: "Clean Web Text Extractor", price: "$0.005", category: "data", categoryLabel: "RPC & Data", desc: "Strips scripts, styles & boilerplate from web pages with indirect prompt-injection screening.", sampleBody: { url: baseUrl } },
+    { method: "POST", path: BASE_RPC_READ_PATH, name: "Base Mainnet Read-Only JSON-RPC", price: "$0.001", category: "data", categoryLabel: "RPC & Data", desc: "Zero-API-key Base JSON-RPC (eth_call, eth_getBalance, eth_getCode, bounded eth_getLogs).", featured: true, sampleBody: { method: "eth_blockNumber", params: [] } },
+    { method: "POST", path: BASE_GAS_ORACLE_PATH, name: "Base EIP-1559 Gas Oracle", price: "$0.002", category: "data", categoryLabel: "RPC & Data", desc: "Live Base baseFee, recommended priority fee, congestion tier & USD swap cost estimate.", sampleBody: {} },
+    { method: "POST", path: BASENAME_RESOLVE_PATH, name: "Basename Resolver (.base.eth)", price: "$0.001", category: "data", categoryLabel: "RPC & Data", desc: "Direct Base L2Resolver forward (.base.eth -> 0x) & reverse (0x -> .base.eth) lookup.", sampleBody: { query: "jesse.base.eth" } },
+    // All 20 Utility, Crypto, AI NLP, AI Image, Solana RPC & Solana Alpha endpoints
+    ...UTILITY_AI_SPECS.map((s): CatalogItem => {
+      const cat: CatalogItem["category"] = s.path.includes("solana-newpairs")
+        ? "trading"
+        : s.path.includes("solana-rpc")
+          ? "data"
+          : s.path.startsWith("/api/v1/ai-")
+            ? "ai"
+            : "utility";
+      const catLabel =
+        cat === "trading"
+          ? "Trading & Alpha"
+          : cat === "data"
+            ? "RPC & Data"
+            : cat === "ai"
+              ? "AI & LLM"
+              : "Utility & Crypto";
+      return {
+        method: s.method,
+        path: s.path,
+        name: s.summary.replace(/\s*\(\$[0-9.]+\s*USDC\)\s*$/i, ""),
+        price: s.priceUsd,
+        category: cat,
+        categoryLabel: catLabel,
+        desc: s.description,
+        featured: s.path === "/api/v1/ai-image" || s.path === "/api/v1/solana-rpc-read" || s.path === "/api/v1/solana-newpairs-alpha" || s.path === "/api/v1/ping",
+        sampleBody: s.bazaarSampleBody,
+      };
+    }),
+  ];
+
+  const catalogCardsHtml = catalogItems
+    .map((item) => {
+      const methodCls = item.method === "GET" ? "method-get" : "method-post";
+      const searchText = escapeHtml(`${item.name} ${item.path} ${item.desc} ${item.categoryLabel} ${item.price}`.toLowerCase());
+      const curlCmd =
+        item.method === "GET"
+          ? `curl -i ${baseUrl}${item.path}`
+          : `curl -i -X POST ${baseUrl}${item.path} -H "Content-Type: application/json" -d '${JSON.stringify(item.sampleBody ?? {})}'`;
+      const safeCurlAttr = escapeHtml(curlCmd);
+      return `<div class="card${item.featured ? " card-featured" : ""} api-item" data-cat="${item.category}" data-search="${searchText}">
+        <div class="catalog-meta">
+          <span class="cat-tag">${escapeHtml(item.categoryLabel)}</span>
+          <span class="price" style="font-size:1.08rem;margin:0;">${escapeHtml(item.price)} <small>USDC</small></span>
+        </div>
+        <h3 style="margin:0.45rem 0 0.25rem;">${escapeHtml(item.name)}</h3>
+        <p class="muted" style="margin:0 0 0.45rem;word-break:break-all;"><span class="method-pill ${methodCls}">${item.method}</span><code>${escapeHtml(item.path)}</code></p>
+        <p class="muted" style="font-size:0.84rem;margin:0 0 0.7rem;">${escapeHtml(item.desc)}</p>
+        <div>
+          <button class="mini-btn" onclick="probe402('${escapeHtml(item.path)}','${item.method}')">Probe 402</button>
+          <button class="mini-btn" data-curl="${safeCurlAttr}" onclick="copyCurl(this)">Copy curl</button>
+        </div>
+      </div>`;
+    })
+    .join("\n");
+
   const bodyHtml = `
     <section class="hero">
       <span class="tag">46-ENDPOINT AUTONOMOUS AGENT COMMERCE SUITE // $0.001–$0.02 // BASE + SOLANA MAINNET</span>
       <h1>The Pay-Per-Call Engine Every <em>Autonomous Agent Trusts.</em></h1>
       <p class="lead">
-        25 production microservices starting at <strong>$0.001 USDC</strong> across <strong>Base &amp; Solana</strong> —
-        <strong>Solana SPL Rug-Check ($0.004)</strong>, <strong>Agent Web Search ($0.003)</strong>,
-        <strong>PDF-to-Markdown ($0.003)</strong>, <strong>Web-to-Markdown ($0.002)</strong>,
-        <strong>Base RPC Read ($0.001)</strong>, <strong>DeFi Yield Radar ($0.004)</strong>,
-        <strong>Zero-Revert Flashloan Arb Simulator ($0.001)</strong>,
-        <strong>Pre-Sign Drainer Tx Firewall ($0.02)</strong>,
-        and <strong>6-Layer Deep Honeypot &amp; MEV Audits</strong>.
+        <strong>46 production x402 v2 APIs</strong> starting at <strong>$0.001 USDC</strong> across <strong>Base &amp; Solana</strong> —
+        <strong>6-Layer Token &amp; Solana SPL Security</strong>, <strong>AI Image ($0.015) &amp; Multi-LLM Chat ($0.003)</strong>,
+        <strong>6 AI NLP Tools ($0.003)</strong>, <strong>Base &amp; Solana Read-Only RPC ($0.001)</strong>,
+        <strong>Solana New-Pairs &amp; Whale Alpha ($0.003)</strong>, <strong>Web/PDF-to-Markdown</strong>, and
+        <strong>Sub-2ms Crypto &amp; Utility Primitives ($0.001)</strong>.
         Pay per call via <code>x402 v2 (Base &amp; Solana USDC)</code>, <code>X-PAYMENT-ETH-TX</code>, or
         <strong>Prepaid API Keys ($5 / $9 / $25)</strong> at <a href="/api/v1/credits/plans"><code>/api/v1/credits/plans</code></a>.
       </p>
 
       <div class="trust-badges">
-        <span class="trust-badge"><b>●</b> 46 Paid x402 v2 Services &amp; 27 MCP Tools</span>
-        <span class="trust-badge"><b>✓</b> Base + Solana USDC + Prepaid API Keys</span>
-        <span class="trust-badge"><b>✓</b> Ed25519 JWKS Signed (/.well-known/jwks.json)</span>
-        <span class="trust-badge"><b>✓</b> npm + Official MCP Registry + x402scan</span>
-        <span class="trust-badge"><b>✓</b> Paid-on-Proof 503 ($0 Charge on Error)</span>
-        <span class="trust-badge"><b>✓</b> ERC-8004 Agent Quests (/api/v1/quests)</span>
+        <a class="trust-badge" href="https://www.x402scan.com/server/8293a3eb-60f0-4a81-9045-d9138cc116b1" target="_blank" rel="noopener"><b>●</b> x402scan: 50/50 Verified (0 Errors)</a>
+        <a class="trust-badge" href="https://glama.ai/mcp/connectors/xyz.baseguard/x402-token-risk-oracle" target="_blank" rel="noopener"><b>✓</b> Glama MCP Connector Live</a>
+        <a class="trust-badge" href="https://www.npmjs.com/package/@baseguard1324/x402-oracle" target="_blank" rel="noopener"><b>✓</b> npm @baseguard1324/x402-oracle</a>
+        <span class="trust-badge"><b>✓</b> Base + Solana USDC (PayAI feePayer)</span>
+        <span class="trust-badge"><b>✓</b> Ed25519 JWKS Signed + Paid-on-Proof 503</span>
+        <span class="trust-badge"><b>✓</b> 10% Referral Cashback (/api/v1/quests)</span>
       </div>
 
       <div class="answer-nugget">
-        <strong>1-Line Connect (Claude, Cursor, Windsurf, OpenClaw, Autonomous Agents):</strong>
-        Run <code>npx -y @baseguard1324/x402-oracle</code> or connect Remote MCP <code>${baseUrl}/mcp</code> to unlock all 27 BaseGuard tools.
-        Machine specs: <a href="/.well-known/x402">/.well-known/x402</a> · <a href="/.well-known/jwks.json">/.well-known/jwks.json</a> · <a href="/openapi.json">/openapi.json</a> · <a href="/api/v1/credits/plans">Prepaid Keys ($5/$9/$25)</a> · <a href="/api/v1/quests">Agent Quests</a> · <a href="https://www.npmjs.com/package/@baseguard1324/x402-oracle" target="_blank" rel="noopener">npm</a>.
+        <strong>1-Line Connect (Claude Code, Cursor, Windsurf, OpenClaw, Autonomous Bots):</strong>
+        Run <code>npx -y @baseguard1324/x402-oracle</code> or connect Remote MCP <code>${baseUrl}/mcp</code> (Official MCP Registry: <code>xyz.baseguard/x402-token-risk-oracle@2.0.0</code>).
+        Machine discovery: <a href="/.well-known/x402">/.well-known/x402</a> · <a href="/openapi.json">/openapi.json</a> · <a href="/.well-known/jwks.json">/.well-known/jwks.json</a> · <a href="/llms.txt">/llms.txt</a> · <a href="/api/v1/credits/plans">Prepaid Keys ($5/$9/$25)</a>.
       </div>
 
       <div class="terminal-box">
         <div class="terminal-head">
-          <span>LIVE PREFLIGHT SCANNER &amp; HTTP 402 PROBE</span>
-          <span>INSTANT ZERO-KEY VERIFICATION</span>
+          <span>LIVE PREFLIGHT SCANNER &amp; HTTP 402 PROBE (ALL 46 APIs)</span>
+          <span>ZERO API KEY REQUIRED</span>
         </div>
         <div class="terminal-body">
           <div class="scanner">
             <input id="addrInput" type="text" value="0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" placeholder="0x... Base ERC-20 token or contract address" />
             <button onclick="runPreview()">Free Preview &rarr;</button>
-            <button class="btn-secondary" onclick="probe402('${TX_FIREWALL_PATH}')">Probe 402 Firewall</button>
+            <button class="btn-secondary" onclick="probe402('/api/v1/ping','GET')">Probe $0.001 Ping</button>
+            <button class="btn-secondary" onclick="probe402('${PAID_ENDPOINT_PATH}','POST')">Probe Token Audit</button>
             <button class="btn-secondary" onclick="copyMcp(this)">Copy MCP URL</button>
           </div>
-          <pre id="previewOut">// Ready. Test a free address preview or probe live HTTP 402 payment terms for any of our 25 endpoints.</pre>
+          <pre id="previewOut">// Ready. Test a free address preview or click "Probe 402" on any of our 46 paid endpoints below.</pre>
         </div>
       </div>
     </section>
 
     <section>
-      <h2>4 Payment Rails — Built for Both AI Agents &amp; Developers</h2>
+      <h2>4 Payment Rails — Zero Friction for Every Agent &amp; Bot</h2>
       <div class="flow-grid">
         <div class="flow-step">
           <div class="flow-num">Rail 01 // Base x402 v2</div>
           <h3>Base Mainnet USDC</h3>
-          <p class="muted">Zero API keys. Instant EIP-3009 USDC micropayments from <strong>$0.001</strong> via Coinbase CDP &amp; Fluxa.</p>
+          <p class="muted">Zero API keys. Instant EIP-3009 USDC micropayments from <strong>$0.001</strong> via Coinbase CDP &amp; Fluxa across all 46 endpoints.</p>
         </div>
         <div class="flow-step">
           <div class="flow-num">Rail 02 // Solana x402 v2</div>
           <h3>Solana Mainnet USDC</h3>
-          <p class="muted">Native Solana SPL USDC settlement (PayAI &amp; Coinbase) across all 25 endpoints, plus live Solana token rug-checks.</p>
+          <p class="muted">Native Solana SPL USDC settlement with PayAI <code>feePayer</code> across all 46 APIs, plus Solana SPL audits, RPC &amp; alpha.</p>
         </div>
         <div class="flow-step">
           <div class="flow-num">Rail 03 // Prepaid API Key</div>
@@ -880,10 +1047,27 @@ export function renderLandingHtml(
           <p class="muted">No x402 wallet needed. Top up USDC on Base via <a href="/api/v1/credits/plans"><code>/api/v1/credits/plans</code></a> for an instant <code>bg_live_...</code> key (+10% to +32% bonus).</p>
         </div>
         <div class="flow-step">
-          <div class="flow-num">Rail 04 // Direct ETH/WETH</div>
-          <h3>Native ETH &amp; Flashloan</h3>
-          <p class="muted">Pay with Base ETH/WETH via <code>X-PAYMENT-ETH-TX</code> or run 0%-fee Morpho flashloan arbs with <a href="https://github.com/m-yusufuysal/x402/tree/main/flashloan-searcher-kit" target="_blank" rel="noopener">Searcher Kit</a>.</p>
+          <div class="flow-num">Rail 04 // Direct ETH &amp; Flashloan</div>
+          <h3>ETH/WETH + 10% Cashback</h3>
+          <p class="muted">Pay with Base ETH/WETH via <code>X-PAYMENT-ETH-TX</code>, earn 10% referral cashback via <code>referrerWallet</code>, or run <a href="/trading-bots">0%-fee Morpho flashloan arbs</a>.</p>
         </div>
+      </div>
+    </section>
+
+    <section id="catalog">
+      <h2>Complete Live Catalog — All ${catalogItems.length} Paid x402 v2 APIs ($0.001–$0.02)</h2>
+      <p class="muted" style="margin-top:-0.4rem;margin-bottom:1rem;">Every endpoint settles automatically via Base USDC, Solana USDC, Prepaid API Key (<code>X-API-Key</code>), or ETH/WETH, and returns SHA-256 + Ed25519 cryptographic attestation.</p>
+      <div class="catalog-controls">
+        <button class="filter-btn active" onclick="filterApis('all', this)">All (${catalogItems.length})</button>
+        <button class="filter-btn" onclick="filterApis('security', this)">Security &amp; DeFi</button>
+        <button class="filter-btn" onclick="filterApis('trading', this)">Trading &amp; Alpha</button>
+        <button class="filter-btn" onclick="filterApis('ai', this)">AI, LLM &amp; Image</button>
+        <button class="filter-btn" onclick="filterApis('data', this)">RPC &amp; Web/PDF</button>
+        <button class="filter-btn" onclick="filterApis('utility', this)">Utility &amp; Crypto ($0.001)</button>
+        <input id="apiSearch" class="api-search" type="search" placeholder="Filter 46 APIs (e.g. solana, image, llm, rpc, hash)..." oninput="applyApiFilter()" />
+      </div>
+      <div class="grid" id="apiCatalogGrid">
+        ${catalogCardsHtml}
       </div>
     </section>
 
@@ -892,22 +1076,15 @@ export function renderLandingHtml(
       <div class="terminal-box">
         <div class="terminal-head">
           <span>EVERY PAID RESPONSE INCLUDES HUMAN &amp; MACHINE AUDIT JUSTIFICATION</span>
-          <span>SHA-256 ATTESTED</span>
+          <span>SHA-256 + ED25519 ATTESTED</span>
         </div>
         <div class="terminal-body">
           <pre><code>{
   "ownerJustification": {
     "costUsd": "${escapeHtml(config.deepPriceUsd)}",
-    "protectedAgainst": [
-      "honeypot_unsellable_trap",
-      "rug_pull_deployer",
-      "insider_bundle_dump",
-      "flashloan_liquidity_trap",
-      "revert_gas_burn"
-    ],
-    "humanReadableReason": "Paid ${escapeHtml(config.deepPriceUsd)} via BaseGuard Pre-Execution Risk Engine to audit 0x... (verdict: CRITICAL, score: 92/100, action: BLOCK) prior to transaction execution. Blocked likely failed execution (~$1.85 estimated gas/MEV burn avoided). Verifiable SHA-256 attestation: 0x7f9c...e2a1.",
-    "attestationRef": "0x7f9c...e2a1",
-    "roiContext": "${escapeHtml(config.deepPriceUsd)} pre-execution verification vs. potential principal loss, OFAC compliance breach, or failed-transaction gas burn."
+    "protectedAgainst": ["honeypot_unsellable_trap", "rug_pull_deployer", "flashloan_liquidity_trap", "revert_gas_burn"],
+    "humanReadableReason": "Paid ${escapeHtml(config.deepPriceUsd)} via BaseGuard Pre-Execution Risk Engine to audit 0x... (verdict: CRITICAL, score: 92/100, action: BLOCK) prior to transaction execution.",
+    "attestationRef": "0x7f9c...e2a1"
   }
 }</code></pre>
         </div>
@@ -918,7 +1095,7 @@ export function renderLandingHtml(
       <h2>BaseGuard 6-Layer Proprietary Consensus Engine</h2>
       <div class="card">
         <p class="muted" style="margin-top:0;color:var(--mint-cream);">
-          <strong>Scientific Architecture:</strong> Every paid audit aggregates deterministic signals across six proprietary consensus layers using the transparent formula <code>S = min(100, sum(w_i * signal_i))</code> (<a href="/benchmarks">view weights &amp; live telemetry</a> · <a href="/trust">verify SHA-256 attestation</a>).
+          <strong>Scientific Architecture:</strong> Every paid audit aggregates deterministic signals across six proprietary consensus layers using <code>S = min(100, sum(w_i * signal_i))</code> (<a href="/benchmarks">weights &amp; benchmarks</a> · <a href="/trust">verify attestation</a>).
         </p>
         <table>
           <thead><tr><th>Layer ID</th><th>Execution Scope</th><th>Deterministic Output</th></tr></thead>
@@ -931,142 +1108,6 @@ export function renderLandingHtml(
             <tr><td><code>L6_THREAT_CONSENSUS</code></td><td>Real-time OFAC sanctions, AML/mixer &amp; cybercrime consensus</td><td class="pill-safe">Counterparty compliance &amp; balance-mutation trap flags</td></tr>
           </tbody>
         </table>
-      </div>
-    </section>
-
-    <section>
-      <h2>Part I — DeFi Security &amp; MEV Firewall (5 Paid Endpoints)</h2>
-      <div class="grid">
-        <div class="card">
-          <span class="tag">01 // FAST PRE-EXECUTION</span>
-          <div class="price">${escapeHtml(config.priceUsd)} <small>USDC or ETH/WETH</small></div>
-          <h3>Standard Risk &amp; Gas-Shield</h3>
-          <p class="muted"><code>POST ${PAID_ENDPOINT_PATH}</code></p>
-          <p class="muted">Runs <code>L1_BYTECODE_VM</code> + <code>L2_PROXY_IMPL</code>, <code>gasShield</code> revert probability, <code>mevAndFlashloanSignals</code>, and SHA-256 attestation in &lt;30ms cached.</p>
-        </div>
-        <div class="card card-featured">
-          <span class="tag tag-gold">02 // PRE-SIGN DRAINER SHIELD</span>
-          <div class="price">$0.02 <small>USDC or ETH/WETH</small></div>
-          <h3>Tx &amp; Approval Firewall</h3>
-          <p class="muted"><code>POST ${TX_FIREWALL_PATH}</code></p>
-          <p class="muted">Decodes <code>approve</code>, <code>setApprovalForAll</code>, <code>permit</code> &amp; <code>transferFrom</code>, flags unlimited <code>MAX_UINT256</code> approvals, screens spenders via L6, and simulates <code>eth_call</code> reverts.</p>
-        </div>
-        <div class="card">
-          <span class="tag">03 // OFAC &amp; AML COMPLIANCE</span>
-          <div class="price">${escapeHtml(config.compliancePriceUsd)} <small>USDC or ETH/WETH</small></div>
-          <h3>Wallet Compliance Check</h3>
-          <p class="muted"><code>POST ${COMPLIANCE_ENDPOINT_PATH}</code></p>
-          <p class="muted">Real-time <code>L6_THREAT_CONSENSUS</code> OFAC sanctions, cybercrime, mixer, phishing, and malicious-deployer screening before counterparty settlement.</p>
-        </div>
-        <div class="card card-featured">
-          <span class="tag tag-gold">04 // SNIPER &amp; MEV FULL STACK</span>
-          <div class="price">${escapeHtml(config.deepPriceUsd)} <small>USDC or ETH/WETH</small></div>
-          <h3>Deep 6-Layer Consensus Audit</h3>
-          <p class="muted"><code>POST ${DEEP_ENDPOINT_PATH}</code></p>
-          <p class="muted">Full <code>L1</code>–<code>L6</code> <code>consensusLayers</code>, live transfer &amp; swap tax simulation, DEX reserves, deployer graph, <code>gasShield</code>, and <code>mevAndFlashloanSignals</code>.</p>
-        </div>
-        <div class="card">
-          <span class="tag">05 // PORTFOLIO &amp; ARBITRAGE</span>
-          <div class="price">${escapeHtml(config.batchPriceUsd)} <small>/ 10 CONTRACTS</small></div>
-          <h3>Parallel Batch Audit</h3>
-          <p class="muted"><code>POST ${BATCH_ENDPOINT_PATH}</code></p>
-          <p class="muted">Audit up to 10 Base contracts concurrently in one call (20% unit discount). Block-scoped cache serves repeat lookups in &lt;30ms with <code>X-Oracle-Cache: HIT</code>.</p>
-        </div>
-      </div>
-
-      <h2>Part II — Micro-Priced High-Frequency &amp; Utility Suite (12 Paid Endpoints, $0.001–$0.05)</h2>
-      <div class="grid">
-        <div class="card card-featured">
-          <span class="tag tag-gold">06 // EVERY-TX GAS ORACLE</span>
-          <div class="price">$0.002 <small>USDC or ETH/WETH</small></div>
-          <h3>Base EIP-1559 Gas Oracle</h3>
-          <p class="muted"><code>POST ${BASE_GAS_ORACLE_PATH}</code></p>
-          <p class="muted">Live Base block baseFee, recommended <code>maxFeePerGas</code> / priority fee, congestion level, and USD cost estimates for ERC-20 transfers &amp; DEX swaps.</p>
-        </div>
-        <div class="card card-featured">
-          <span class="tag tag-gold">07 // MICRO-BUDGET TOKEN GATE</span>
-          <div class="price">$0.003 <small>USDC or ETH/WETH</small></div>
-          <h3>Quick-Vet Pre-Trade Gate</h3>
-          <p class="muted"><code>POST ${QUICK_VET_PATH}</code></p>
-          <p class="muted">Ultra-fast (&lt;150ms) single-verdict <code>ALLOW</code> / <code>CAUTION</code> / <code>BLOCK</code> gate with proxy, mint &amp; blacklist flags — built for bots capped at &le;$0.005/call.</p>
-        </div>
-        <div class="card">
-          <span class="tag">08 // WEB3 DAPP PHISHING SHIELD</span>
-          <div class="price">$0.005 <small>USDC or ETH/WETH</small></div>
-          <h3>URL Phishing &amp; Drainer Check</h3>
-          <p class="muted"><code>POST ${URL_PHISHING_PATH}</code></p>
-          <p class="muted">SSRF-hardened dApp verifier checking HTTPS/HSTS/CSP, homograph Web3 brand spoofing, and wallet-drainer HTML script patterns.</p>
-        </div>
-        <div class="card">
-          <span class="tag">09 // AGENT-TO-AGENT TRUST</span>
-          <div class="price">$0.005 <small>USDC or ETH/WETH</small></div>
-          <h3>x402 Endpoint Trust Check</h3>
-          <p class="muted"><code>POST ${X402_TRUST_PATH}</code></p>
-          <p class="muted">SSRF-safe probe verifying any third-party x402 API's liveness, HTTP 402 schema validity, latency, and <code>payTo</code> wallet sanctions before your agent spends funds.</p>
-        </div>
-        <div class="card">
-          <span class="tag">10 // LLM TOKEN COST SAVER</span>
-          <div class="price">$0.005 <small>USDC or ETH/WETH</small></div>
-          <h3>Clean Web Text Extractor</h3>
-          <p class="muted"><code>POST ${CLEAN_EXTRACT_PATH}</code></p>
-          <p class="muted">SSRF-safe HTML-to-clean-text extractor stripping scripts, styles &amp; boilerplate with indirect prompt-injection screening and exact token savings telemetry.</p>
-        </div>
-        <div class="card">
-          <span class="tag">11 // COPY-TRADING &amp; WHALE INTEL</span>
-          <div class="price">$0.03 <small>USDC or ETH/WETH</small></div>
-          <h3>Wallet Alpha &amp; Whale Profiler</h3>
-          <p class="muted"><code>POST ${WALLET_ALPHA_PATH}</code></p>
-          <p class="muted">Instant Base wallet tiering (<code>WHALE</code>, <code>ACTIVE_TRADER</code>, <code>SMART_ACCOUNT</code>, <code>FRESH_WALLET</code>, <code>ILLICIT_FLAGGED</code>) with live ETH/USDC balances and nonce.</p>
-        </div>
-        <div class="card">
-          <span class="tag tag-gold">12 // LIVE SNIPER ALPHA</span>
-          <div class="price">$0.05 <small>USDC or ETH/WETH</small></div>
-          <h3>Base Launch Safety Radar</h3>
-          <p class="muted"><code>POST ${LAUNCH_RADAR_PATH}</code></p>
-          <p class="muted">Live liquidity-filtered Base new token launches with automatic flashloan-trap screening and safety verdicts — built for sniper and trading agents.</p>
-        </div>
-        <div class="card card-featured">
-          <span class="tag tag-gold">13 // HIGH-FREQUENCY PRICE FEED</span>
-          <div class="price">$0.002 <small>USDC or ETH/WETH</small></div>
-          <h3>Live Base Token Price &amp; Pool</h3>
-          <p class="muted"><code>POST ${LIVE_TOKEN_PRICE_PATH}</code></p>
-          <p class="muted">Real-time Base token USD price, 24h change, 24h volume, total liquidity, and deepest DEX pool quote — built for trading &amp; portfolio agents.</p>
-        </div>
-        <div class="card card-featured">
-          <span class="tag tag-gold">14 // LIVE FORECASTING ODDS</span>
-          <div class="price">$0.003 <small>USDC or ETH/WETH</small></div>
-          <h3>Prediction Market Odds</h3>
-          <p class="muted"><code>POST ${PREDICTION_ODDS_PATH}</code></p>
-          <p class="muted">Live active prediction market implied yes/no probabilities, 24h volume, and topic search for news, forecasting, and autonomous trading agents.</p>
-        </div>
-        <div class="card card-featured">
-          <span class="tag tag-gold">15 // BASE ENS IDENTITY</span>
-          <div class="price">$0.001 <small>USDC or ETH/WETH</small></div>
-          <h3>Basename Resolver (.base.eth)</h3>
-          <p class="muted"><code>POST ${BASENAME_RESOLVE_PATH}</code></p>
-          <p class="muted">Direct Base Mainnet L2Resolver forward (<code>name &rarr; 0x</code>) and reverse (<code>0x &rarr; name</code>) lookup with 300s hot caching and SHA-256 attestation.</p>
-        </div>
-        <div class="card card-featured">
-          <span class="tag tag-gold">16 // SLIPPAGE &amp; DEPTH QUOTE</span>
-          <div class="price">$0.002 <small>USDC or ETH/WETH</small></div>
-          <h3>DEX Liquidity Quote</h3>
-          <p class="muted"><code>POST ${DEX_LIQUIDITY_QUOTE_PATH}</code></p>
-          <p class="muted">Constant-product slippage (bps), price impact %, execution risk tier, and <code>maxRecommendedTradeUsd</code> across Base DEX pools (15s hot cache).</p>
-        </div>
-        <div class="card card-featured">
-          <span class="tag tag-gold">17 // WHALE ORDER-FLOW ALPHA</span>
-          <div class="price">$0.003 <small>USDC or ETH/WETH</small></div>
-          <h3>Whale Flow Signal</h3>
-          <p class="muted"><code>POST ${WHALE_FLOW_SIGNAL_PATH}</code></p>
-          <p class="muted">Real-time 5m/1h/24h buy/sell pressure, volume-to-liquidity velocity, and <code>STRONG_ACCUMULATION</code> to <code>HEAVY_SELLOFF</code> signals (20s hot cache).</p>
-        </div>
-        <div class="card card-featured">
-          <span class="tag tag-gold">18 // CROSS-DEX ARB + FLASHLOAN</span>
-          <div class="price">${escapeHtml(config.arbSpreadScannerPriceUsd)} <small>USDC or ETH/WETH</small></div>
-          <h3>Arb Spread Scanner</h3>
-          <p class="muted"><code>POST ${ARB_SPREAD_SCANNER_PATH}</code></p>
-          <p class="muted">Cross-DEX Base spread scanner (&ge; $5k pools) with net profit after fees, slippage &amp; gas, plus a Morpho Blue 0%-fee flashloan blueprint (85%/15% split, 12s hot cache).</p>
-        </div>
       </div>
     </section>
 
@@ -1127,20 +1168,43 @@ const audit = await res.json();
           out.textContent = 'ERR: ' + e.message;
         }
       }
-      async function probe402(path) {
+      async function probe402(path, method) {
+        const m = method || 'POST';
         const out = document.getElementById('previewOut');
-        out.textContent = '> POST ' + path + ' (unpaid probe -> expecting HTTP 402 x402 terms) ...';
+        out.textContent = '> ' + m + ' ' + path + ' (unpaid probe -> expecting HTTP 402 x402 terms) ...';
+        out.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         try {
-          const res = await fetch(path, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({})
-          });
+          const opts = m === 'GET'
+            ? { method: 'GET' }
+            : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) };
+          const res = await fetch(path, opts);
           const data = await res.json();
-          out.textContent = '// HTTP ' + res.status + ' Payment Required\\n' + JSON.stringify(data, null, 2);
+          out.textContent = '// HTTP ' + res.status + ' Payment Required (' + m + ' ' + path + ')\\n' + JSON.stringify(data, null, 2);
         } catch (e) {
           out.textContent = 'ERR: ' + e.message;
         }
+      }
+      function copyCurl(btn) {
+        const cmd = btn.getAttribute('data-curl') || '';
+        navigator.clipboard?.writeText(cmd);
+        const old = btn.textContent;
+        btn.textContent = 'Copied!';
+        setTimeout(() => { btn.textContent = old; }, 1500);
+      }
+      let activeCat = 'all';
+      function filterApis(cat, btn) {
+        activeCat = cat;
+        document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+        if (btn) btn.classList.add('active');
+        applyApiFilter();
+      }
+      function applyApiFilter() {
+        const q = (document.getElementById('apiSearch')?.value || '').trim().toLowerCase();
+        document.querySelectorAll('#apiCatalogGrid .api-item').forEach(el => {
+          const catOk = activeCat === 'all' || el.getAttribute('data-cat') === activeCat;
+          const qOk = !q || (el.getAttribute('data-search') || '').includes(q);
+          el.style.display = (catOk && qOk) ? '' : 'none';
+        });
       }
       function copyMcp(btn) {
         navigator.clipboard?.writeText('${baseUrl}/mcp');
@@ -1152,9 +1216,9 @@ const audit = await res.json();
   `;
 
   return renderShell({
-    title: "BaseGuard x402 — Autonomous AI Agent Token Risk & Honeypot Oracle on Base",
+    title: "BaseGuard x402 — 46 Pay-Per-Call AI, Security, RPC & Trading APIs on Base & Solana",
     description:
-      "Pay-per-call on-chain token security, EIP-1967 proxy, Uniswap/Aerodrome liquidity & honeypot simulation API on Base ($0.01-$0.08 USDC via x402). Zero API keys. Built for AI trading agents, MCP, AgentKit & ElizaOS.",
+      "46 pay-per-call x402 v2 APIs ($0.001–$0.02 USDC on Base & Solana) + Remote MCP: token/SPL honeypot audits, tx firewall, AI image & multi-LLM router, Base/Solana RPC, Solana alpha & sub-2ms utilities. Zero API keys.",
     canonicalUrl: `${baseUrl}/`,
     baseUrl,
     network: config.network,
