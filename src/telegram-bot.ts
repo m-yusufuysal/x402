@@ -16,7 +16,9 @@ const BOT_USERNAME = "BaseGuardRadarBot";
 const PAY_TO_BASE = process.env.PAY_TO_ADDRESS || "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5";
 const PRO_MONTHLY_MICRO_USD = 49_000_000; // $49 USDC = 30 days
 const PRO_WEEKLY_MICRO_USD = 15_000_000; // $15 USDC = 7 days
-const FREE_DAILY_DM_LIMIT = 10;
+const PRO_MONTHLY_STARS = 2500; // ~$49 in Telegram Stars (XTR)
+const PRO_WEEKLY_STARS = 750; // ~$15 in Telegram Stars (XTR)
+const FREE_DAILY_DM_LIMIT = 3;
 
 interface TgSubscriber {
   chatId: number;
@@ -38,10 +40,23 @@ interface TgPersistedState {
 
 interface TgUpdate {
   update_id?: number;
+  pre_checkout_query?: {
+    id: string;
+    from: { id: number; username?: string };
+    currency: string;
+    total_amount: number;
+    invoice_payload: string;
+  };
   message?: {
     message_id: number;
     text?: string;
     caption?: string;
+    successful_payment?: {
+      currency: string;
+      total_amount: number;
+      invoice_payload: string;
+      telegram_payment_charge_id: string;
+    };
     chat: { id: number; type: string; title?: string; username?: string };
     from?: { id: number; username?: string; first_name?: string; is_bot?: boolean };
   };
@@ -238,10 +253,14 @@ const MAIN_KEYBOARD = {
 const PRO_KEYBOARD = {
   inline_keyboard: [
     [
-      { text: "📋 Tap to Copy Payment Wallet", callback_data: "cmd:copy_wallet" },
+      { text: "⭐ Pay 750 Stars (7 Days)", callback_data: "cmd:buy_stars_7" },
+      { text: "⭐ Pay 2,500 Stars (30 Days)", callback_data: "cmd:buy_stars_30" },
     ],
     [
-      { text: "❓ How to Verify Payment (10s)", callback_data: "cmd:verify_help" },
+      { text: "💳 Or Pay with Base USDC ($15 / $49)", callback_data: "cmd:copy_wallet" },
+    ],
+    [
+      { text: "❓ How to Verify USDC", callback_data: "cmd:verify_help" },
       { text: "🔔 Toggle Alerts", callback_data: "cmd:alerts" },
     ],
     [
@@ -541,19 +560,17 @@ function buildProMessage(isPro: boolean): string {
     `💎 <b>BaseGuard Pro — Trade Faster, Never Miss a Move</b>\n\n` +
     (isPro ? `✅ <b>Your Status: ACTIVE PRO MEMBER</b>\n\n` : "") +
     `<b>Free vs. Pro:</b>\n` +
-    `• <b>Free:</b> 10 private checks/day · Manual checks only\n` +
+    `• <b>Free:</b> ${FREE_DAILY_DM_LIMIT} private checks/day · Manual checks only\n` +
     `• <b>Pro:</b> ♾️ <b>Unlimited checks</b> + 🔔 <b>24/7 Automatic Push Alerts</b>\n\n` +
     `<b>What Pro Alerts send you automatically:</b>\n` +
     `⚡ Live exchange arbitrage gaps as they open\n` +
     `🔥 High Funding Rate opportunities (&gt;15% APR)\n` +
     `🛡 Priority Base &amp; Solana rug/honeypot checks\n\n` +
-    `<b>Simple Pricing (No Card Needed):</b>\n` +
-    `• ⚡ <b>7-Day Trial:</b> <b>$15 USDC</b>\n` +
-    `• 💎 <b>30-Day Pro:</b> <b>$49 USDC</b> <i>(Best Value)</i>\n\n` +
-    `<b>Activate in 3 Easy Steps (30 sec):</b>\n` +
-    `1️⃣ Tap <b>"Copy Payment Wallet"</b> below\n` +
-    `2️⃣ Send <b>$15</b> or <b>$49 USDC</b> on <b>Base Network</b>\n` +
-    `3️⃣ Send <code>/verify 0xYOUR_TX_HASH</code> here → <b>Instant Pro!</b>`
+    `<b>Instant 1-Tap Checkout (Apple Pay / Google Pay / Stars):</b>\n` +
+    `• ⚡ <b>7-Day Trial:</b> <b>750 Stars</b> (~$15)\n` +
+    `• 💎 <b>30-Day Pro:</b> <b>2,500 Stars</b> (~$49) <i>(Best Value)</i>\n\n` +
+    `<b>Or pay with Crypto (Base USDC):</b>\n` +
+    `Tap <b>"Pay with Base USDC"</b> below → send $15 or $49 USDC → <code>/verify 0xTX</code>`
   );
 }
 
@@ -601,8 +618,9 @@ export function registerTelegramBot(app: Express): void {
           `📊 <b>Buy / Sell Signals</b> — 1H RSI, EMA &amp; MACD signals\n` +
           `🎯 <b>Polymarket Odds</b> — Real-time prediction market odds\n` +
           `🚀 <b>Trending New Coins</b> — High-volume Solana &amp; Base pairs\n` +
-          `🛡 <b>Scan a Token</b> — Paste any <code>0x...</code> or Solana address to check for rugs/honeypots\n\n` +
-          `👇 <b>Pick an option below to start:</b>`,
+          `🛡 <b>Scan a Token</b> — Paste any <code>0x...</code> or Solana address to check for rugs/honeypots\n` +
+          `💎 <b>Pro Alerts ($15/wk · $49/mo)</b> — Unlimited checks + 24/7 automatic push alerts\n\n` +
+          `👇 <b>Pick an option below to start (${FREE_DAILY_DM_LIMIT} free checks/day):</b>`,
       });
       return;
     }
@@ -653,6 +671,23 @@ export function registerTelegramBot(app: Express): void {
           `4️⃣ Paste it here like this:\n` +
           `<code>/verify 0x1234abcd...</code>\n\n` +
           `✅ Your Pro access unlocks <b>automatically in 3 seconds!</b>`,
+      });
+      return;
+    }
+
+    // /buy_stars_7 or /buy_stars_30 — 1-tap Telegram Stars (XTR) checkout
+    if (lower === "/buy_stars_7" || lower === "/buy_stars_30") {
+      const isMonthly = lower === "/buy_stars_30";
+      const days = isMonthly ? 30 : 7;
+      const stars = isMonthly ? PRO_MONTHLY_STARS : PRO_WEEKLY_STARS;
+      await tgApi(botToken, "sendInvoice", {
+        chat_id: chatId,
+        title: isMonthly ? "BaseGuard Pro — 30 Days" : "BaseGuard Pro — 7-Day Trial",
+        description: `Unlimited private scans, live CEX arbitrage, funding APR, Polymarket odds, and 24/7 automatic push alerts for ${days} days.`,
+        payload: `pro_${days}_${chatId}_${Date.now()}`,
+        provider_token: "",
+        currency: "XTR",
+        prices: [{ label: `BaseGuard Pro (${days} Days)`, amount: stars }],
       });
       return;
     }
@@ -753,10 +788,10 @@ export function registerTelegramBot(app: Express): void {
       await tgApi(botToken, "sendMessage", {
         chat_id: chatId,
         parse_mode: "HTML",
+        reply_markup: PRO_KEYBOARD,
         text:
-          `⏳ <b>Daily Free Limit Reached (${FREE_DAILY_DM_LIMIT}/${FREE_DAILY_DM_LIMIT})</b>\n\n` +
-          `Upgrade to <b>BaseGuard Pro</b> for unlimited scans + 24/7 live arbitrage alerts:\n` +
-          `Send /pro to activate instantly with USDC!`,
+          `🔒 <b>Daily Free Limit Reached (${FREE_DAILY_DM_LIMIT}/${FREE_DAILY_DM_LIMIT})</b>\n\n` +
+          `Unlock <b>unlimited scans + 24/7 automatic arbitrage &amp; funding alerts</b> in 1 tap with Telegram Stars or Base USDC:`,
       });
       return;
     }
@@ -809,13 +844,18 @@ export function registerTelegramBot(app: Express): void {
     }
 
     if (replyHtml) {
+      const isProUser = store.isPro(chatId);
+      const quotaNote =
+        !isGroup && !isProUser
+          ? `\n\n<i>Free checks used today: ${quota.sub.dailyCount}/${FREE_DAILY_DM_LIMIT} · Tap 💎 Auto-Alerts for unlimited</i>`
+          : "";
       await tgApi(botToken, "sendMessage", {
         chat_id: chatId,
         parse_mode: "HTML",
         disable_web_page_preview: true,
         reply_to_message_id: isGroup ? replyToMessageId : undefined,
         reply_markup: buildViralFooter(isGroup, refreshCmd),
-        text: replyHtml,
+        text: replyHtml + quotaNote,
       });
     }
   }
@@ -841,6 +881,41 @@ export function registerTelegramBot(app: Express): void {
     res.status(200).json({ ok: true });
 
     const update = (req.body || {}) as TgUpdate;
+
+    // 1) Approve Telegram Stars (XTR) pre-checkout immediately
+    if (update.pre_checkout_query) {
+      void tgApi(activeToken, "answerPreCheckoutQuery", {
+        pre_checkout_query_id: update.pre_checkout_query.id,
+        ok: true,
+      });
+      return;
+    }
+
+    // 2) Activate Pro automatically on successful Telegram Stars payment
+    if (update.message?.successful_payment) {
+      const sp = update.message.successful_payment;
+      const days = sp.invoice_payload.startsWith("pro_30_") ? 30 : 7;
+      const chat = update.message.chat;
+      const act = store.activatePro(
+        chat.id,
+        chat.type,
+        `stars:${sp.telegram_payment_charge_id}`,
+        days,
+        update.message.from?.username
+      );
+      void tgApi(activeToken, "sendMessage", {
+        chat_id: chat.id,
+        parse_mode: "HTML",
+        reply_markup: MAIN_KEYBOARD,
+        text:
+          `🎉 <b>BaseGuard Pro Activated (${days} Days)!</b>\n` +
+          `Expires: <b>${act.expiresAt || "Active"}</b>\n\n` +
+          `✅ Unlimited private scans &amp; signals unlocked\n` +
+          `✅ 24/7 Real-Time Arbitrage &amp; Funding Push Alerts enabled!`,
+      });
+      return;
+    }
+
     const cbData = update.callback_query?.data;
     const cbMsg = update.callback_query?.message;
     if (update.callback_query && cbData && cbMsg) {
@@ -871,8 +946,40 @@ export function registerTelegramBot(app: Express): void {
     }
   });
 
-  // 10-minute background alert broadcaster for active Pro subscribers (disabled during tests)
+  // 10-minute background alert broadcaster for Pro subscribers + 2-hour Public Channel autoposter
   if (token && process.env.NODE_ENV !== "test" && !process.env.VITEST) {
+    let channelCycle = 0;
+    const channelInterval = setInterval(async () => {
+      const channel = (process.env.TELEGRAM_PUBLIC_CHANNEL || "").trim();
+      if (!channel) return;
+      try {
+        const slot = channelCycle % 4;
+        channelCycle += 1;
+        let html = "";
+        if (slot === 0) html = await buildArbMessage();
+        else if (slot === 1) html = await buildFundingMessage();
+        else if (slot === 2) html = await buildLaunchesMessage("solana");
+        else html = await buildPolymarketMessage("Bitcoin");
+        await tgApi(token, "sendMessage", {
+          chat_id: channel,
+          parse_mode: "HTML",
+          disable_web_page_preview: true,
+          reply_markup: {
+            inline_keyboard: [
+              [
+                { text: "⚡ Scan Tokens & Live Arb", url: `https://t.me/${BOT_USERNAME}?start=channel` },
+                { text: "💎 Get 24/7 Pro Alerts", url: `https://t.me/${BOT_USERNAME}?start=pro` },
+              ],
+            ],
+          },
+          text: html,
+        });
+      } catch {
+        // non-fatal
+      }
+    }, 2 * 60 * 60 * 1000);
+    channelInterval.unref?.();
+
     const interval = setInterval(async () => {
       const recipients = store.getAlertRecipients();
       if (recipients.length === 0) return;
