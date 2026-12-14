@@ -101,6 +101,7 @@ import {
   runPdfToMarkdown,
   runSolanaTokenAudit,
 } from "./v110-services.js";
+import { registerBuyerRetentionEngine } from "./buyer-retention.js";
 import { registerTelegramBot } from "./telegram-bot.js";
 import type { AppConfig } from "./config.js";
 import {
@@ -361,6 +362,9 @@ export function createApp(options: CreateAppOptions): {
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
   app.use(express.json({ limit: "64kb" }));
+
+  // Buyer Retention, In-Band Cross-Sell, Loyalty & Universal Bot Alias Normalizer
+  registerBuyerRetentionEngine(app);
 
   // CORS + Agent-friendly discovery + Hardened HTTP Security Headers
   app.use((req: Request, res: Response, next: NextFunction) => {
