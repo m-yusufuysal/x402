@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { keccak256, toBytes } from "viem";
 import { z } from "zod";
 import { runLlmChat } from "./llm-router.js";
+import { CEX_TRADING_SPECS } from "./cex-trading-services.js";
 
 // =============================================================================
 // BaseGuard High-Frequency Utility, Crypto & AI NLP Suite (17 Paid Endpoints)
@@ -283,6 +284,7 @@ export const UTILITY_AI_SPECS: UtilityAiSpec[] = [
     bazaarSampleBody: { minLiquidityUsd: 10000, limit: 10, sortBy: "volume24h" },
     bazaarOutputExample: { network: "solana", count: 10, pairs: [{ symbol: "SOL", liquidityUsd: 2500000, volume24hUsd: 8900000, signal: "ACCUMULATION" }] },
   },
+  ...CEX_TRADING_SPECS,
 ];
 
 // Schemas

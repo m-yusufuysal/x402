@@ -709,7 +709,7 @@ export function renderShell(params: {
   <canvas id="matrix-rain" aria-hidden="true"></canvas>
   <div class="page-wrap">
     <div class="status-strip">
-      <div><span class="dot-live"></span>BASEGUARD PRE-EXECUTION ENGINE // ${escapeHtml(params.network.toUpperCase())} + SOLANA // 46 PAID APIs</div>
+      <div><span class="dot-live"></span>BASEGUARD PRE-EXECUTION ENGINE // ${escapeHtml(params.network.toUpperCase())} + SOLANA + CEX // 50 PAID APIs</div>
       <div>MULTI-RAIL: BASE &amp; SOLANA USDC · ETH/WETH · PREPAID API KEYS // ED25519 JWKS</div>
     </div>
     <nav>
@@ -927,13 +927,18 @@ export function renderLandingHtml(
     { method: "POST", path: BASENAME_RESOLVE_PATH, name: "Basename Resolver (.base.eth)", price: "$0.001", category: "data", categoryLabel: "RPC & Data", desc: "Direct Base L2Resolver forward (.base.eth -> 0x) & reverse (0x -> .base.eth) lookup.", sampleBody: { query: "jesse.base.eth" } },
     // All 20 Utility, Crypto, AI NLP, AI Image, Solana RPC & Solana Alpha endpoints
     ...UTILITY_AI_SPECS.map((s): CatalogItem => {
-      const cat: CatalogItem["category"] = s.path.includes("solana-newpairs")
-        ? "trading"
-        : s.path.includes("solana-rpc")
-          ? "data"
-          : s.path.startsWith("/api/v1/ai-")
-            ? "ai"
-            : "utility";
+      const cat: CatalogItem["category"] =
+        s.path.includes("solana-newpairs") ||
+        s.path.includes("cex-arb") ||
+        s.path.includes("perp-funding") ||
+        s.path.includes("market-technical") ||
+        s.path.includes("crypto-macro")
+          ? "trading"
+          : s.path.includes("solana-rpc")
+            ? "data"
+            : s.path.startsWith("/api/v1/ai-")
+              ? "ai"
+              : "utility";
       const catLabel =
         cat === "trading"
           ? "Trading & Alpha"
@@ -950,7 +955,15 @@ export function renderLandingHtml(
         category: cat,
         categoryLabel: catLabel,
         desc: s.description,
-        featured: s.path === "/api/v1/ai-image" || s.path === "/api/v1/solana-rpc-read" || s.path === "/api/v1/solana-newpairs-alpha" || s.path === "/api/v1/ping",
+        featured:
+          s.path === "/api/v1/ai-image" ||
+          s.path === "/api/v1/solana-rpc-read" ||
+          s.path === "/api/v1/solana-newpairs-alpha" ||
+          s.path === "/api/v1/cex-arb-scanner" ||
+          s.path === "/api/v1/perp-funding-radar" ||
+          s.path === "/api/v1/market-technical-signals" ||
+          s.path === "/api/v1/crypto-macro-pulse" ||
+          s.path === "/api/v1/ping",
         sampleBody: s.bazaarSampleBody,
       };
     }),
@@ -983,14 +996,14 @@ export function renderLandingHtml(
 
   const bodyHtml = `
     <section class="hero">
-      <span class="tag">46-ENDPOINT AUTONOMOUS AGENT COMMERCE SUITE // $0.001–$0.02 // BASE + SOLANA MAINNET</span>
+      <span class="tag">50-ENDPOINT AUTONOMOUS AGENT COMMERCE SUITE // $0.001–$0.02 // BASE + SOLANA + CEX</span>
       <h1>The Pay-Per-Call Engine Every <em>Autonomous Agent Trusts.</em></h1>
       <p class="lead">
-        <strong>46 production x402 v2 APIs</strong> starting at <strong>$0.001 USDC</strong> across <strong>Base &amp; Solana</strong> —
-        <strong>6-Layer Token &amp; Solana SPL Security</strong>, <strong>AI Image ($0.015) &amp; Multi-LLM Chat ($0.003)</strong>,
-        <strong>6 AI NLP Tools ($0.003)</strong>, <strong>Base &amp; Solana Read-Only RPC ($0.001)</strong>,
-        <strong>Solana New-Pairs &amp; Whale Alpha ($0.003)</strong>, <strong>Web/PDF-to-Markdown</strong>, and
-        <strong>Sub-2ms Crypto &amp; Utility Primitives ($0.001)</strong>.
+        <strong>50 production x402 v2 APIs</strong> starting at <strong>$0.001 USDC</strong> across <strong>Base, Solana &amp; Global CEX/Perps (BTC, ETH, SOL, DOGE, XRP)</strong> —
+        <strong>CEX Arbitrage &amp; Perp Funding Radar ($0.003)</strong>, <strong>RSI/MACD/EMA Technical Signals ($0.003)</strong>,
+        <strong>Crypto Macro Pulse ($0.002)</strong>, <strong>6-Layer Token &amp; Solana SPL Security</strong>,
+        <strong>AI Image ($0.015) &amp; Multi-LLM Chat ($0.003)</strong>, <strong>Base &amp; Solana RPC ($0.001)</strong>,
+        and <strong>Sub-2ms Crypto &amp; Utility Primitives ($0.001)</strong>.
         Pay per call via <code>x402 v2 (Base &amp; Solana USDC)</code>, <code>X-PAYMENT-ETH-TX</code>, or
         <strong>Prepaid API Keys ($5 / $9 / $25)</strong> at <a href="/api/v1/credits/plans"><code>/api/v1/credits/plans</code></a>.
       </p>
@@ -1216,9 +1229,9 @@ const audit = await res.json();
   `;
 
   return renderShell({
-    title: "BaseGuard x402 — 46 Pay-Per-Call AI, Security, RPC & Trading APIs on Base & Solana",
+    title: "BaseGuard x402 — 50 Pay-Per-Call AI, CEX/Perp Trading, Security & RPC APIs",
     description:
-      "46 pay-per-call x402 v2 APIs ($0.001–$0.02 USDC on Base & Solana) + Remote MCP: token/SPL honeypot audits, tx firewall, AI image & multi-LLM router, Base/Solana RPC, Solana alpha & sub-2ms utilities. Zero API keys.",
+      "50 pay-per-call x402 v2 APIs ($0.001–$0.02 USDC on Base & Solana) + Remote MCP: BTC/ETH/SOL/DOGE CEX arbitrage, perp funding rates, RSI/MACD technical signals, token/SPL honeypot audits, AI image & multi-LLM router, Base/Solana RPC & sub-2ms utilities.",
     canonicalUrl: `${baseUrl}/`,
     baseUrl,
     network: config.network,

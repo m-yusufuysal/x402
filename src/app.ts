@@ -69,6 +69,20 @@ import {
   runSolanaRpcRead,
   runWordcount,
 } from "./utility-ai-services.js";
+import {
+  CEX_ARB_SCANNER_PATH,
+  CRYPTO_MACRO_PULSE_PATH,
+  CexArbScannerRequestSchema,
+  CryptoMacroPulseRequestSchema,
+  MARKET_TECHNICAL_SIGNALS_PATH,
+  MarketTechnicalSignalsRequestSchema,
+  PERP_FUNDING_RADAR_PATH,
+  PerpFundingRadarRequestSchema,
+  runCexArbScanner,
+  runCryptoMacroPulse,
+  runMarketTechnicalSignals,
+  runPerpFundingRadar,
+} from "./cex-trading-services.js";
 import { AgentQuestRegistry, CashbackLedger } from "./quests.js";
 import {
   AGENT_WEB_SEARCH_DESCRIPTION,
@@ -4696,6 +4710,73 @@ ${entries}
       res.status(200).json({ schemaVersion: "1.0.0", service: "solana-newpairs-alpha", ...result });
     } catch (err) {
       next(new UpstreamDataUnavailableError("solana-newpairs-alpha", err instanceof Error ? err.message : "Solana alpha feed unavailable", 15));
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Multi-Exchange CEX & Perp Trading Suite (BTC, ETH, SOL, DOGE, XRP, BNB...)
+  // ---------------------------------------------------------------------------
+  app.post(CEX_ARB_SCANNER_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    const t0 = Date.now();
+    try {
+      const parsed = CexArbScannerRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({ error: "INVALID_REQUEST_BODY", issues: parsed.error.issues });
+        return;
+      }
+      const result = await runCexArbScanner(parsed.data);
+      res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+      res.status(200).json({ schemaVersion: "1.0.0", service: "cex-arb-scanner", ...result });
+    } catch (err) {
+      next(new UpstreamDataUnavailableError("cex-arb-scanner", err instanceof Error ? err.message : "CEX quote feed unavailable", 10));
+    }
+  });
+
+  app.post(PERP_FUNDING_RADAR_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    const t0 = Date.now();
+    try {
+      const parsed = PerpFundingRadarRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({ error: "INVALID_REQUEST_BODY", issues: parsed.error.issues });
+        return;
+      }
+      const result = await runPerpFundingRadar(parsed.data);
+      res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+      res.status(200).json({ schemaVersion: "1.0.0", service: "perp-funding-radar", ...result });
+    } catch (err) {
+      next(new UpstreamDataUnavailableError("perp-funding-radar", err instanceof Error ? err.message : "Perp funding feed unavailable", 15));
+    }
+  });
+
+  app.post(MARKET_TECHNICAL_SIGNALS_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    const t0 = Date.now();
+    try {
+      const parsed = MarketTechnicalSignalsRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({ error: "INVALID_REQUEST_BODY", issues: parsed.error.issues });
+        return;
+      }
+      const result = await runMarketTechnicalSignals(parsed.data);
+      res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+      res.status(200).json({ schemaVersion: "1.0.0", service: "market-technical-signals", ...result });
+    } catch (err) {
+      next(new UpstreamDataUnavailableError("market-technical-signals", err instanceof Error ? err.message : "OHLCV technical feed unavailable", 15));
+    }
+  });
+
+  app.post(CRYPTO_MACRO_PULSE_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    const t0 = Date.now();
+    try {
+      const parsed = CryptoMacroPulseRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({ error: "INVALID_REQUEST_BODY", issues: parsed.error.issues });
+        return;
+      }
+      const result = await runCryptoMacroPulse();
+      res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+      res.status(200).json({ schemaVersion: "1.0.0", service: "crypto-macro-pulse", ...result });
+    } catch (err) {
+      next(new UpstreamDataUnavailableError("crypto-macro-pulse", err instanceof Error ? err.message : "Macro crypto feed unavailable", 15));
     }
   });
 
