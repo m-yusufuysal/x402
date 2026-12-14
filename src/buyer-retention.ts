@@ -76,6 +76,8 @@ const SAFE_JSON_ENRICH_PATHS = new Set([
   "/api/v1/whale-flow-signal",
   "/api/v1/arb-spread-scanner",
   "/api/v1/pre-trade-bundle",
+  "/api/v1/polymarket-arb-detector",
+  "/api/v1/perp-liquidation-radar",
 ]);
 
 const NEXT_CALL_GRAPH: Record<string, NextCallSuggestion[]> = {
@@ -203,6 +205,34 @@ const NEXT_CALL_GRAPH: Record<string, NextCallSuggestion[]> = {
       method: "POST",
       priceUsd: "$0.003",
       reason: "Check cross-DEX spread & Morpho Blue 0%-fee flashloan arbitrage opportunity on the same token.",
+    },
+  ],
+  "/api/v1/polymarket-arb-detector": [
+    {
+      endpoint: "https://baseguard.xyz/api/v1/prediction-market-odds",
+      method: "POST",
+      priceUsd: "$0.003",
+      reason: "Inspect full outcome odds and volume context for flagged Polymarket arbitrage events.",
+    },
+    {
+      endpoint: "https://baseguard.xyz/api/v1/crypto-macro-pulse",
+      method: "POST",
+      priceUsd: "$0.002",
+      reason: "Check real-time crypto macro regime and Fear & Greed before sizing prediction arbs.",
+    },
+  ],
+  "/api/v1/perp-liquidation-radar": [
+    {
+      endpoint: "https://baseguard.xyz/api/v1/perp-funding-radar",
+      method: "POST",
+      priceUsd: "$0.003",
+      reason: "Pair liquidation shock clusters with delta-neutral perpetual funding-rate APR.",
+    },
+    {
+      endpoint: "https://baseguard.xyz/api/v1/cex-arb-scanner",
+      method: "POST",
+      priceUsd: "$0.003",
+      reason: "Route spot hedges to the tightest cross-exchange CEX venue during squeeze volatility.",
     },
   ],
 };
@@ -422,12 +452,36 @@ export function normalizeBotRequestAliases(req: Request, _res: Response, next: N
 
   // 4) Search/Polymarket query aliases: q / search / topic / keyword -> query
   if (
-    (p === "/api/v1/prediction-market-odds" || p === "/api/v1/agent-web-search") &&
+    (p === "/api/v1/prediction-market-odds" ||
+      p === "/api/v1/polymarket-arb-detector" ||
+      p === "/api/v1/agent-web-search") &&
     body.query === undefined
   ) {
     const raw = body.q ?? body.search ?? body.topic ?? body.keyword ?? body.prompt;
     if (typeof raw === "string" && raw.trim()) {
       body.query = raw.trim();
+    }
+  }
+
+  // 4b) Perp liquidation radar symbol aliases: ticker / coin / asset / symbol -> symbols[]
+  if (p === "/api/v1/perp-liquidation-radar" && body.symbols === undefined) {
+    const raw = body.ticker ?? body.coin ?? body.asset ?? body.symbol;
+    if (typeof raw === "string" && raw.trim()) {
+      const normalized = raw
+        .split(/[,\s]+/)
+        .map((s) => s.trim().toUpperCase().replace(/(?:[-/_]*(?:USDT|USDC|USD|PERP|SWAP))+$/, ""))
+        .filter((s) => s.length >= 2);
+      if (normalized.length > 0) {
+        body.symbols = normalized.slice(0, 12);
+      }
+    } else if (Array.isArray(raw)) {
+      const normalized = raw
+        .filter((s): s is string => typeof s === "string" && s.trim().length >= 2)
+        .map((s) => s.trim().toUpperCase().replace(/(?:[-/_]*(?:USDT|USDC|USD|PERP|SWAP))+$/, ""))
+        .filter(Boolean);
+      if (normalized.length > 0) {
+        body.symbols = normalized.slice(0, 12);
+      }
     }
   }
 
@@ -562,13 +616,17 @@ function buildParametricNextCalls(
       call.endpoint.endsWith("/api/v1/market-technical-signals")
     ) {
       exampleBody = { symbol: effectiveSymbol };
-    } else if (call.endpoint.endsWith("/api/v1/perp-funding-radar")) {
+    } else if (
+      call.endpoint.endsWith("/api/v1/perp-funding-radar") ||
+      call.endpoint.endsWith("/api/v1/perp-liquidation-radar")
+    ) {
       exampleBody = { symbols: Array.from(new Set([effectiveSymbol, "BTC", "ETH", "SOL"])).slice(0, 3) };
     } else if (call.endpoint.endsWith("/api/v1/solana-token-audit")) {
       exampleBody = { mint: effectiveMint };
     } else if (
       call.endpoint.endsWith("/api/v1/agent-web-search") ||
-      call.endpoint.endsWith("/api/v1/prediction-market-odds")
+      call.endpoint.endsWith("/api/v1/prediction-market-odds") ||
+      call.endpoint.endsWith("/api/v1/polymarket-arb-detector")
     ) {
       exampleBody = { query: effectiveQuery, limit: 5 };
     } else if (call.endpoint.endsWith("/api/v1/tx-firewall")) {

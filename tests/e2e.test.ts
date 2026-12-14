@@ -16,6 +16,17 @@ import { createApp } from "../src/app.js";
 import { canonicalizeJson } from "../src/attestation.js";
 import { extractBuyerIdentity, normalizeBotRequestAliases } from "../src/buyer-retention.js";
 import { clearCexSwrCacheForTests, swrFetch } from "../src/cex-trading-services.js";
+import {
+  clearP1SwrCacheForTests,
+  runPerpLiquidationRadar,
+  runPolymarketArbDetector,
+} from "../src/p1-alpha-services.js";
+import {
+  computeWebhookSignature,
+  evaluateAndDeliverWebhooks,
+  MAX_WEBHOOK_SUBSCRIPTIONS_PER_KEY,
+  validateWebhookCallbackUrlWithDns,
+} from "../src/webhooks.js";
 import { loadConfig } from "../src/config.js";
 import { buildLlmsTxt } from "../src/discovery.js";
 import { startLocalFacilitator } from "../src/local-facilitator.js";
@@ -753,7 +764,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     const x402Res = await fetch(`${baseUrl}/.well-known/x402.json`);
     expect(x402Res.status).toBe(200);
     const x402Json = (await x402Res.json()) as { endpoints: unknown[] };
-    expect(x402Json.endpoints.length).toBe(51);
+    expect(x402Json.endpoints.length).toBe(53);
 
     const llmsFullRes = await fetch(`${baseUrl}/llms-full.txt`);
     expect(llmsFullRes.status).toBe(200);
@@ -1754,7 +1765,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     const mcpJson = (await mcpRes.json()) as {
       result: { tools: Array<{ name: string; description: string; inputSchema: { examples?: unknown[] } }> };
     };
-    expect(mcpJson.result.tools.length).toBe(34);
+    expect(mcpJson.result.tools.length).toBe(36);
     const samplesRes = await fetch(`${baseUrl}/api/v1/samples`);
     expect(samplesRes.status).toBe(200);
     const samplesJson = (await samplesRes.json()) as { mode: string; samples: Record<string, unknown> };
@@ -1792,7 +1803,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     expect(x402Json.idempotency.header).toBe("Idempotency-Key");
     expect(x402Json.idempotency.preventsDoubleCharge).toBe(true);
     expect(x402Json.markdownNegotiation.acceptHeader).toBe("text/markdown");
-    expect(x402Json.endpoints.length).toBe(51);
+    expect(x402Json.endpoints.length).toBe(53);
     for (const ep of x402Json.endpoints) {
       expect(ep.whenToUse?.startsWith("USE ")).toBe(true);
       expect(ep.exampleRequest).toBeDefined();
@@ -2811,14 +2822,14 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       const paidOpenApiPaths = Object.entries(openapiJson.paths).filter(([, v]) =>
         Boolean((v.post ?? v.get)?.["x-x402-pricing"])
       );
-      expect(paidOpenApiPaths.length).toBe(51);
+      expect(paidOpenApiPaths.length).toBe(53);
 
       // Verify 100% price consistency between /.well-known/x402.json and /openapi.json across all paid endpoints
       const wkX402Res = await fetch(`${v16BaseUrl}/.well-known/x402.json`);
       const wkX402Json = (await wkX402Res.json()) as {
         endpoints: Array<{ resource: string; pricing: { priceUsd: string; maxAmountRequired: string } }>;
       };
-      expect(wkX402Json.endpoints.length).toBe(51);
+      expect(wkX402Json.endpoints.length).toBe(53);
       for (const ep of wkX402Json.endpoints) {
         const pathname = new URL(ep.resource).pathname;
         const oaPricing = (openapiJson.paths[pathname]?.post ?? openapiJson.paths[pathname]?.get)?.["x-x402-pricing"];
@@ -3293,7 +3304,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       const mcpToolsJson = (await mcpToolsRes.json()) as {
         result: { tools: Array<{ name: string }> };
       };
-      expect(mcpToolsJson.result.tools.length).toBe(34);
+      expect(mcpToolsJson.result.tools.length).toBe(36);
       expect(mcpToolsJson.result.tools.some((t) => t.name === "arb_spread_scanner")).toBe(true);
 
       const x402WrappedFetch = wrapFetchWithPayment(fetch, signer);
@@ -3501,7 +3512,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         fetch(`${v19Url}/.well-known/jwks.json`).then((r) => r.json()),
       ]);
       expect(x402Res.version).toBe(1);
-      expect(x402Res.resources.length).toBe(51);
+      expect(x402Res.resources.length).toBe(53);
       expect(x402Res.jwksUrl).toContain("/.well-known/jwks.json");
       expect(jwksRes.keys[0].alg).toBe("EdDSA");
 
@@ -3740,7 +3751,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         plans: Array<{ priceUsdc: number; bonusPercent: number }>;
         quote: { depositUsdc: number; bonusPercent: number; totalCreditUsd: number; depositInstructions: { step1: string } };
       };
-      expect(quoteJson.paidEndpointCount).toBe(51);
+      expect(quoteJson.paidEndpointCount).toBe(53);
       expect(quoteJson.plans.map((p) => [p.priceUsdc, p.bonusPercent])).toEqual([
         [10, 5],
         [25, 10],
@@ -3754,8 +3765,8 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       const plansRes = await fetch(`${p0Url}/api/v1/credits/plans`);
       expect(plansRes.status).toBe(200);
       const plansJson = (await plansRes.json()) as { description: string; paidEndpointCount: number };
-      expect(plansJson.paidEndpointCount).toBe(51);
-      expect(plansJson.description).toContain("51 BaseGuard");
+      expect(plansJson.paidEndpointCount).toBe(53);
+      expect(plansJson.description).toContain("53 BaseGuard");
       expect(plansJson.description).not.toContain("22 BaseGuard");
 
       // (b2) POST /api/v1/credits/topup enforces 24h block-age window & EIP-191 payer signature
@@ -3830,7 +3841,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         result: { tools: Array<{ name: string; description: string; inputSchema: { examples?: unknown[] } }> };
       };
       const toolNames = new Set(mcpListJson.result.tools.map((t) => t.name));
-      expect(mcpListJson.result.tools.length).toBe(34);
+      expect(mcpListJson.result.tools.length).toBe(36);
       for (const requiredTool of [
         "cex_arb_scanner",
         "perp_funding_radar",
@@ -4264,6 +4275,744 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       await new Promise<void>((resolvePromise) => revServer.close(() => resolvePromise()));
       await revFac.close();
       rmSync(revTempDir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it("P1 Alpha & Webhooks: polymarket-arb-detector ($0.01), perp-liquidation-radar ($0.008), SSRF-hardened webhooks, and EIP-191 referral claims", async () => {
+    clearP1SwrCacheForTests();
+    const p1TempDir = mkdtempSync(join(tmpdir(), "x402-p1-"));
+    const p1Fac = await startLocalFacilitator({ network: "base-sepolia" });
+    const payToWallet = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+
+    const refPrivKey = generatePrivateKey();
+    const refAccount = privateKeyToAccount(refPrivKey);
+    const otherPrivKey = generatePrivateKey();
+    const otherAccount = privateKeyToAccount(otherPrivKey);
+
+    let failPolymarket = false;
+    let failOkx = false;
+
+    const p1Fetch: typeof fetch = async (input, _init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+
+      // 1. Polymarket Gamma API mock
+      if (url.includes("gamma-api.polymarket.com/markets")) {
+        if (failPolymarket) {
+          return new Response("Service Unavailable", { status: 503 });
+        }
+        return new Response(
+          JSON.stringify([
+            {
+              id: "poly-surebet-1",
+              question: "Will Bitcoin close above $120k this month?",
+              slug: "bitcoin-above-120k",
+              outcomePrices: JSON.stringify(["0.46", "0.50"]), // sum = 0.96 -> BINARY_SUREBET (gross ~4.167%, net ~3.667%)
+              liquidityNum: 85000,
+              volume24hr: 420000,
+            },
+            {
+              id: "poly-overpriced-2",
+              question: "Will Bitcoin ETF inflows exceed $1B?",
+              slug: "bitcoin-etf-1b",
+              outcomePrices: JSON.stringify(["0.53", "0.50"]), // sum = 1.03 -> OVERPRICED_BOOK (gross 3.0%, net 2.5%)
+              liquidityNum: 40000,
+              volume24hr: 150000,
+            },
+            {
+              id: "poly-disloc-3",
+              question: "Will Bitcoin volatility spike above 90%?",
+              slug: "bitcoin-vol-90",
+              outcomePrices: JSON.stringify(["0.50", "0.50"]), // sum = 1.00 -> HIGH_VOL_DISLOCATION via spread 1.8%
+              bestBid: 0.491,
+              bestAsk: 0.509,
+              liquidityNum: 25000,
+              volume24hr: 60000,
+            },
+            {
+              id: "poly-lowliq-4",
+              question: "Tiny illiquid market",
+              slug: "tiny-market",
+              outcomePrices: JSON.stringify(["0.40", "0.40"]),
+              liquidityNum: 500, // Filtered out by minLiquidityUsd=5000
+              volume24hr: 1000,
+            },
+          ]),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      // 2. OKX Perpetual Swap mocks
+      if (url.includes("okx.com/api/v5/")) {
+        if (failOkx) {
+          return new Response("Bad Gateway", { status: 502 });
+        }
+        const isBtc = url.includes("BTC-USDT-SWAP");
+        const isSol = url.includes("SOL-USDT-SWAP");
+        if (url.includes("/public/funding-rate")) {
+          // BTC: high positive funding (crowded longs -> LONG_FLUSH), SOL: negative funding (crowded shorts -> SHORT_SQUEEZE)
+          const rate = isBtc ? "0.0006" : isSol ? "-0.0005" : "0.00005";
+          return new Response(JSON.stringify({ data: [{ fundingRate: rate }] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (url.includes("/public/open-interest")) {
+          const oiCcy = isBtc ? "25000" : isSol ? "1200000" : "50000";
+          return new Response(JSON.stringify({ data: [{ oiCcy }] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (url.includes("/market/ticker")) {
+          if (isBtc) {
+            return new Response(
+              JSON.stringify({
+                data: [{ last: "95000", open24h: "98000", high24h: "99000", low24h: "94000" }],
+              }),
+              { status: 200, headers: { "Content-Type": "application/json" } }
+            );
+          }
+          if (isSol) {
+            return new Response(
+              JSON.stringify({
+                data: [{ last: "210", open24h: "198", high24h: "214", low24h: "196" }],
+              }),
+              { status: 200, headers: { "Content-Type": "application/json" } }
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              data: [{ last: "3200", open24h: "3190", high24h: "3220", low24h: "3180" }],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+      }
+
+      return new Response("Not Found", { status: 404 });
+    };
+
+    const p1Config = loadConfig({
+      PORT: "0",
+      NODE_ENV: "test",
+      X402_NETWORK: "base-sepolia",
+      X402_PAY_TO: payToWallet,
+      X402_FACILITATOR_URL: p1Fac.url,
+      METRICS_LOG_PATH: join(p1TempDir, "metrics.json"),
+      BASE_RPC_URL: "http://127.0.0.1:1",
+    });
+
+    const { app: p1App, webhookStore, creditStore, cashbackLedger } = createApp({
+      config: p1Config,
+      outboundFetch: p1Fetch,
+      dnsLookup: async () => [{ address: "93.184.216.34", family: 4 }],
+    });
+
+    const p1Server = await new Promise<Server>((resolvePromise) => {
+      const s = p1App.listen(0, "127.0.0.1", () => resolvePromise(s));
+    });
+    const p1Addr = p1Server.address();
+    if (!p1Addr || typeof p1Addr === "string") throw new Error("Failed to bind P1 test server");
+    const p1Url = `http://127.0.0.1:${p1Addr.port}`;
+
+    try {
+      // Seed a prepaid API key ($1.00 balance) for paid P1 & webhook tests
+      const seededKey = creditStore.creditReferralReward({ amountMicroUsd: 1_000_000 }).apiKey;
+      const otherKey = creditStore.creditReferralReward({ amountMicroUsd: 100_000 }).apiKey;
+      const lowBalKey = creditStore.creditReferralReward({ amountMicroUsd: 10_000 }).apiKey; // $0.01 (< $0.05)
+
+      // -----------------------------------------------------------------------
+      // (1) POST /api/v1/polymarket-arb-detector ($0.01 USDC)
+      // -----------------------------------------------------------------------
+      const polyUnpaid = await fetch(`${p1Url}/api/v1/polymarket-arb-detector`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query: "bitcoin" }),
+      });
+      expect(polyUnpaid.status).toBe(402);
+
+      const polyGet = await fetch(`${p1Url}/api/v1/polymarket-arb-detector`);
+      expect(polyGet.status).toBe(405);
+
+      // Paid 200 + alias normalizer (`q` -> `query`)
+      const polyPaid = await fetch(`${p1Url}/api/v1/polymarket-arb-detector`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-API-Key": seededKey },
+        body: JSON.stringify({ q: "bitcoin", minLiquidityUsd: 5000, minEdgePct: 0.2 }),
+      });
+      expect(polyPaid.status).toBe(200);
+      const polyJson = (await polyPaid.json()) as {
+        service: string;
+        query: string;
+        scannedMarkets: number;
+        opportunityCount: number;
+        topOpportunity: { arbType: string; grossEdgePct: number; netEdgePct: number; maxSizeHintUsd: number };
+        opportunities: Array<{ arbType: string; netEdgePct: number; liquidityUsd: number }>;
+        ed25519Attestation?: { algorithm: string };
+      };
+      expect(polyJson.service).toBe("polymarket-arb-detector");
+      expect(polyJson.query).toBe("bitcoin");
+      expect(polyJson.scannedMarkets).toBe(4);
+      expect(polyJson.opportunityCount).toBe(3);
+      expect(polyJson.topOpportunity.arbType).toBe("BINARY_SUREBET");
+      expect(polyJson.topOpportunity.grossEdgePct).toBeGreaterThan(4.0);
+      expect(polyJson.topOpportunity.netEdgePct).toBeCloseTo(polyJson.topOpportunity.grossEdgePct - 0.5, 2);
+      expect(polyJson.opportunities.map((o) => o.arbType)).toEqual([
+        "BINARY_SUREBET",
+        "OVERPRICED_BOOK",
+        "HIGH_VOL_DISLOCATION",
+      ]);
+      expect(polyJson.opportunities[0].netEdgePct).toBeGreaterThan(polyJson.opportunities[1].netEdgePct);
+      expect(polyJson.ed25519Attestation?.algorithm).toBe("Ed25519");
+
+      // Paid-on-Proof 503 ($0 charge) when Polymarket upstream fails
+      const balBeforePoly503 = creditStore.getAccount(seededKey)!.balanceMicroUsd;
+      failPolymarket = true;
+      const poly503 = await fetch(`${p1Url}/api/v1/polymarket-arb-detector`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-API-Key": seededKey },
+        body: JSON.stringify({}),
+      });
+      expect(poly503.status).toBe(503);
+      const poly503Json = (await poly503.json()) as { error: string; paymentSettled: boolean };
+      expect(poly503Json.error).toBe("UPSTREAM_DATA_UNAVAILABLE");
+      expect(poly503Json.paymentSettled).toBe(false);
+      expect(creditStore.getAccount(seededKey)!.balanceMicroUsd).toBe(balBeforePoly503);
+      failPolymarket = false;
+
+      // -----------------------------------------------------------------------
+      // (2) POST /api/v1/perp-liquidation-radar ($0.008 USDC)
+      // -----------------------------------------------------------------------
+      const perpUnpaid = await fetch(`${p1Url}/api/v1/perp-liquidation-radar`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ symbols: ["BTC", "SOL"] }),
+      });
+      expect(perpUnpaid.status).toBe(402);
+
+      const perpGet = await fetch(`${p1Url}/api/v1/perp-liquidation-radar`);
+      expect(perpGet.status).toBe(405);
+
+      // Paid 200 + alias normalizer (`ticker` -> `symbols`)
+      const perpPaid = await fetch(`${p1Url}/api/v1/perp-liquidation-radar`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-API-Key": seededKey },
+        body: JSON.stringify({ ticker: "BTC,SOL,ETH" }),
+      });
+      expect(perpPaid.status).toBe(200);
+      const perpJson = (await perpPaid.json()) as {
+        service: string;
+        count: number;
+        topShock: { symbol: string; liquidationRiskScore: number; squeezeDirection: string };
+        signals: Array<{
+          symbol: string;
+          liquidationRiskScore: number;
+          squeezeDirection: string;
+          estimatedLongLiqClusterUsd: number;
+          estimatedShortLiqClusterUsd: number;
+          annualizedAprPct: number;
+        }>;
+        ed25519Attestation?: { algorithm: string };
+      };
+      expect(perpJson.service).toBe("perp-liquidation-radar");
+      expect(perpJson.count).toBe(3);
+      const btcSig = perpJson.signals.find((s) => s.symbol === "BTC")!;
+      const solSig = perpJson.signals.find((s) => s.symbol === "SOL")!;
+      const ethSig = perpJson.signals.find((s) => s.symbol === "ETH")!;
+      expect(btcSig.squeezeDirection).toBe("LONG_FLUSH");
+      expect(btcSig.estimatedLongLiqClusterUsd).toBeGreaterThan(btcSig.estimatedShortLiqClusterUsd);
+      expect(solSig.squeezeDirection).toBe("SHORT_SQUEEZE");
+      expect(solSig.estimatedShortLiqClusterUsd).toBeGreaterThan(solSig.estimatedLongLiqClusterUsd);
+      expect(ethSig.squeezeDirection).toBe("BALANCED");
+      expect(perpJson.topShock.liquidationRiskScore).toBeGreaterThanOrEqual(50);
+      expect(perpJson.ed25519Attestation?.algorithm).toBe("Ed25519");
+
+      // Paid-on-Proof 503 ($0 charge) when OKX upstream fails
+      const balBeforePerp503 = creditStore.getAccount(seededKey)!.balanceMicroUsd;
+      failOkx = true;
+      const perp503 = await fetch(`${p1Url}/api/v1/perp-liquidation-radar`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-API-Key": seededKey },
+        body: JSON.stringify({ symbols: ["BTC"] }),
+      });
+      expect(perp503.status).toBe(503);
+      expect(creditStore.getAccount(seededKey)!.balanceMicroUsd).toBe(balBeforePerp503);
+      failOkx = false;
+
+      // -----------------------------------------------------------------------
+      // (3) Webhooks: SSRF rejection, subscribe, list, HMAC delivery + $0.002 deduction, delete
+      // -----------------------------------------------------------------------
+      const whNoKey = await fetch(`${p1Url}/api/v1/webhooks/subscribe`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ callbackUrl: "https://example.com/hook", eventType: "cex_arb", threshold: 15 }),
+      });
+      expect(whNoKey.status).toBe(401);
+
+      const whLowBal = await fetch(`${p1Url}/api/v1/webhooks/subscribe`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-API-Key": lowBalKey },
+        body: JSON.stringify({ callbackUrl: "https://example.com/hook", eventType: "cex_arb", threshold: 15 }),
+      });
+      expect(whLowBal.status).toBe(402);
+
+      // SSRF rejections
+      for (const badUrl of [
+        "http://127.0.0.1:8080/hook",
+        "http://169.254.169.254/latest/meta-data",
+        "https://metadata.internal/hook",
+        "http://example.com/insecure-http",
+      ]) {
+        const badRes = await fetch(`${p1Url}/api/v1/webhooks/subscribe`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-API-Key": seededKey },
+          body: JSON.stringify({ callbackUrl: badUrl, eventType: "polymarket_arb", threshold: 1.0 }),
+        });
+        expect(badRes.status, `SSRF/HTTP URL should be rejected: ${badUrl}`).toBe(400);
+      }
+
+      // Valid HTTPS subscription
+      const whSubRes = await fetch(`${p1Url}/api/v1/webhooks/subscribe`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-API-Key": seededKey },
+        body: JSON.stringify({
+          callbackUrl: "https://example.com/baseguard-hook",
+          eventType: "polymarket_arb",
+          threshold: 1.5,
+          signingSecret: "supersecret_signing_key_123",
+        }),
+      });
+      expect(whSubRes.status).toBe(201);
+      const whSubJson = (await whSubRes.json()) as {
+        id: string;
+        callbackUrl: string;
+        eventType: string;
+        threshold: number;
+        pricePerEventUsd: string;
+        active: boolean;
+      };
+      expect(whSubJson.id).toMatch(/^wh_/);
+      expect(whSubJson.pricePerEventUsd).toBe("$0.002");
+      expect(whSubJson.active).toBe(true);
+
+      // GET /list
+      const whListRes = await fetch(`${p1Url}/api/v1/webhooks/list`, {
+        headers: { "X-API-Key": seededKey },
+      });
+      expect(whListRes.status).toBe(200);
+      const whListJson = (await whListRes.json()) as { count: number; subscriptions: Array<{ id: string }> };
+      expect(whListJson.count).toBe(1);
+      expect(whListJson.subscriptions[0].id).toBe(whSubJson.id);
+
+      // HMAC delivery + $0.002 balance deduction
+      const balBeforeHook = creditStore.getAccount(seededKey)!.balanceMicroUsd;
+      let capturedSig = "";
+      let capturedBody = "";
+      const deliveryResult = await evaluateAndDeliverWebhooks({
+        store: webhookStore,
+        creditStore,
+        event: {
+          eventType: "polymarket_arb",
+          metricValue: 3.6,
+          payload: { marketId: "poly-surebet-1", netEdgePct: 3.6 },
+        },
+        dnsLookup: async () => [{ address: "93.184.216.34", family: 4 }],
+        fetchImpl: async (_url, init) => {
+          const headers = (init?.headers ?? {}) as Record<string, string>;
+          capturedSig = headers["X-BaseGuard-Webhook-Signature"] ?? "";
+          capturedBody = String(init?.body ?? "");
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        },
+      });
+      expect(deliveryResult.matched).toBe(1);
+      expect(deliveryResult.delivered).toBe(1);
+      expect(capturedSig).toBe(computeWebhookSignature("supersecret_signing_key_123", capturedBody));
+      expect(balBeforeHook - creditStore.getAccount(seededKey)!.balanceMicroUsd).toBe(2_000);
+
+      // DELETE /:id (another key cannot delete -> 404; owner deletes -> 200; repeat -> 404)
+      const whDelOther = await fetch(`${p1Url}/api/v1/webhooks/${whSubJson.id}`, {
+        method: "DELETE",
+        headers: { "X-API-Key": otherKey },
+      });
+      expect(whDelOther.status).toBe(404);
+
+      const whDelOwner = await fetch(`${p1Url}/api/v1/webhooks/${whSubJson.id}`, {
+        method: "DELETE",
+        headers: { "X-API-Key": seededKey },
+      });
+      expect(whDelOwner.status).toBe(200);
+      const whDelAgain = await fetch(`${p1Url}/api/v1/webhooks/${whSubJson.id}`, {
+        method: "DELETE",
+        headers: { "X-API-Key": seededKey },
+      });
+      expect(whDelAgain.status).toBe(404);
+
+      // -----------------------------------------------------------------------
+      // (4) POST /api/v1/credits/claim-referral (EIP-191 signature + min $1 + anti-double-claim)
+      // -----------------------------------------------------------------------
+      const canonicalMsg = `BaseGuard Referral Claim: ${refAccount.address.toLowerCase()}`;
+      const validSig = await refAccount.signMessage({ message: canonicalMsg });
+      const wrongSig = await otherAccount.signMessage({ message: canonicalMsg });
+
+      // Invalid signature -> 403
+      const badSigRes = await fetch(`${p1Url}/api/v1/credits/claim-referral`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ wallet: refAccount.address, signature: wrongSig }),
+      });
+      expect(badSigRes.status).toBe(403);
+
+      // Valid signature but <$1.00 balance ($0.50 earned) -> 400
+      cashbackLedger.recordReferral(refAccount.address, 5_000_000); // 10% = 500,000 micro-USDC ($0.50)
+      const lowRefRes = await fetch(`${p1Url}/api/v1/credits/claim-referral`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ wallet: refAccount.address, signature: validSig }),
+      });
+      expect(lowRefRes.status).toBe(400);
+      const lowRefJson = (await lowRefRes.json()) as { error: string };
+      expect(lowRefJson.error).toBe("INSUFFICIENT_REFERRAL_BALANCE");
+
+      // Top up referral earnings past $1.00 ($1.50 total) -> 201 & mints bg_live_ key
+      cashbackLedger.recordReferral(refAccount.address, 10_000_000); // +$1.00 -> total $1.50
+      const claimOkRes = await fetch(`${p1Url}/api/v1/credits/claim-referral`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ wallet: refAccount.address, signature: validSig }),
+      });
+      expect(claimOkRes.status).toBe(201);
+      const claimOkJson = (await claimOkRes.json()) as {
+        ok: boolean;
+        apiKey: string;
+        claimedUsd: string;
+        balanceUsd: string;
+      };
+      expect(claimOkJson.ok).toBe(true);
+      expect(claimOkJson.apiKey).toMatch(/^bg_live_/);
+      expect(claimOkJson.claimedUsd).toBe("1.500000");
+      expect(claimOkJson.balanceUsd).toBe("1.500000");
+
+      // Second claim attempt -> prevented (400 INSUFFICIENT_REFERRAL_BALANCE)
+      const doubleClaimRes = await fetch(`${p1Url}/api/v1/credits/claim-referral`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ wallet: refAccount.address, signature: validSig }),
+      });
+      expect(doubleClaimRes.status).toBe(400);
+
+      // -----------------------------------------------------------------------
+      // (5) Remote MCP /mcp exposes both new tools (36 total)
+      // -----------------------------------------------------------------------
+      const mcpList = await fetch(`${p1Url}/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+      expect(mcpList.status).toBe(200);
+      const mcpListJson = (await mcpList.json()) as {
+        result: { tools: Array<{ name: string; description: string }> };
+      };
+      expect(mcpListJson.result.tools.length).toBe(36);
+      const names = new Set(mcpListJson.result.tools.map((t) => t.name));
+      expect(names.has("polymarket_arb_detector")).toBe(true);
+      expect(names.has("perp_liquidation_radar")).toBe(true);
+    } finally {
+      clearP1SwrCacheForTests();
+      await new Promise<void>((resolvePromise) => p1Server.close(() => resolvePromise()));
+      await p1Fac.close();
+      rmSync(p1TempDir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it("P1 Review Hardening: DNS-rebinding & redirect SSRF, webhook auto-pause & cap, SWR timers, multi-suffix symbols, and concurrent referral claims", async () => {
+    clearP1SwrCacheForTests();
+    const hTempDir = mkdtempSync(join(tmpdir(), "x402-p1-hardening-"));
+    const hFac = await startLocalFacilitator({ network: "base-sepolia" });
+    const payToWallet = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+
+    const refPrivKey = generatePrivateKey();
+    const refAccount = privateKeyToAccount(refPrivKey);
+
+    let dnsMode: "public" | "loopback" | "metadata" = "public";
+    const mockDnsLookup = async (_host: string) => {
+      if (dnsMode === "loopback") return [{ address: "127.0.0.1", family: 4 }];
+      if (dnsMode === "metadata") return [{ address: "169.254.169.254", family: 4 }];
+      return [{ address: "93.184.216.34", family: 4 }];
+    };
+
+    const okxFetch: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/public/funding-rate")) {
+        return new Response(JSON.stringify({ data: [{ fundingRate: "0.0005" }] }), { status: 200 });
+      }
+      if (url.includes("/public/open-interest")) {
+        return new Response(JSON.stringify({ data: [{ oiCcy: "10000" }] }), { status: 200 });
+      }
+      if (url.includes("/market/ticker")) {
+        return new Response(
+          JSON.stringify({ data: [{ last: "95000", open24h: "97000", high24h: "98000", low24h: "94000" }] }),
+          { status: 200 }
+        );
+      }
+      return new Response("Not Found", { status: 404 });
+    };
+
+    const hConfig = loadConfig({
+      PORT: "0",
+      NODE_ENV: "test",
+      X402_NETWORK: "base-sepolia",
+      X402_PAY_TO: payToWallet,
+      X402_FACILITATOR_URL: hFac.url,
+      METRICS_LOG_PATH: join(hTempDir, "metrics.json"),
+      BASE_RPC_URL: "http://127.0.0.1:1",
+    });
+
+    const { app: hApp, webhookStore, creditStore, cashbackLedger } = createApp({
+      config: hConfig,
+      outboundFetch: okxFetch,
+      dnsLookup: mockDnsLookup,
+    });
+
+    const hServer = await new Promise<Server>((resolvePromise) => {
+      const s = hApp.listen(0, "127.0.0.1", () => resolvePromise(s));
+    });
+    const hAddr = hServer.address();
+    if (!hAddr || typeof hAddr === "string") throw new Error("Failed to bind hardening test server");
+    const hUrl = `http://127.0.0.1:${hAddr.port}`;
+
+    try {
+      const fundedKey = creditStore.creditReferralReward({ amountMicroUsd: 500_000 }).apiKey;
+
+      // (1) Multi-suffix perp symbol normalization (BTC-USDT-SWAP, ETH-USD-PERP)
+      const multiSuffixRes = await fetch(`${hUrl}/api/v1/perp-liquidation-radar`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-API-Key": fundedKey },
+        body: JSON.stringify({ symbols: ["BTC-USDT-SWAP", "ETH-USD-PERP"] }),
+      });
+      expect(multiSuffixRes.status).toBe(200);
+      const multiSuffixJson = (await multiSuffixRes.json()) as {
+        count: number;
+        signals: Array<{ symbol: string }>;
+      };
+      expect(multiSuffixJson.count).toBe(2);
+      expect(new Set(multiSuffixJson.signals.map((s) => s.symbol))).toEqual(new Set(["BTC", "ETH"]));
+
+      // (2) DNS-rebinding SSRF rejection on POST /api/v1/webhooks/subscribe
+      dnsMode = "loopback";
+      const rebindLoopback = await fetch(`${hUrl}/api/v1/webhooks/subscribe`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-API-Key": fundedKey },
+        body: JSON.stringify({
+          callbackUrl: "https://rebind-attacker.example/hook",
+          eventType: "polymarket_arb",
+          threshold: 1.0,
+        }),
+      });
+      expect(rebindLoopback.status).toBe(400);
+
+      dnsMode = "metadata";
+      const rebindMeta = await fetch(`${hUrl}/api/v1/webhooks/subscribe`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-API-Key": fundedKey },
+        body: JSON.stringify({
+          callbackUrl: "https://meta-attacker.example/hook",
+          eventType: "polymarket_arb",
+          threshold: 1.0,
+        }),
+      });
+      expect(rebindMeta.status).toBe(400);
+      await expect(
+        validateWebhookCallbackUrlWithDns("https://meta-attacker.example/hook", mockDnsLookup)
+      ).rejects.toThrow(/DNS-rebinding/);
+      dnsMode = "public";
+
+      // (3) Redirect SSRF protection (redirect: "error") + auto-pause when balance hits $0.000
+      const exactBalKey = creditStore.creditReferralReward({ amountMicroUsd: 50_000 }).apiKey;
+      const subRes = await fetch(`${hUrl}/api/v1/webhooks/subscribe`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-API-Key": exactBalKey },
+        body: JSON.stringify({
+          callbackUrl: "https://hooks.example.com/events",
+          eventType: "polymarket_arb",
+          threshold: 1.0,
+          signingSecret: "webhook_secret_123456",
+        }),
+      });
+      expect(subRes.status).toBe(201);
+      const subJson = (await subRes.json()) as { id: string };
+
+      // Drain balance down to exactly $0.002 (2,000 micro-USD)
+      creditStore.charge(exactBalKey, 48_000);
+      expect(creditStore.getAccount(exactBalKey)!.balanceMicroUsd).toBe(2_000);
+
+      // Delivery #1: verify redirect: "error" is enforced, succeeds -> balance drops to 0 & auto-pauses
+      let seenRedirectMode: RequestRedirect | undefined;
+      const d1 = await evaluateAndDeliverWebhooks({
+        store: webhookStore,
+        creditStore,
+        event: { eventType: "polymarket_arb", metricValue: 2.5, payload: { id: "m1" } },
+        dnsLookup: mockDnsLookup,
+        fetchImpl: async (_url, init) => {
+          seenRedirectMode = init?.redirect;
+          return new Response("ok", { status: 200 });
+        },
+      });
+      expect(seenRedirectMode).toBe("error");
+      expect(d1.delivered).toBe(1);
+      expect(creditStore.getAccount(exactBalKey)!.balanceMicroUsd).toBe(0);
+      expect(webhookStore.getById(subJson.id)!.active).toBe(false);
+      expect(webhookStore.getById(subJson.id)!.pausedReason).toBe("INSUFFICIENT_BALANCE");
+
+      // Delivery #2: paused subscription is skipped (0 matched, 0 delivered)
+      const d2 = await evaluateAndDeliverWebhooks({
+        store: webhookStore,
+        creditStore,
+        event: { eventType: "polymarket_arb", metricValue: 5.0, payload: { id: "m2" } },
+        dnsLookup: mockDnsLookup,
+        fetchImpl: async () => new Response("ok", { status: 200 }),
+      });
+      expect(d2.matched).toBe(0);
+      expect(d2.delivered).toBe(0);
+
+      // (4) Per-API-key subscription cap (MAX_WEBHOOK_SUBSCRIPTIONS_PER_KEY = 25 -> 26th returns 429)
+      for (let i = 0; i < MAX_WEBHOOK_SUBSCRIPTIONS_PER_KEY; i++) {
+        const r = await fetch(`${hUrl}/api/v1/webhooks/subscribe`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-API-Key": fundedKey },
+          body: JSON.stringify({
+            callbackUrl: `https://hooks.example.com/sub-${i}`,
+            eventType: "cex_arb",
+            threshold: 10,
+          }),
+        });
+        expect(r.status).toBe(201);
+      }
+      const capRes = await fetch(`${hUrl}/api/v1/webhooks/subscribe`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-API-Key": fundedKey },
+        body: JSON.stringify({
+          callbackUrl: "https://hooks.example.com/sub-overflow",
+          eventType: "cex_arb",
+          threshold: 10,
+        }),
+      });
+      expect(capRes.status).toBe(429);
+
+      // (5) Referral claim with existingApiKey + concurrent double-claim race protection
+      const existingKey = creditStore.creditReferralReward({ amountMicroUsd: 200_000 }).apiKey;
+      cashbackLedger.recordReferral(refAccount.address, 12_000_000); // $1.20 cashback
+      const canonicalMsg = `BaseGuard Referral Claim: ${refAccount.address.toLowerCase()}`;
+      const validSig = await refAccount.signMessage({ message: canonicalMsg });
+
+      const [race1, race2] = await Promise.all([
+        fetch(`${hUrl}/api/v1/credits/claim-referral`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ wallet: refAccount.address, signature: validSig, existingApiKey: existingKey }),
+        }),
+        fetch(`${hUrl}/api/v1/credits/claim-referral`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ wallet: refAccount.address, signature: validSig, existingApiKey: existingKey }),
+        }),
+      ]);
+      const statuses = [race1.status, race2.status].sort();
+      expect(statuses).toEqual([201, 400]);
+      const winnerRes = race1.status === 201 ? race1 : race2;
+      const winnerJson = (await winnerRes.json()) as {
+        apiKey: string;
+        isNewKey: boolean;
+        balanceUsd: string;
+      };
+      expect(winnerJson.apiKey).toBe(existingKey);
+      expect(winnerJson.isNewKey).toBe(false);
+      expect(winnerJson.balanceUsd).toBe("1.400000"); // $0.20 + $1.20
+
+      // (6) True SWR background refresh + stale-if-error + canonical symbol cache key
+      vi.useFakeTimers();
+      try {
+        clearP1SwrCacheForTests();
+        let polyCalls = 0;
+        let polyDown = false;
+        const swrPolyFetch: typeof fetch = async () => {
+          polyCalls += 1;
+          if (polyDown) return new Response("down", { status: 503 });
+          return new Response(
+            JSON.stringify([
+              {
+                id: `m-${polyCalls}`,
+                question: `BTC surebet v${polyCalls}`,
+                slug: "btc-surebet",
+                outcomePrices: JSON.stringify(["0.45", "0.50"]),
+                liquidityNum: 50000,
+                volume24hr: 100000,
+              },
+            ]),
+            { status: 200 }
+          );
+        };
+
+        const p1 = await runPolymarketArbDetector({}, { fetchImpl: swrPolyFetch, bypassCache: false });
+        expect(p1.cacheHit).toBe(false);
+        expect(p1.staleServed).toBe(false);
+        expect(p1.topOpportunity?.marketId).toBe("m-1");
+
+        // Within 30s -> fresh cache hit
+        vi.advanceTimersByTime(15_000);
+        const p2 = await runPolymarketArbDetector({}, { fetchImpl: swrPolyFetch, bypassCache: false });
+        expect(p2.cacheHit).toBe(true);
+        expect(p2.staleServed).toBe(false);
+        expect(polyCalls).toBe(1);
+
+        // Past 30s, within 120s -> returns stale immediately & refreshes in background
+        vi.advanceTimersByTime(20_000); // t=35s
+        const p3 = await runPolymarketArbDetector({}, { fetchImpl: swrPolyFetch, bypassCache: false });
+        expect(p3.cacheHit).toBe(true);
+        expect(p3.staleServed).toBe(true);
+        expect(p3.topOpportunity?.marketId).toBe("m-1");
+        await vi.advanceTimersByTimeAsync(0);
+        expect(polyCalls).toBe(2);
+
+        // Next call gets refreshed m-2 as fresh hit
+        const p4 = await runPolymarketArbDetector({}, { fetchImpl: swrPolyFetch, bypassCache: false });
+        expect(p4.cacheHit).toBe(true);
+        expect(p4.staleServed).toBe(false);
+        expect(p4.topOpportunity?.marketId).toBe("m-2");
+
+        // Past 120s + upstream down -> stale-if-error serves m-2
+        polyDown = true;
+        vi.advanceTimersByTime(130_000);
+        const p5 = await runPolymarketArbDetector({}, { fetchImpl: swrPolyFetch, bypassCache: false });
+        expect(p5.cacheHit).toBe(true);
+        expect(p5.staleServed).toBe(true);
+        expect(p5.topOpportunity?.marketId).toBe("m-2");
+
+        // Canonical sorted cache key on runPerpLiquidationRadar: ["ETH","BTC"] hits cache populated by ["BTC","ETH"]
+        let okxCalls = 0;
+        const countingOkxFetch: typeof fetch = async (input, init) => {
+          okxCalls += 1;
+          return okxFetch(input, init);
+        };
+        const rA = await runPerpLiquidationRadar(
+          { symbols: ["BTC", "ETH"] },
+          { fetchImpl: countingOkxFetch, bypassCache: false }
+        );
+        expect(rA.cacheHit).toBe(false);
+        const callsAfterA = okxCalls;
+        const rB = await runPerpLiquidationRadar(
+          { symbols: ["ETH", "BTC"] },
+          { fetchImpl: countingOkxFetch, bypassCache: false }
+        );
+        expect(rB.cacheHit).toBe(true);
+        expect(okxCalls).toBe(callsAfterA);
+      } finally {
+        vi.useRealTimers();
+        clearP1SwrCacheForTests();
+      }
+    } finally {
+      await new Promise<void>((resolvePromise) => hServer.close(() => resolvePromise()));
+      await hFac.close();
+      rmSync(hTempDir, { recursive: true, force: true });
     }
   }, 30_000);
 });

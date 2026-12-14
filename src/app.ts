@@ -12,6 +12,7 @@ import {
   parseUsdToMicroUsd,
   verifyBaseUsdcDepositTx,
   verifyPayerOwnershipSignature,
+  verifyReferralClaimSignature,
 } from "./credits.js";
 import {
   PRE_TRADE_BUNDLE_ATOMIC_USDC,
@@ -20,6 +21,19 @@ import {
   PreTradeBundleRequestSchema,
   runPreTradeBundle,
 } from "./pre-trade-bundle.js";
+import {
+  PERP_LIQUIDATION_RADAR_ATOMIC_USDC,
+  PERP_LIQUIDATION_RADAR_PATH,
+  PERP_LIQUIDATION_RADAR_PRICE_USD,
+  POLYMARKET_ARB_DETECTOR_ATOMIC_USDC,
+  POLYMARKET_ARB_DETECTOR_PATH,
+  POLYMARKET_ARB_DETECTOR_PRICE_USD,
+  PerpLiquidationRadarRequestSchema,
+  PolymarketArbDetectorRequestSchema,
+  runPerpLiquidationRadar,
+  runPolymarketArbDetector,
+} from "./p1-alpha-services.js";
+import { registerWebhookEngine, type WebhookStore } from "./webhooks.js";
 import { resolvePersistentFilePath } from "./storage.js";
 import {
   LLM_CHAT_DESCRIPTION,
@@ -337,6 +351,9 @@ export function createApp(options: CreateAppOptions): {
   app: Express;
   metrics: MetricsTracker;
   cache: OracleCache;
+  webhookStore: WebhookStore;
+  creditStore: PrepaidCreditStore;
+  cashbackLedger: CashbackLedger;
 } {
   const { config } = options;
   const inspector =
@@ -417,6 +434,8 @@ export function createApp(options: CreateAppOptions): {
     [PDF_TO_MARKDOWN_PATH]: 3_000,
     [LLM_CHAT_PATH]: 3_000,
     [PRE_TRADE_BUNDLE_PATH]: PRE_TRADE_BUNDLE_ATOMIC_USDC,
+    [POLYMARKET_ARB_DETECTOR_PATH]: POLYMARKET_ARB_DETECTOR_ATOMIC_USDC,
+    [PERP_LIQUIDATION_RADAR_PATH]: PERP_LIQUIDATION_RADAR_ATOMIC_USDC,
     ...Object.fromEntries(UTILITY_AI_SPECS.map((s) => [s.path, s.priceAtomicUsdc])),
   };
   const paidGetPaths = new Set(UTILITY_AI_SPECS.filter((s) => s.method === "GET").map((s) => s.path));
@@ -440,7 +459,7 @@ export function createApp(options: CreateAppOptions): {
   // CORS + Agent-friendly discovery + Hardened HTTP Security Headers
   app.use((req: Request, res: Response, next: NextFunction) => {
     res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
     res.setHeader(
       "Access-Control-Allow-Headers",
       "Content-Type, Authorization, X-API-Key, X-PAYMENT, PAYMENT-SIGNATURE, X-PAYMENT-ETH-TX, Idempotency-Key, X-RapidAPI-Key, X-RapidAPI-Host, X-RapidAPI-Proxy-Secret"
@@ -902,6 +921,24 @@ export function createApp(options: CreateAppOptions): {
         address: config.networkMeta.usdcAddress,
         chain: config.network,
         tradeSizeUsd: 1000,
+      },
+    },
+    {
+      path: POLYMARKET_ARB_DETECTOR_PATH,
+      priceUsd: POLYMARKET_ARB_DETECTOR_PRICE_USD,
+      exampleBody: {
+        query: "bitcoin",
+        minLiquidityUsd: 5000,
+        minEdgePct: 0.2,
+        limit: 15,
+      },
+    },
+    {
+      path: PERP_LIQUIDATION_RADAR_PATH,
+      priceUsd: PERP_LIQUIDATION_RADAR_PRICE_USD,
+      exampleBody: {
+        symbols: ["BTC", "ETH", "SOL", "DOGE"],
+        minRiskScore: 0,
       },
     },
     ...UTILITY_AI_SPECS.filter((s) => s.method === "POST").map((s) => ({
@@ -1599,6 +1636,32 @@ ${entries}
               },
             },
             {
+              name: "polymarket_arb_detector",
+              description: `USE WHEN hunting Polymarket binary prediction market surebets (YES+NO < $0.995), overpriced books (YES+NO > $1.005), or high-volatility spread dislocations. Entities: Polymarket active binary event markets (crypto, macro, politics, sports). Returns: {scannedMarkets, opportunityCount, topOpportunity, opportunities[{question, yesPrice, noPrice, arbType, grossEdgePct, netEdgePct, maxSizeHintUsd, liquidityUsd, volume24hUsd, url}], ed25519Attestation}. SLA: <140ms SWR cached (30s fresh / 120s stale), Paid-on-Proof 503. Cost: ${POLYMARKET_ARB_DETECTOR_PRICE_USD} USDC.`,
+              inputSchema: {
+                type: "object",
+                properties: {
+                  query: { type: "string", description: "Optional topic/keyword filter (e.g. bitcoin, fed, election)" },
+                  minLiquidityUsd: { type: "number", default: 5000, description: "Minimum market liquidity in USD" },
+                  minEdgePct: { type: "number", default: 0.2, description: "Minimum net edge % after 0.5% fee estimate" },
+                  limit: { type: "number", default: 15, minimum: 1, maximum: 40, description: "Max opportunities returned" },
+                },
+                examples: [{ query: "bitcoin", minLiquidityUsd: 5000, minEdgePct: 0.2, limit: 15 }],
+              },
+            },
+            {
+              name: "perp_liquidation_radar",
+              description: `USE WHEN detecting imminent perpetual futures liquidation cascades, short-squeeze or long-flush crowding, and estimated liquidation clusters above/below mark. Entities: BTC, ETH, SOL, DOGE, XRP, BNB, AVAX, SUI perpetual swaps. Returns: {count, topShock, signals[{symbol, liquidationRiskScore, squeezeDirection, estimatedLongLiqClusterUsd, estimatedShortLiqClusterUsd, fundingRatePct, annualizedAprPct, openInterestBase, priceUsd, change24hPct, actionableSignal}], ed25519Attestation}. SLA: <150ms SWR cached, Paid-on-Proof 503. Cost: ${PERP_LIQUIDATION_RADAR_PRICE_USD} USDC.`,
+              inputSchema: {
+                type: "object",
+                properties: {
+                  symbols: { type: "array", items: { type: "string" }, description: "Up to 12 perp symbols (default BTC,ETH,SOL,DOGE,XRP,BNB,AVAX,SUI)" },
+                  minRiskScore: { type: "number", default: 0, minimum: 0, maximum: 100, description: "Minimum liquidationRiskScore (0-100)" },
+                },
+                examples: [{ symbols: ["BTC", "ETH", "SOL", "DOGE"], minRiskScore: 0 }],
+              },
+            },
+            {
               name: "market_technical_signals",
               description: `USE WHEN sizing crypto entries/exits with deterministic technical indicators on 15m/1H/4H/1D candles. Entities: BTC, ETH, SOL, DOGE, XRP & major CEX pairs. Returns: {signal, score, confidence, indicators{rsi14, ema20, ema50, macd, bollingerPercentB, atrPct}, levels{support20, resistance20}, ed25519Attestation}. SLA: <120ms SWR cached. Cost: $0.003 USDC.`,
               inputSchema: {
@@ -1803,6 +1866,8 @@ ${entries}
         pdf_to_markdown: { endpoint: PDF_TO_MARKDOWN_PATH, price: "$0.003" },
         llm_chat: { endpoint: LLM_CHAT_PATH, price: LLM_CHAT_PRICE_USD },
         pre_trade_bundle: { endpoint: PRE_TRADE_BUNDLE_PATH, price: PRE_TRADE_BUNDLE_PRICE_USD },
+        polymarket_arb_detector: { endpoint: POLYMARKET_ARB_DETECTOR_PATH, price: POLYMARKET_ARB_DETECTOR_PRICE_USD },
+        perp_liquidation_radar: { endpoint: PERP_LIQUIDATION_RADAR_PATH, price: PERP_LIQUIDATION_RADAR_PRICE_USD },
       };
       if (toolName && toolName in paidMcpToolMap) {
         const { endpoint, price } = paidMcpToolMap[toolName];
@@ -2453,6 +2518,74 @@ ${entries}
     });
   });
 
+  app.post("/api/v1/credits/claim-referral", async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as {
+      wallet?: unknown;
+      signature?: unknown;
+      existingApiKey?: unknown;
+    };
+    const wallet = typeof body.wallet === "string" ? body.wallet.trim() : "";
+    const signature = typeof body.signature === "string" ? body.signature.trim() : "";
+    const existingApiKey =
+      typeof body.existingApiKey === "string" && body.existingApiKey.trim().startsWith("bg_live_")
+        ? body.existingApiKey.trim()
+        : undefined;
+
+    if (!wallet || !signature) {
+      res.status(400).json({
+        error: "MISSING_WALLET_OR_SIGNATURE",
+        message: 'Provide { "wallet": "0x...", "signature": "0x..." } signed over "BaseGuard Referral Claim: <lowercase_wallet>".',
+      });
+      return;
+    }
+
+    const sigCheck = await verifyReferralClaimSignature({ wallet, signature });
+    if (!sigCheck.ok) {
+      res.status(sigCheck.code === "INVALID_WALLET" || sigCheck.code === "INVALID_SIGNATURE_FORMAT" ? 400 : 403).json({
+        error: sigCheck.code,
+        message: sigCheck.message,
+      });
+      return;
+    }
+
+    const claim = cashbackLedger.claimReferralBalance(wallet, 1_000_000);
+    if (!claim.ok) {
+      res.status(400).json({
+        error: "INSUFFICIENT_REFERRAL_BALANCE",
+        message: `Claimable referral cashback ($${(claim.claimableMicroUsdc / 1_000_000).toFixed(6)}) is below the $1.00 minimum claim threshold.`,
+        wallet,
+        claimableUsd: (claim.claimableMicroUsdc / 1_000_000).toFixed(6),
+        minimumClaimUsd: "1.000000",
+      });
+      return;
+    }
+
+    const issued = creditStore.creditReferralReward({
+      amountMicroUsd: claim.claimedMicroUsdc,
+      existingApiKey,
+    });
+
+    res.status(201).json({
+      ok: true,
+      wallet,
+      signatureVerified: true,
+      claimedUsd: (claim.claimedMicroUsdc / 1_000_000).toFixed(6),
+      apiKey: issued.apiKey,
+      keyPrefix: issued.keyPrefix,
+      isNewKey: issued.isNewKey,
+      balanceUsd: (issued.balanceMicroUsd / 1_000_000).toFixed(6),
+      usage: `Pass header "X-API-Key: ${issued.apiKey}" on any POST /api/v1/* endpoint.`,
+    });
+  });
+
+  // Webhook / Event Subscription Engine (POST /subscribe, GET /list, DELETE /:id)
+  const { webhookStore } = registerWebhookEngine(app, {
+    dataDir,
+    creditStore,
+    dnsLookup: options.dnsLookup,
+    fetchImpl: options.outboundFetch,
+  });
+
   app.get("/api/v1/credits/balance", (req: Request, res: Response) => {
     const rawKey = extractApiKeyFromReq(req);
     if (!rawKey) {
@@ -2670,6 +2803,8 @@ ${entries}
     [PDF_TO_MARKDOWN_PATH]: "$0.003",
     [LLM_CHAT_PATH]: LLM_CHAT_PRICE_USD,
     [PRE_TRADE_BUNDLE_PATH]: PRE_TRADE_BUNDLE_PRICE_USD,
+    [POLYMARKET_ARB_DETECTOR_PATH]: POLYMARKET_ARB_DETECTOR_PRICE_USD,
+    [PERP_LIQUIDATION_RADAR_PATH]: PERP_LIQUIDATION_RADAR_PRICE_USD,
     ...Object.fromEntries(UTILITY_AI_SPECS.map((s) => [s.path, s.priceUsd])),
   };
 
@@ -3026,6 +3161,46 @@ ${entries}
             },
           },
           resource: `${config.publicBaseUrl}${PRE_TRADE_BUNDLE_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${POLYMARKET_ARB_DETECTOR_PATH}`]: {
+        price: POLYMARKET_ARB_DETECTOR_PRICE_USD,
+        network: config.network,
+        config: {
+          description:
+            "Polymarket Binary Surebet & Mispricing Arbitrage Detector scanning active binary markets for YES+NO < 0.995 surebets, overpriced books, and spread dislocations ranked by netEdgePct ($0.01 USDC).",
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: {
+            bodyType: "json",
+            bodyFields: {
+              query: { type: "string", required: false, description: "Optional topic filter" },
+              minLiquidityUsd: { type: "number", required: false, description: "Min liquidity USD (default 5000)" },
+              minEdgePct: { type: "number", required: false, description: "Min net edge % (default 0.2)" },
+              limit: { type: "number", required: false, description: "Max results (default 15, max 40)" },
+            },
+          },
+          resource: `${config.publicBaseUrl}${POLYMARKET_ARB_DETECTOR_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${PERP_LIQUIDATION_RADAR_PATH}`]: {
+        price: PERP_LIQUIDATION_RADAR_PRICE_USD,
+        network: config.network,
+        config: {
+          description:
+            "Perpetual Futures Liquidation Cluster & Squeeze Radar returning per-symbol liquidationRiskScore (0-100), squeezeDirection, estimated long/short liquidation clusters, funding APR, and topShock ($0.008 USDC).",
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: {
+            bodyType: "json",
+            bodyFields: {
+              symbols: { type: "array", required: false, description: "Perp symbols (default BTC,ETH,SOL,DOGE,XRP,BNB,AVAX,SUI)" },
+              minRiskScore: { type: "number", required: false, description: "Minimum liquidationRiskScore 0-100 (default 0)" },
+            },
+          },
+          resource: `${config.publicBaseUrl}${PERP_LIQUIDATION_RADAR_PATH}` as `${string}://${string}`,
         },
       },
       ...Object.fromEntries(
@@ -3638,6 +3813,41 @@ ${entries}
                 riskScore: 15,
                 priceUsd: 1.0,
                 liquidityUsd: 25000000,
+              },
+            },
+            [POLYMARKET_ARB_DETECTOR_PATH]: {
+              body: {
+                query: "bitcoin",
+                minLiquidityUsd: 5000,
+                minEdgePct: 0.2,
+                limit: 15,
+              },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                service: "polymarket-arb-detector",
+                opportunityCount: 2,
+                topOpportunity: {
+                  arbType: "BINARY_SUREBET",
+                  grossEdgePct: 3.1,
+                  netEdgePct: 2.6,
+                  maxSizeHintUsd: 2500,
+                },
+              },
+            },
+            [PERP_LIQUIDATION_RADAR_PATH]: {
+              body: {
+                symbols: ["BTC", "ETH", "SOL", "DOGE"],
+                minRiskScore: 0,
+              },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                service: "perp-liquidation-radar",
+                count: 4,
+                topShock: {
+                  symbol: "SOL",
+                  liquidationRiskScore: 78,
+                  squeezeDirection: "SHORT_SQUEEZE",
+                },
               },
             },
             ...Object.fromEntries(
@@ -5179,6 +5389,78 @@ ${entries}
     }
   });
 
+  // ---------------------------------------------------------------------------
+  // P1 Alpha #1: POST /api/v1/polymarket-arb-detector ($0.01 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(POLYMARKET_ARB_DETECTOR_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    const t0 = Date.now();
+    try {
+      const parsed = PolymarketArbDetectorRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Polymarket Arb Detector request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const result = await runPolymarketArbDetector(parsed.data, {
+        fetchImpl: options.outboundFetch,
+      });
+      res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+      res.setHeader("X-Oracle-Cache", result.cacheHit ? "HIT" : "MISS");
+      res.status(200).json(result);
+    } catch (err) {
+      if (err instanceof UpstreamDataUnavailableError) {
+        next(err);
+        return;
+      }
+      next(
+        new UpstreamDataUnavailableError(
+          "polymarket-arb-detector",
+          err instanceof Error ? err.message : "Polymarket Gamma API unavailable",
+          15
+        )
+      );
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // P1 Alpha #2: POST /api/v1/perp-liquidation-radar ($0.008 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(PERP_LIQUIDATION_RADAR_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    const t0 = Date.now();
+    try {
+      const parsed = PerpLiquidationRadarRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Perp Liquidation Radar request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const result = await runPerpLiquidationRadar(parsed.data, {
+        fetchImpl: options.outboundFetch,
+      });
+      res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+      res.setHeader("X-Oracle-Cache", result.cacheHit ? "HIT" : "MISS");
+      res.status(200).json(result);
+    } catch (err) {
+      if (err instanceof UpstreamDataUnavailableError) {
+        next(err);
+        return;
+      }
+      next(
+        new UpstreamDataUnavailableError(
+          "perp-liquidation-radar",
+          err instanceof Error ? err.message : "Perp liquidation feed unavailable",
+          15
+        )
+      );
+    }
+  });
+
   // Telegram Scanner, CEX Arb & Pro Subscription Bot webhook (/telegram/webhook)
   registerTelegramBot(app, { dataDir });
 
@@ -5205,5 +5487,5 @@ ${entries}
     });
   });
 
-  return { app, metrics, cache };
+  return { app, metrics, cache, webhookStore, creditStore, cashbackLedger };
 }

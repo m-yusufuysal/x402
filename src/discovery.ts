@@ -24,6 +24,14 @@ import {
   PRE_TRADE_BUNDLE_PATH,
   PRE_TRADE_BUNDLE_PRICE_USD,
 } from "./pre-trade-bundle.js";
+import {
+  PERP_LIQUIDATION_RADAR_ATOMIC_USDC,
+  PERP_LIQUIDATION_RADAR_PATH,
+  PERP_LIQUIDATION_RADAR_PRICE_USD,
+  POLYMARKET_ARB_DETECTOR_ATOMIC_USDC,
+  POLYMARKET_ARB_DETECTOR_PATH,
+  POLYMARKET_ARB_DETECTOR_PRICE_USD,
+} from "./p1-alpha-services.js";
 import { FEATURED_BASE_TOKENS } from "./web.js";
 import {
   ARB_SIMULATE_DESCRIPTION,
@@ -914,6 +922,64 @@ export function buildBazaarManifest(config: AppConfig) {
             chain: { type: "string", required: false, description: "Target chain: base | solana (auto-detected if omitted)" },
             symbol: { type: "string", required: false, description: "Optional token ticker symbol" },
             tradeSizeUsd: { type: "number", required: false, description: "Trade size in USD for slippage estimation (default 1000)" },
+          },
+        },
+      },
+      {
+        resource: `${config.publicBaseUrl}${POLYMARKET_ARB_DETECTOR_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description:
+          "USE WHEN scanning active Polymarket binary prediction markets for surebet mispricings (YES+NO < $0.995), overpriced books (YES+NO > $1.005), and high-volatility spread dislocations. Returns grossEdgePct, netEdgePct (after 0.5% fee estimate), arbType, maxSizeHintUsd, liquidityUsd, volume24hUsd, and direct market URL ($0.01 USDC via x402).",
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: POLYMARKET_ARB_DETECTOR_PRICE_USD,
+          maxAmountRequired: String(POLYMARKET_ARB_DETECTOR_ATOMIC_USDC),
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 140, attestation: "ed25519" },
+        inputSchema: {
+          type: "http",
+          method: "POST",
+          bodyType: "json",
+          bodyFields: {
+            query: { type: "string", required: false, description: "Optional topic/keyword filter (e.g. bitcoin, fed, election)" },
+            minLiquidityUsd: { type: "number", required: false, description: "Minimum market liquidity in USD (default 5000)" },
+            minEdgePct: { type: "number", required: false, description: "Minimum net edge % after 0.5% fee estimate (default 0.2)" },
+            limit: { type: "number", required: false, description: "Max opportunities returned (default 15, max 40)" },
+          },
+        },
+      },
+      {
+        resource: `${config.publicBaseUrl}${PERP_LIQUIDATION_RADAR_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description:
+          "USE WHEN detecting crowded perpetual futures positioning, short-squeeze or long-flush liquidation cascades, and estimated key liquidation clusters above/below mark across BTC, ETH, SOL, DOGE, XRP, BNB, AVAX & SUI. Returns liquidationRiskScore (0-100), squeezeDirection, estimatedLongLiqClusterUsd, estimatedShortLiqClusterUsd, fundingRatePct, annualizedAprPct, openInterestBase, priceUsd, and topShock ($0.008 USDC via x402).",
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: PERP_LIQUIDATION_RADAR_PRICE_USD,
+          maxAmountRequired: String(PERP_LIQUIDATION_RADAR_ATOMIC_USDC),
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 150, attestation: "ed25519" },
+        inputSchema: {
+          type: "http",
+          method: "POST",
+          bodyType: "json",
+          bodyFields: {
+            symbols: { type: "array", required: false, description: "Perp symbols (default BTC,ETH,SOL,DOGE,XRP,BNB,AVAX,SUI)" },
+            minRiskScore: { type: "number", required: false, description: "Minimum liquidationRiskScore 0-100 filter (default 0)" },
           },
         },
       },
@@ -2300,6 +2366,48 @@ export function buildOpenApiSpec(config: AppConfig) {
           },
         },
       },
+      [POLYMARKET_ARB_DETECTOR_PATH]: {
+        post: {
+          operationId: "polymarketArbDetector",
+          summary: "Polymarket Binary Surebet & Mispricing Arbitrage Detector ($0.01 USDC)",
+          description:
+            "Scans active Polymarket binary markets for YES+NO < 0.995 surebets, YES+NO > 1.005 overpriced books, and high-volatility spread dislocations sorted by netEdgePct descending.",
+          "x-x402-pricing": {
+            priceUsd: POLYMARKET_ARB_DETECTOR_PRICE_USD,
+            maxAmountRequired: String(POLYMARKET_ARB_DETECTOR_ATOMIC_USDC),
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          responses: {
+            "200": { description: "Ranked Polymarket arbitrage opportunities with net edge and sizing hints" },
+            "400": { description: "Invalid query or filter parameters" },
+            "402": { description: "HTTP 402 Payment Required" },
+            "503": { description: "Paid-on-Proof: upstream unavailable ($0 charged)" },
+          },
+        },
+      },
+      [PERP_LIQUIDATION_RADAR_PATH]: {
+        post: {
+          operationId: "perpLiquidationRadar",
+          summary: "Perpetual Futures Liquidation Cluster & Squeeze Radar ($0.008 USDC)",
+          description:
+            "Combines live perpetual swap funding rates, open interest, and 24h range to compute liquidationRiskScore (0-100), squeezeDirection (SHORT_SQUEEZE/LONG_FLUSH/BALANCED), and estimated long/short liquidation clusters.",
+          "x-x402-pricing": {
+            priceUsd: PERP_LIQUIDATION_RADAR_PRICE_USD,
+            maxAmountRequired: String(PERP_LIQUIDATION_RADAR_ATOMIC_USDC),
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          responses: {
+            "200": { description: "Per-symbol perpetual liquidation clusters, squeeze direction, and topShock" },
+            "400": { description: "Invalid symbol list or minRiskScore" },
+            "402": { description: "HTTP 402 Payment Required" },
+            "503": { description: "Paid-on-Proof: upstream unavailable ($0 charged)" },
+          },
+        },
+      },
       ...Object.fromEntries(
         UTILITY_AI_SPECS.map((spec) => [
           spec.path,
@@ -2495,6 +2603,16 @@ export function buildWellKnownX402(config: AppConfig) {
       whenToUse: "USE BEFORE ANY DEX SWAP OR SNIPE on Base or Solana to run Live Price + Token Risk/Honeypot Audit + DEX Slippage + Whale Flow in one atomic call ($0.006).",
       exampleRequest: { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", chain: "base", tradeSizeUsd: 1000 },
       exampleResponse: { tier: "pre-trade-bundle", verdict: "ALLOW", riskScore: 15, priceUsd: 1.0, liquidityUsd: 25000000 },
+    },
+    [POLYMARKET_ARB_DETECTOR_PATH]: {
+      whenToUse: "USE WHEN hunting Polymarket binary surebets (YES+NO < $0.995), overpriced books, or high-volatility spread dislocations ($0.01).",
+      exampleRequest: { query: "bitcoin", minLiquidityUsd: 5000, minEdgePct: 0.2, limit: 10 },
+      exampleResponse: { service: "polymarket-arb-detector", opportunityCount: 3, topOpportunity: { arbType: "BINARY_SUREBET", grossEdgePct: 3.1, netEdgePct: 2.6, maxSizeHintUsd: 2500 } },
+    },
+    [PERP_LIQUIDATION_RADAR_PATH]: {
+      whenToUse: "USE WHEN tracking crowded perpetual futures funding, short-squeeze/long-flush risk scores, and estimated long/short liquidation clusters ($0.008).",
+      exampleRequest: { symbols: ["BTC", "ETH", "SOL", "DOGE"], minRiskScore: 0 },
+      exampleResponse: { service: "perp-liquidation-radar", count: 4, topShock: { symbol: "SOL", liquidationRiskScore: 78, squeezeDirection: "SHORT_SQUEEZE" } },
     },
     ...Object.fromEntries(
       UTILITY_AI_SPECS.map((spec) => [

@@ -33,6 +33,12 @@ import {
   SOLANA_TOKEN_AUDIT_PATH,
 } from "./v110-services.js";
 import { PRE_TRADE_BUNDLE_PATH, PRE_TRADE_BUNDLE_PRICE_USD } from "./pre-trade-bundle.js";
+import {
+  PERP_LIQUIDATION_RADAR_PATH,
+  PERP_LIQUIDATION_RADAR_PRICE_USD,
+  POLYMARKET_ARB_DETECTOR_PATH,
+  POLYMARKET_ARB_DETECTOR_PRICE_USD,
+} from "./p1-alpha-services.js";
 
 export interface FeaturedBaseToken {
   symbol: string;
@@ -918,6 +924,8 @@ export function renderLandingHtml(
     { method: "POST", path: LAUNCH_RADAR_PATH, name: "Base New-Token Launch Radar", price: config.launchRadarPriceUsd, category: "trading", categoryLabel: "Trading & Alpha", desc: "Liquidity-filtered active Base launches with automatic flashloan-trap & safety screening.", sampleBody: { limit: 5, minLiquidityUsd: 10000 } },
     { method: "POST", path: WALLET_ALPHA_PATH, name: "Smart-Money & Whale Wallet Profiler", price: config.walletAlphaPriceUsd, category: "trading", categoryLabel: "Trading & Alpha", desc: "Classifies WHALE, ACTIVE_TRADER, SMART_ACCOUNT & FRESH_WALLET with live ETH/USDC balances.", sampleBody: { wallet: config.payTo, chain: "base" } },
     { method: "POST", path: PREDICTION_ODDS_PATH, name: "Prediction Market Odds", price: "$0.003", category: "trading", categoryLabel: "Trading & Alpha", desc: "Live prediction market implied yes/no probabilities, 24h volume & topic search.", sampleBody: { query: "bitcoin", limit: 5 } },
+    { method: "POST", path: POLYMARKET_ARB_DETECTOR_PATH, name: "Polymarket Binary Arb Detector", price: POLYMARKET_ARB_DETECTOR_PRICE_USD, category: "trading", categoryLabel: "Trading & Alpha", desc: "Detects Polymarket YES+NO surebets, overpriced books & spread dislocations ranked by net edge % after fees (SWR cached).", featured: true, sampleBody: { query: "bitcoin", minLiquidityUsd: 5000, minEdgePct: 0.2, limit: 10 } },
+    { method: "POST", path: PERP_LIQUIDATION_RADAR_PATH, name: "Perp Liquidation Cluster Radar", price: PERP_LIQUIDATION_RADAR_PRICE_USD, category: "trading", categoryLabel: "Trading & Alpha", desc: "Live perpetual futures funding + open interest liquidation risk score (0-100), squeeze direction & long/short cluster estimates.", featured: true, sampleBody: { symbols: ["BTC", "ETH", "SOL", "DOGE"], minRiskScore: 0 } },
     // AI, LLM & Web/PDF Data
     { method: "POST", path: LLM_CHAT_PATH, name: "Multi-Provider LLM Chat Router", price: LLM_CHAT_PRICE_USD, category: "ai", categoryLabel: "AI & LLM", desc: "API-key-free DeepSeek + free fallback LLM chat completions with Paid-on-Proof 503 protection.", featured: true, sampleBody: { model: "deepseek-chat", messages: [{ role: "user", content: "Summarize x402 in 1 sentence." }] } },
     { method: "POST", path: AGENT_WEB_SEARCH_PATH, name: "Agent Web Search", price: "$0.003", category: "data", categoryLabel: "RPC & Data", desc: "Live clean web search results formatted for autonomous research & RAG agents.", sampleBody: { query: "Base mainnet x402 protocol", maxResults: 5 } },

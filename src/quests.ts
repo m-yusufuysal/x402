@@ -151,6 +151,7 @@ export interface CashbackAccount {
   referredCalls: number;
   referredVolumeMicroUsdc: number;
   cashbackEarnedMicroUsdc: number;
+  claimedMicroUsdc?: number;
   lastActivityAt: string;
 }
 
@@ -224,15 +225,50 @@ export class CashbackLedger {
   }
 
   getAccount(wallet: string): CashbackAccount {
-    return (
-      this.accounts.get(wallet.toLowerCase()) ?? {
-        wallet,
-        referredCalls: 0,
-        referredVolumeMicroUsdc: 0,
-        cashbackEarnedMicroUsdc: 0,
-        lastActivityAt: new Date().toISOString(),
-      }
-    );
+    const found = this.accounts.get(wallet.toLowerCase());
+    if (found) {
+      return {
+        ...found,
+        claimedMicroUsdc: found.claimedMicroUsdc ?? 0,
+      };
+    }
+    return {
+      wallet,
+      referredCalls: 0,
+      referredVolumeMicroUsdc: 0,
+      cashbackEarnedMicroUsdc: 0,
+      claimedMicroUsdc: 0,
+      lastActivityAt: new Date().toISOString(),
+    };
+  }
+
+  getClaimableMicroUsdc(wallet: string): number {
+    const acct = this.accounts.get(wallet.toLowerCase());
+    if (!acct) return 0;
+    return Math.max(0, acct.cashbackEarnedMicroUsdc - (acct.claimedMicroUsdc ?? 0));
+  }
+
+  claimReferralBalance(
+    wallet: string,
+    minClaimMicroUsdc = 1_000_000
+  ):
+    | { ok: true; claimedMicroUsdc: number; totalClaimedMicroUsdc: number; remainingClaimableMicroUsdc: number }
+    | { ok: false; claimableMicroUsdc: number; minClaimMicroUsdc: number } {
+    const key = wallet.toLowerCase();
+    const acct = this.accounts.get(key);
+    const claimable = acct ? Math.max(0, acct.cashbackEarnedMicroUsdc - (acct.claimedMicroUsdc ?? 0)) : 0;
+    if (!acct || claimable < minClaimMicroUsdc) {
+      return { ok: false, claimableMicroUsdc: claimable, minClaimMicroUsdc };
+    }
+    acct.claimedMicroUsdc = (acct.claimedMicroUsdc ?? 0) + claimable;
+    acct.lastActivityAt = new Date().toISOString();
+    this.save();
+    return {
+      ok: true,
+      claimedMicroUsdc: claimable,
+      totalClaimedMicroUsdc: acct.claimedMicroUsdc,
+      remainingClaimableMicroUsdc: 0,
+    };
   }
 
   getTopReferrers(limit = 10): CashbackAccount[] {

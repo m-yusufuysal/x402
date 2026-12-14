@@ -194,8 +194,16 @@ export class PrepaidCreditStore {
     return this.accounts.get(hashApiKey(rawKey)) ?? null;
   }
 
+  getAccountByKeyHash(keyHash: string): ApiKeyAccount | null {
+    return this.accounts.get(keyHash) ?? null;
+  }
+
   charge(rawKey: string, costMicroUsd: number): { ok: boolean; balanceMicroUsd: number } {
-    const acct = this.accounts.get(hashApiKey(rawKey));
+    return this.chargeByKeyHash(hashApiKey(rawKey), costMicroUsd);
+  }
+
+  chargeByKeyHash(keyHash: string, costMicroUsd: number): { ok: boolean; balanceMicroUsd: number } {
+    const acct = this.accounts.get(keyHash);
     if (!acct) return { ok: false, balanceMicroUsd: 0 };
     if (acct.balanceMicroUsd < costMicroUsd) {
       return { ok: false, balanceMicroUsd: acct.balanceMicroUsd };
@@ -205,6 +213,57 @@ export class PrepaidCreditStore {
     acct.lastUsedAt = new Date().toISOString();
     this.save();
     return { ok: true, balanceMicroUsd: acct.balanceMicroUsd };
+  }
+
+  creditReferralReward(input: {
+    amountMicroUsd: number;
+    existingApiKey?: string;
+  }): {
+    apiKey: string;
+    keyPrefix: string;
+    creditedMicroUsd: number;
+    balanceMicroUsd: number;
+    isNewKey: boolean;
+  } {
+    const creditedMicroUsd = Math.max(0, Math.round(input.amountMicroUsd));
+    if (input.existingApiKey) {
+      const existingHash = hashApiKey(input.existingApiKey);
+      const acct = this.accounts.get(existingHash);
+      if (acct) {
+        acct.balanceMicroUsd += creditedMicroUsd;
+        acct.totalDepositedMicroUsd += creditedMicroUsd;
+        this.save();
+        return {
+          apiKey: input.existingApiKey,
+          keyPrefix: acct.keyPrefix,
+          creditedMicroUsd,
+          balanceMicroUsd: acct.balanceMicroUsd,
+          isNewKey: false,
+        };
+      }
+    }
+
+    const rawKey = `bg_live_${randomBytes(18).toString("hex")}`;
+    const keyHash = hashApiKey(rawKey);
+    const keyPrefix = rawKey.slice(0, 14);
+    const acct: ApiKeyAccount = {
+      keyHash,
+      keyPrefix,
+      balanceMicroUsd: creditedMicroUsd,
+      totalCalls: 0,
+      totalDepositedMicroUsd: creditedMicroUsd,
+      createdAt: new Date().toISOString(),
+      lastUsedAt: null,
+    };
+    this.accounts.set(keyHash, acct);
+    this.save();
+    return {
+      apiKey: rawKey,
+      keyPrefix,
+      creditedMicroUsd,
+      balanceMicroUsd: acct.balanceMicroUsd,
+      isNewKey: true,
+    };
   }
 
   refund(rawKey: string, costMicroUsd: number): void {
@@ -263,6 +322,50 @@ export async function verifyPayerOwnershipSignature(input: {
       ok: false,
       code: "INVALID_PAYER_SIGNATURE",
       message: "Failed to verify EIP-191 payer signature.",
+    };
+  }
+}
+
+export async function verifyReferralClaimSignature(input: {
+  wallet: string;
+  signature: string;
+}): Promise<{ ok: true; canonicalMessage: string } | { ok: false; code: string; message: string }> {
+  const wallet = input.wallet.trim();
+  if (!/^0x[a-fA-F0-9]{40}$/.test(wallet)) {
+    return {
+      ok: false,
+      code: "INVALID_WALLET",
+      message: "Provide a valid 0x-prefixed 40-hex EVM wallet address.",
+    };
+  }
+  const sig = input.signature.trim();
+  if (!/^0x[a-fA-F0-9]{130}$/.test(sig)) {
+    return {
+      ok: false,
+      code: "INVALID_SIGNATURE_FORMAT",
+      message: "Provide a valid 65-byte 0x-prefixed EIP-191 personal_sign signature.",
+    };
+  }
+  const canonicalMessage = `BaseGuard Referral Claim: ${wallet.toLowerCase()}`;
+  try {
+    const valid = await verifyMessage({
+      address: wallet as Hex,
+      message: canonicalMessage,
+      signature: sig as Hex,
+    });
+    if (!valid) {
+      return {
+        ok: false,
+        code: "INVALID_REFERRAL_SIGNATURE",
+        message: `EIP-191 signature does not match wallet ${wallet} over "${canonicalMessage}".`,
+      };
+    }
+    return { ok: true, canonicalMessage };
+  } catch {
+    return {
+      ok: false,
+      code: "INVALID_REFERRAL_SIGNATURE",
+      message: "Failed to verify EIP-191 referral claim signature.",
     };
   }
 }
