@@ -1,9 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { verifyMessage, type Hex } from "viem";
 
 const BASE_USDC_ADDRESS = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const TRANSFER_TOPIC =
   "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+const DEFAULT_MAX_DEPOSIT_AGE_SECONDS = 24 * 60 * 60; // 24 hours
 
 export interface CreditPlan {
   id: string;
@@ -112,9 +115,10 @@ export class PrepaidCreditStore {
   private save(): void {
     if (!this.persistPath) return;
     try {
+      mkdirSync(dirname(this.persistPath), { recursive: true });
       const state: PersistedCreditState = {
         accounts: Object.fromEntries(this.accounts.entries()),
-        redeemedTxHashes: Array.from(this.redeemedTxHashes.values()).slice(-5000),
+        redeemedTxHashes: Array.from(this.redeemedTxHashes.values()),
       };
       const tmp = `${this.persistPath}.tmp`;
       writeFileSync(tmp, JSON.stringify(state, null, 2), "utf8");
@@ -212,12 +216,65 @@ export class PrepaidCreditStore {
   }
 }
 
+export async function verifyPayerOwnershipSignature(input: {
+  payer: string;
+  txHash: string;
+  signature: string;
+  message?: string;
+}): Promise<{ ok: true } | { ok: false; code: string; message: string }> {
+  const sig = input.signature.trim();
+  if (!/^0x[a-fA-F0-9]{130}$/.test(sig)) {
+    return {
+      ok: false,
+      code: "INVALID_SIGNATURE_FORMAT",
+      message: "Provide a valid 65-byte 0x-prefixed EIP-191 personal_sign signature.",
+    };
+  }
+  const txLower = input.txHash.trim().toLowerCase();
+  const signedMessage =
+    typeof input.message === "string" && input.message.trim().length > 0
+      ? input.message.trim()
+      : `BaseGuard prepaid credit topup: ${txLower}`;
+
+  if (!signedMessage.toLowerCase().includes(txLower)) {
+    return {
+      ok: false,
+      code: "SIGNATURE_TX_MISMATCH",
+      message: `Signed message must include the deposit txHash (${txLower}).`,
+    };
+  }
+
+  try {
+    const valid = await verifyMessage({
+      address: input.payer as Hex,
+      message: signedMessage,
+      signature: sig as Hex,
+    });
+    if (!valid) {
+      return {
+        ok: false,
+        code: "INVALID_PAYER_SIGNATURE",
+        message: "EIP-191 signature does not match the on-chain USDC deposit payer wallet.",
+      };
+    }
+    return { ok: true };
+  } catch {
+    return {
+      ok: false,
+      code: "INVALID_PAYER_SIGNATURE",
+      message: "Failed to verify EIP-191 payer signature.",
+    };
+  }
+}
+
 export async function verifyBaseUsdcDepositTx(input: {
   txHash: string;
   payTo: string;
   rpcUrl?: string;
+  maxAgeSeconds?: number;
+  fetchImpl?: typeof fetch;
 }): Promise<
-  | { ok: true; depositedMicroUsd: number; payer: string; blockNumber: number }
+  | { ok: true; depositedMicroUsd: number; payer: string; blockNumber: number; blockTimestamp?: number }
   | { ok: false; code: string; message: string }
 > {
   const txHash = input.txHash.trim();
@@ -226,7 +283,8 @@ export async function verifyBaseUsdcDepositTx(input: {
   }
 
   const rpcUrl = input.rpcUrl || process.env.BASE_RPC_URL || "https://base-rpc.publicnode.com";
-  const res = await fetch(rpcUrl, {
+  const fetchFn = input.fetchImpl ?? fetch;
+  const res = await fetchFn(rpcUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -253,6 +311,44 @@ export async function verifyBaseUsdcDepositTx(input: {
   }
   if (receipt.status !== "0x1") {
     return { ok: false, code: "TX_REVERTED", message: "Transaction reverted on-chain." };
+  }
+
+  // Enforce max 24h block-age window when block timestamp is available from RPC
+  const maxAgeSeconds = input.maxAgeSeconds ?? DEFAULT_MAX_DEPOSIT_AGE_SECONDS;
+  let blockTimestamp: number | undefined;
+  if (receipt.blockNumber) {
+    try {
+      const blockRes = await fetchFn(rpcUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "eth_getBlockByNumber",
+          params: [receipt.blockNumber, false],
+        }),
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (blockRes.ok) {
+        const blockJson = (await blockRes.json()) as { result?: { timestamp?: string } | null };
+        if (blockJson.result?.timestamp) {
+          const tsSec = Number(BigInt(blockJson.result.timestamp));
+          if (Number.isFinite(tsSec) && tsSec > 0) {
+            blockTimestamp = tsSec;
+            const ageSec = Math.floor(Date.now() / 1000) - tsSec;
+            if (ageSec > maxAgeSeconds) {
+              return {
+                ok: false,
+                code: "TX_TOO_OLD",
+                message: `Deposit transaction is older than the ${Math.round(maxAgeSeconds / 3600)}-hour redemption window.`,
+              };
+            }
+          }
+        }
+      }
+    } catch {
+      // If block timestamp RPC lookup fails transiently, continue without blocking legitimate deposits
+    }
   }
 
   const targetPayTo = input.payTo.toLowerCase().replace(/^0x/, "").padStart(64, "0");
@@ -288,5 +384,6 @@ export async function verifyBaseUsdcDepositTx(input: {
     depositedMicroUsd: totalMicroUsd,
     payer,
     blockNumber: Number(BigInt(receipt.blockNumber || "0x0")),
+    ...(blockTimestamp !== undefined ? { blockTimestamp } : {}),
   };
 }

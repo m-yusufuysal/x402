@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import type { Express, Request, Response } from "express";
+import { resolvePersistentFilePath } from "./storage.js";
 import {
   runCexArbScanner,
   runCryptoMacroPulse,
@@ -97,6 +99,7 @@ class TelegramStateStore {
 
   private save(): void {
     try {
+      mkdirSync(dirname(this.persistPath), { recursive: true });
       const obj: TgPersistedState = {
         subscribers: Object.fromEntries(Array.from(this.subscribers.entries()).map(([k, v]) => [String(k), v])),
         redeemedTxHashes: Array.from(this.redeemedTxHashes),
@@ -574,10 +577,14 @@ function buildProMessage(isPro: boolean): string {
   );
 }
 
-export function registerTelegramBot(app: Express): void {
+export function registerTelegramBot(app: Express, options?: { dataDir?: string }): void {
   const token = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
   const webhookSecret = (process.env.TELEGRAM_WEBHOOK_SECRET || "").trim();
-  const statePath = process.env.TELEGRAM_STATE_PATH || "/tmp/baseguard-telegram-state.json";
+  const statePath = resolvePersistentFilePath(
+    process.env.TELEGRAM_STATE_PATH,
+    "baseguard-telegram-state.json",
+    options?.dataDir
+  );
   const store = new TelegramStateStore(statePath);
 
   async function dispatchCommand(

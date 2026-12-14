@@ -1,3 +1,6 @@
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+
 export interface AgentQuest {
   id: string;
   title: string;
@@ -154,6 +157,45 @@ export interface CashbackAccount {
 export class CashbackLedger {
   private readonly maxWallets = 5000;
   private readonly accounts = new Map<string, CashbackAccount>();
+  private readonly persistPath: string | null;
+
+  constructor(persistPath?: string) {
+    this.persistPath = persistPath?.trim() || null;
+    this.load();
+  }
+
+  private load(): void {
+    if (!this.persistPath || !existsSync(this.persistPath)) return;
+    try {
+      const raw = readFileSync(this.persistPath, "utf8");
+      const parsed = JSON.parse(raw) as { accounts?: Record<string, CashbackAccount> };
+      if (parsed.accounts && typeof parsed.accounts === "object") {
+        for (const [k, v] of Object.entries(parsed.accounts)) {
+          if (v && typeof v.cashbackEarnedMicroUsdc === "number") {
+            this.accounts.set(k.toLowerCase(), v);
+          }
+        }
+      }
+    } catch {
+      // Ignore corrupt/empty state on cold boot
+    }
+  }
+
+  private save(): void {
+    if (!this.persistPath) return;
+    try {
+      mkdirSync(dirname(this.persistPath), { recursive: true });
+      const tmp = `${this.persistPath}.tmp`;
+      writeFileSync(
+        tmp,
+        JSON.stringify({ accounts: Object.fromEntries(this.accounts.entries()) }, null, 2),
+        "utf8"
+      );
+      renameSync(tmp, this.persistPath);
+    } catch {
+      // Non-fatal in ephemeral containers
+    }
+  }
 
   recordReferral(referrerWallet: string, spentMicroUsdc: number): CashbackAccount {
     const key = referrerWallet.toLowerCase();
@@ -177,6 +219,7 @@ export class CashbackLedger {
     acct.referredVolumeMicroUsdc += spentMicroUsdc;
     acct.cashbackEarnedMicroUsdc += cashbackMicro;
     acct.lastActivityAt = new Date().toISOString();
+    this.save();
     return acct;
   }
 

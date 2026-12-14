@@ -8,9 +8,19 @@ import { RAVEN_LOGO_PNG } from "./logo-data.js";
 import {
   BASEGUARD_CREDIT_PLANS,
   PrepaidCreditStore,
+  computeCreditBonusMicroUsd,
   parseUsdToMicroUsd,
   verifyBaseUsdcDepositTx,
+  verifyPayerOwnershipSignature,
 } from "./credits.js";
+import {
+  PRE_TRADE_BUNDLE_ATOMIC_USDC,
+  PRE_TRADE_BUNDLE_PATH,
+  PRE_TRADE_BUNDLE_PRICE_USD,
+  PreTradeBundleRequestSchema,
+  runPreTradeBundle,
+} from "./pre-trade-bundle.js";
+import { resolvePersistentFilePath } from "./storage.js";
 import {
   LLM_CHAT_DESCRIPTION,
   LLM_CHAT_INPUT_SCHEMA,
@@ -101,7 +111,13 @@ import {
   runPdfToMarkdown,
   runSolanaTokenAudit,
 } from "./v110-services.js";
-import { registerBuyerRetentionEngine } from "./buyer-retention.js";
+import {
+  computeLoyaltyTier,
+  computeRebatePercent,
+  extractBuyerIdentity,
+  registerBuyerRetentionEngine,
+  type LoyaltyTier,
+} from "./buyer-retention.js";
 import { registerTelegramBot } from "./telegram-bot.js";
 import type { AppConfig } from "./config.js";
 import {
@@ -335,9 +351,10 @@ export function createApp(options: CreateAppOptions): {
       { [config.network]: config.rpcUrl },
       config.fallbackRpcUrls.length > 0 ? { [config.network]: config.fallbackRpcUrls } : undefined
     );
+  const dataDir = dirname(config.metricsLogPath);
   const ethReplayGuard =
     options.ethReplayGuard ??
-    new EthTxReplayGuard(join(dirname(config.metricsLogPath), "eth-replay-guard.jsonl"));
+    new EthTxReplayGuard(join(dataDir, "eth-replay-guard.jsonl"));
   const metrics = options.metrics ?? new MetricsTracker(config.metricsLogPath);
   const cache = options.cache ?? new OracleCache(config.cacheTtlMs);
   const recentFeed = new RecentFeedStore(50);
@@ -347,11 +364,20 @@ export function createApp(options: CreateAppOptions): {
     refillPerSecond: options.rateLimit?.free?.refillPerSecond ?? 5,
     maxTrackedIps: options.rateLimit?.free?.maxTrackedIps ?? 10_000,
   });
-  const paidRateLimiter = new TokenBucketRateLimiter({
-    capacity: options.rateLimit?.paid?.capacity ?? 120,
-    refillPerSecond: options.rateLimit?.paid?.refillPerSecond ?? 2,
-    maxTrackedIps: options.rateLimit?.paid?.maxTrackedIps ?? 10_000,
-  });
+  const paidOverrideLimiter = options.rateLimit?.paid
+    ? new TokenBucketRateLimiter({
+        capacity: options.rateLimit.paid.capacity ?? 120,
+        refillPerSecond: options.rateLimit.paid.refillPerSecond ?? 10,
+        maxTrackedIps: options.rateLimit.paid.maxTrackedIps ?? 10_000,
+      })
+    : null;
+  const paidTierLimiters: Record<LoyaltyTier | "FallbackIp", TokenBucketRateLimiter> = {
+    Bronze: new TokenBucketRateLimiter({ capacity: 60, refillPerSecond: 5, maxTrackedIps: 10_000 }),
+    Silver: new TokenBucketRateLimiter({ capacity: 120, refillPerSecond: 10, maxTrackedIps: 10_000 }),
+    Gold: new TokenBucketRateLimiter({ capacity: 220, refillPerSecond: 18, maxTrackedIps: 10_000 }),
+    Whale: new TokenBucketRateLimiter({ capacity: 360, refillPerSecond: 30, maxTrackedIps: 10_000 }),
+    FallbackIp: new TokenBucketRateLimiter({ capacity: 120, refillPerSecond: 10, maxTrackedIps: 10_000 }),
+  };
   const bootTime = Date.now();
   const attestationSigner = createAttestationSigner(
     config.publicBaseUrl,
@@ -362,44 +388,6 @@ export function createApp(options: CreateAppOptions): {
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
   app.use(express.json({ limit: "64kb" }));
-
-  // Buyer Retention, In-Band Cross-Sell, Loyalty & Universal Bot Alias Normalizer
-  registerBuyerRetentionEngine(app);
-
-  // CORS + Agent-friendly discovery + Hardened HTTP Security Headers
-  app.use((req: Request, res: Response, next: NextFunction) => {
-    res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-    res.setHeader(
-      "Access-Control-Allow-Headers",
-      "Content-Type, Authorization, X-API-Key, X-PAYMENT, PAYMENT-SIGNATURE, X-PAYMENT-ETH-TX, Idempotency-Key, X-RapidAPI-Key, X-RapidAPI-Host, X-RapidAPI-Proxy-Secret"
-    );
-    res.setHeader(
-      "Access-Control-Expose-Headers",
-      "PAYMENT-REQUIRED, X-PAYMENT-REQUIRED, WWW-Authenticate, X-PAYMENT-RESPONSE, PAYMENT-RESPONSE, X-Payment-Verified, X-BaseGuard-Schema-Valid, X-PAYMENT-RAIL, X-Attestation-Signature, X-Attestation-Key-Id, X-Attestation-Payload-Hash, X-Idempotency-Replayed, Idempotency-Key, x-markdown-tokens, Content-Signal, X-RateLimit-Limit, X-RateLimit-Remaining, Retry-After, X-Agent-Card, X-LLMs-Txt, X-x402-Bazaar, X-OpenAPI-Spec, X-Oracle-Latency-Ms, X-Oracle-Cache"
-    );
-    res.setHeader("X-Agent-Card", `${config.publicBaseUrl}/.well-known/agent-card.json`);
-    res.setHeader("X-LLMs-Txt", `${config.publicBaseUrl}/llms.txt`);
-    res.setHeader("X-x402-Bazaar", `${config.publicBaseUrl}/api/v1/bazaar.json`);
-    res.setHeader("X-OpenAPI-Spec", `${config.publicBaseUrl}/openapi.json`);
-    // Hardened HTTP Security Headers (CSP, HSTS, nosniff, Clickjacking & Cross-Origin isolation)
-    res.setHeader(
-      "Content-Security-Policy",
-      "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
-    );
-    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload");
-    res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("X-Frame-Options", "DENY");
-    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
-    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-    res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
-    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
-    if (req.method === "OPTIONS") {
-      res.status(204).end();
-      return;
-    }
-    next();
-  });
 
   const paidMicroUsdcMap: Record<string, number> = {
     [PAID_ENDPOINT_PATH]: config.priceAtomicUsdc,
@@ -428,30 +416,102 @@ export function createApp(options: CreateAppOptions): {
     [AGENT_WEB_SEARCH_PATH]: 3_000,
     [PDF_TO_MARKDOWN_PATH]: 3_000,
     [LLM_CHAT_PATH]: 3_000,
+    [PRE_TRADE_BUNDLE_PATH]: PRE_TRADE_BUNDLE_ATOMIC_USDC,
     ...Object.fromEntries(UTILITY_AI_SPECS.map((s) => [s.path, s.priceAtomicUsdc])),
   };
   const paidGetPaths = new Set(UTILITY_AI_SPECS.filter((s) => s.method === "GET").map((s) => s.path));
+  const isPaidRouteMatch = (methodUpper: string, normalizedPath: string): boolean =>
+    (methodUpper === "POST" || (methodUpper === "GET" && paidGetPaths.has(normalizedPath))) &&
+    normalizedPath in paidMicroUsdcMap;
   const utilityAiSpecByPath = new Map(UTILITY_AI_SPECS.map((s) => [s.path, s]));
-  const cashbackLedger = new CashbackLedger();
+  const cashbackLedger = new CashbackLedger(
+    resolvePersistentFilePath(process.env.CASHBACK_STATE_PATH, "baseguard-cashback.json", dataDir)
+  );
+  const creditStore = new PrepaidCreditStore(
+    resolvePersistentFilePath(process.env.CREDITS_STATE_PATH, "baseguard-credits.json", dataDir)
+  );
 
-  // Memory-Bounded Per-IP Token-Bucket Rate Limiter (Anti-DDoS & RPC Quota Protection)
+  // Buyer Retention, In-Band Cross-Sell, Loyalty & Universal Bot Alias Normalizer
+  const buyerRetention = registerBuyerRetentionEngine(app, {
+    dataDir,
+    isPaidEndpoint: isPaidRouteMatch,
+  });
+
+  // CORS + Agent-friendly discovery + Hardened HTTP Security Headers
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader(
+      "Access-Control-Allow-Headers",
+      "Content-Type, Authorization, X-API-Key, X-PAYMENT, PAYMENT-SIGNATURE, X-PAYMENT-ETH-TX, Idempotency-Key, X-RapidAPI-Key, X-RapidAPI-Host, X-RapidAPI-Proxy-Secret"
+    );
+    res.setHeader(
+      "Access-Control-Expose-Headers",
+      "PAYMENT-REQUIRED, X-PAYMENT-REQUIRED, WWW-Authenticate, X-PAYMENT-RESPONSE, PAYMENT-RESPONSE, X-Payment-Verified, X-BaseGuard-Schema-Valid, X-PAYMENT-RAIL, X-Attestation-Signature, X-Attestation-Key-Id, X-Attestation-Payload-Hash, X-Idempotency-Replayed, Idempotency-Key, x-markdown-tokens, Content-Signal, X-RateLimit-Limit, X-RateLimit-Remaining, Retry-After, X-Agent-Card, X-LLMs-Txt, X-x402-Bazaar, X-OpenAPI-Spec, X-Oracle-Latency-Ms, X-Oracle-Cache, X-BaseGuard-Loyalty-Tier, X-BaseGuard-Buyer-Calls, X-BaseGuard-Next-Action, X-BaseGuard-Credits-Remaining-Usd, X-BaseGuard-Rebate-Percent"
+    );
+    res.setHeader("X-Agent-Card", `${config.publicBaseUrl}/.well-known/agent-card.json`);
+    res.setHeader("X-LLMs-Txt", `${config.publicBaseUrl}/llms.txt`);
+    res.setHeader("X-x402-Bazaar", `${config.publicBaseUrl}/api/v1/bazaar.json`);
+    res.setHeader("X-OpenAPI-Spec", `${config.publicBaseUrl}/openapi.json`);
+    // Hardened HTTP Security Headers (CSP, HSTS, nosniff, Clickjacking & Cross-Origin isolation)
+    res.setHeader(
+      "Content-Security-Policy",
+      "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+    );
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    if (req.method === "OPTIONS") {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
+  // Memory-Bounded Buyer-Identity-Aware Tiered Token-Bucket Rate Limiter
   app.use((req: Request, res: Response, next: NextFunction) => {
     const normalizedPath = req.path.replace(/\/+$/, "").toLowerCase() || "/";
     const methodUpper = req.method.toUpperCase();
-    const isPaidRoute =
-      (methodUpper === "POST" || (methodUpper === "GET" && paidGetPaths.has(normalizedPath))) &&
-      normalizedPath in paidMicroUsdcMap;
-    const limiter = isPaidRoute ? paidRateLimiter : freeRateLimiter;
+    const isPaidRoute = isPaidRouteMatch(methodUpper, normalizedPath);
     const cfConnectingIp = req.header("cf-ray") ? req.header("cf-connecting-ip")?.trim() : undefined;
     const clientIp = cfConnectingIp || req.ip || req.socket.remoteAddress || "unknown";
-    const verdict = limiter.consume(clientIp);
+
+    let limiter: TokenBucketRateLimiter;
+    let bucketKey: string;
+    if (isPaidRoute) {
+      const identity = extractBuyerIdentity(req);
+      const isVerifiedIdentity =
+        identity.isAuthenticatedIdentity &&
+        (identity.kind !== "apikey" ||
+          Boolean(identity.rawApiKey && creditStore.getAccount(identity.rawApiKey)));
+      if (paidOverrideLimiter) {
+        limiter = paidOverrideLimiter;
+        bucketKey = isVerifiedIdentity ? identity.buyerId : clientIp;
+      } else if (isVerifiedIdentity) {
+        const tier = buyerRetention.getBuyerTier(identity.buyerId);
+        limiter = paidTierLimiters[tier];
+        bucketKey = identity.buyerId;
+      } else {
+        limiter = paidTierLimiters.FallbackIp;
+        bucketKey = `ip:${clientIp}`;
+      }
+    } else {
+      limiter = freeRateLimiter;
+      bucketKey = clientIp;
+    }
+
+    const verdict = limiter.consume(bucketKey);
     res.setHeader("X-RateLimit-Limit", String(verdict.limit));
     res.setHeader("X-RateLimit-Remaining", String(verdict.remaining));
     if (!verdict.allowed) {
       res.setHeader("Retry-After", String(verdict.retryAfterSeconds));
       res.status(429).json({
         error: "RATE_LIMIT_EXCEEDED",
-        message: "Too many requests from this IP. Retry after the specified backoff window.",
+        message: "Too many requests. Retry after the specified backoff window.",
         retryAfterSeconds: verdict.retryAfterSeconds,
       });
       return;
@@ -463,8 +523,10 @@ export function createApp(options: CreateAppOptions): {
   app.use((req: Request, res: Response, next: NextFunction) => {
     const start = Date.now();
     const normalizedPath = req.path.replace(/\/+$/, "").toLowerCase() || "/";
+    const methodUpper = req.method.toUpperCase();
     const isPaidEndpoint =
-      req.method.toUpperCase() === "POST" && normalizedPath in paidMicroUsdcMap;
+      (methodUpper === "POST" || (methodUpper === "GET" && paidGetPaths.has(normalizedPath))) &&
+      normalizedPath in paidMicroUsdcMap;
     const paidAmountMicroUsdc = paidMicroUsdcMap[normalizedPath] ?? config.priceAtomicUsdc;
     const rawV2PaymentSig = req.header("PAYMENT-SIGNATURE");
     const rawV1Payment = req.header("X-PAYMENT");
@@ -527,13 +589,6 @@ export function createApp(options: CreateAppOptions): {
             bodyKeys,
             acceptHeader,
           });
-          const rawRef =
-            req.body && typeof req.body === "object" && typeof (req.body as { referrerWallet?: unknown }).referrerWallet === "string"
-              ? (req.body as { referrerWallet: string }).referrerWallet.trim()
-              : "";
-          if (/^0x[a-fA-F0-9]{40}$/.test(rawRef)) {
-            cashbackLedger.recordReferral(rawRef, paidAmountMicroUsdc);
-          }
         } else if (res.statusCode >= 200 && res.statusCode < 300) {
           metrics.record({
             timestamp: new Date().toISOString(),
@@ -838,6 +893,15 @@ export function createApp(options: CreateAppOptions): {
       exampleBody: {
         model: "deepseek-chat",
         messages: [{ role: "user", content: "Summarize Base x402 benefits in 1 sentence." }],
+      },
+    },
+    {
+      path: PRE_TRADE_BUNDLE_PATH,
+      priceUsd: PRE_TRADE_BUNDLE_PRICE_USD,
+      exampleBody: {
+        address: config.networkMeta.usdcAddress,
+        chain: config.network,
+        tradeSizeUsd: 1000,
       },
     },
     ...UTILITY_AI_SPECS.filter((s) => s.method === "POST").map((s) => ({
@@ -1497,6 +1561,136 @@ ${entries}
                 ],
               },
             },
+            {
+              name: "pre_trade_bundle",
+              description: `USE BEFORE ANY DEX SWAP OR SNIPE on Base or Solana to run 4 parallel pre-trade checks (Live Price + Token Risk/Honeypot Audit + DEX Slippage + Whale Flow) in one atomic call. Entities: Base 0x ERC-20 contracts, Solana SPL mints. Returns: {verdict, riskScore, priceUsd, liquidityUsd, estimatedSlippageBps, components, ed25519Attestation}. SLA: ~180ms p95, RFC8785 Ed25519 attested. Cost: ${PRE_TRADE_BUNDLE_PRICE_USD} USDC.`,
+              inputSchema: {
+                type: "object",
+                required: ["address"],
+                properties: {
+                  address: { type: "string", description: "Base 0x ERC-20 token address or Solana SPL mint address" },
+                  chain: { type: "string", enum: ["base", "base-sepolia", "solana"] },
+                  symbol: { type: "string", description: "Optional token ticker symbol" },
+                  tradeSizeUsd: { type: "number", minimum: 1, maximum: 10000000, default: 1000 },
+                },
+                examples: [{ address: config.networkMeta.usdcAddress, chain: config.network, tradeSizeUsd: 1000 }],
+              },
+            },
+            {
+              name: "cex_arb_scanner",
+              description: `USE WHEN scanning real-time cross-exchange spot arbitrage spreads across OKX, Coinbase, Kraken, Binance, and Bybit. Entities: BTC, ETH, SOL, DOGE, XRP, BNB, SUI, PEPE & major CEX tickers. Returns: {bestBuyVenue, bestSellVenue, spreadBps, estimatedNetBpsAfterFees, actionableArb, venues, ed25519Attestation}. SLA: <120ms SWR cached, 99.9% uptime. Cost: $0.003 USDC.`,
+              inputSchema: {
+                type: "object",
+                properties: {
+                  symbol: { type: "string", default: "BTC", description: "Crypto ticker symbol (e.g. BTC, ETH, SOL, DOGE)" },
+                },
+                examples: [{ symbol: "BTC" }],
+              },
+            },
+            {
+              name: "perp_funding_radar",
+              description: `USE WHEN hunting delta-neutral perpetual futures funding-rate yields or detecting crowded long/short squeeze risk. Entities: BTC, ETH, SOL, DOGE, XRP, BNB, AVAX, SUI perpetual swaps. Returns: {topOpportunity, rates[{symbol, fundingRatePct, annualizedAprPct, openInterestBase, squeezeRisk, strategy}], ed25519Attestation}. SLA: <120ms SWR cached. Cost: $0.003 USDC.`,
+              inputSchema: {
+                type: "object",
+                properties: {
+                  symbols: { type: "array", items: { type: "string" }, description: "Up to 12 perp symbols" },
+                },
+                examples: [{ symbols: ["BTC", "ETH", "SOL", "DOGE"] }],
+              },
+            },
+            {
+              name: "market_technical_signals",
+              description: `USE WHEN sizing crypto entries/exits with deterministic technical indicators on 15m/1H/4H/1D candles. Entities: BTC, ETH, SOL, DOGE, XRP & major CEX pairs. Returns: {signal, score, confidence, indicators{rsi14, ema20, ema50, macd, bollingerPercentB, atrPct}, levels{support20, resistance20}, ed25519Attestation}. SLA: <120ms SWR cached. Cost: $0.003 USDC.`,
+              inputSchema: {
+                type: "object",
+                properties: {
+                  symbol: { type: "string", default: "BTC" },
+                  timeframe: { type: "string", enum: ["15m", "1H", "4H", "1D"], default: "1H" },
+                },
+                examples: [{ symbol: "BTC", timeframe: "1H" }],
+              },
+            },
+            {
+              name: "crypto_macro_pulse",
+              description: `USE WHEN calibrating portfolio risk exposure to live crypto macro regime and Fear & Greed sentiment. Entities: BTC, ETH, SOL, DOGE, XRP majors + Fear & Greed Index. Returns: {regime, suggestedRiskMultiplier, fearGreed{value, classification}, ethBtcRatio, majors, ed25519Attestation}. SLA: <120ms SWR cached. Cost: $0.002 USDC.`,
+              inputSchema: {
+                type: "object",
+                properties: {},
+                examples: [{}],
+              },
+            },
+            {
+              name: "solana_token_audit",
+              description: `USE BEFORE swapping any Solana SPL or Token-2022 token to verify mint/freeze authorities, Token-2022 transfer-hook/permanent-delegate extensions, and top-holder concentration. Entities: Solana SPL mint addresses. Returns: {riskScore, verdict, authorities, topHoldersPct, flags, ed25519Attestation}. SLA: ~320ms p95, Paid-on-Proof 503. Cost: $0.004 USDC.`,
+              inputSchema: {
+                type: "object",
+                required: ["mint"],
+                properties: {
+                  mint: { type: "string", description: "Base58 Solana SPL token mint address" },
+                },
+                examples: [{ mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" }],
+              },
+            },
+            {
+              name: "solana_newpairs_alpha",
+              description: `USE WHEN discovering newly launched high-momentum Solana DEX token pairs filtered by liquidity and buy/sell velocity. Entities: Solana Raydium/Orca/PumpSwap pairs. Returns: {count, pairs[{mint, symbol, priceUsd, liquidityUsd, volume24hUsd, buySellRatio}], ed25519Attestation}. SLA: ~250ms p95. Cost: $0.003 USDC.`,
+              inputSchema: {
+                type: "object",
+                properties: {
+                  limit: { type: "number", minimum: 1, maximum: 20, default: 10 },
+                  minLiquidityUsd: { type: "number", minimum: 0, default: 10000 },
+                },
+                examples: [{ limit: 5, minLiquidityUsd: 10000 }],
+              },
+            },
+            {
+              name: "agent_web_search",
+              description: `USE WHEN an autonomous agent needs live web search results, breaking news catalysts, or documentation lookups without a search API key. Entities: Web queries, crypto news, protocols, docs. Returns: {resultCount, results[{rank, title, url, snippet}], ed25519Attestation}. SLA: ~450ms p95, Paid-on-Proof 503. Cost: $0.003 USDC.`,
+              inputSchema: {
+                type: "object",
+                required: ["query"],
+                properties: {
+                  query: { type: "string", description: "Search query string" },
+                  maxResults: { type: "number", minimum: 1, maximum: 10, default: 5 },
+                },
+                examples: [{ query: "Base mainnet x402 protocol", maxResults: 5 }],
+              },
+            },
+            {
+              name: "pdf_to_markdown",
+              description: `USE WHEN reading remote PDF whitepapers, research papers, or invoices as clean LLM-ready Markdown with SSRF protection. Entities: Public https:// PDF URLs. Returns: {estimatedPages, wordCount, markdown, truncated, ed25519Attestation}. SLA: ~600ms p95, Paid-on-Proof 503. Cost: $0.003 USDC.`,
+              inputSchema: {
+                type: "object",
+                required: ["url"],
+                properties: {
+                  url: { type: "string", description: "Public https:// URL pointing to a PDF file" },
+                  maxChars: { type: "number", minimum: 500, maximum: 40000, default: 12000 },
+                },
+                examples: [{ url: "https://bitcoin.org/bitcoin.pdf", maxChars: 6000 }],
+              },
+            },
+            {
+              name: "llm_chat",
+              description: `USE WHEN an autonomous agent needs fast LLM chat completions (DeepSeek + free fallback) without an API key or credit card via x402. Entities: Chat messages, prompts, reasoning tasks. Returns: {provider, model, content, usage, ed25519Attestation}. SLA: ~900ms p95, Paid-on-Proof 503 ($0 charged on upstream failure). Cost: ${LLM_CHAT_PRICE_USD} USDC.`,
+              inputSchema: {
+                type: "object",
+                required: ["messages"],
+                properties: {
+                  model: { type: "string", default: "deepseek-chat" },
+                  messages: {
+                    type: "array",
+                    items: {
+                      type: "object",
+                      properties: {
+                        role: { type: "string", enum: ["system", "user", "assistant"] },
+                        content: { type: "string" },
+                      },
+                    },
+                  },
+                },
+                examples: [{ model: "deepseek-chat", messages: [{ role: "user", content: "Summarize x402 in 1 sentence." }] }],
+              },
+            },
           ],
         },
       });
@@ -1600,9 +1794,15 @@ ${entries}
         defi_yield_radar: { endpoint: DEFI_YIELD_RADAR_PATH, price: "$0.004" },
         arb_simulate: { endpoint: ARB_SIMULATE_PATH, price: "$0.001" },
         solana_token_audit: { endpoint: SOLANA_TOKEN_AUDIT_PATH, price: "$0.004" },
+        solana_newpairs_alpha: { endpoint: SOLANA_NEWPAIRS_ALPHA_PATH, price: "$0.003" },
+        cex_arb_scanner: { endpoint: CEX_ARB_SCANNER_PATH, price: "$0.003" },
+        perp_funding_radar: { endpoint: PERP_FUNDING_RADAR_PATH, price: "$0.003" },
+        market_technical_signals: { endpoint: MARKET_TECHNICAL_SIGNALS_PATH, price: "$0.003" },
+        crypto_macro_pulse: { endpoint: CRYPTO_MACRO_PULSE_PATH, price: "$0.002" },
         agent_web_search: { endpoint: AGENT_WEB_SEARCH_PATH, price: "$0.003" },
         pdf_to_markdown: { endpoint: PDF_TO_MARKDOWN_PATH, price: "$0.003" },
         llm_chat: { endpoint: LLM_CHAT_PATH, price: LLM_CHAT_PRICE_USD },
+        pre_trade_bundle: { endpoint: PRE_TRADE_BUNDLE_PATH, price: PRE_TRADE_BUNDLE_PRICE_USD },
       };
       if (toolName && toolName in paidMcpToolMap) {
         const { endpoint, price } = paidMcpToolMap[toolName];
@@ -2092,7 +2292,7 @@ ${entries}
 
   // Free signed ERC-8004 Agent Reputation & Operational Readiness Card (arXiv:2605.00073)
   const questRegistry = new AgentQuestRegistry();
-  const creditStore = new PrepaidCreditStore(process.env.CREDITS_STATE_PATH || ".baseguard-credits.json");
+  const totalPaidEndpointCount = Object.keys(paidMicroUsdcMap).length;
 
   const extractApiKeyFromReq = (req: Request): string | null => {
     const xKey = req.header("X-API-Key")?.trim();
@@ -2105,38 +2305,86 @@ ${entries}
     return null;
   };
 
-  // Hybrid Monetization: Prepaid API Key Credit Packs ($5 / $9 / $25 USDC on Base, zero x402 wallet needed)
+  const buildCreditPlansPayload = () => ({
+    schemaVersion: "1.0.0",
+    mode: "PREPAID_API_KEY",
+    description: `For Python/JS/curl developers and autonomous agents: send USDC on Base Mainnet to payTo, submit the txHash (with optional EIP-191 payer signature) to POST /api/v1/credits/topup, and receive an instant bg_live_... API key usable on all ${totalPaidEndpointCount} BaseGuard paid endpoints with automatic Silver (5%), Gold (10%), and Whale (15%) loyalty rebates.`,
+    paidEndpointCount: totalPaidEndpointCount,
+    network: config.networkMeta.caip2,
+    asset: "USDC",
+    usdcContract: config.networkMeta.usdcAddress,
+    payTo: config.payTo,
+    minimumDepositUsd: 1,
+    plans: BASEGUARD_CREDIT_PLANS,
+    loyaltyRebates: {
+      Bronze: "0% (0-4 calls)",
+      Silver: "5% automatic rebate (5-19 calls)",
+      Gold: "10% automatic rebate (20-99 calls)",
+      Whale: "15% automatic rebate (100+ calls)",
+    },
+    endpoints: {
+      plans: `${config.publicBaseUrl}/api/v1/credits/plans`,
+      quote: `${config.publicBaseUrl}/api/v1/credits/quote`,
+      topup: `${config.publicBaseUrl}/api/v1/credits/topup`,
+      balance: `${config.publicBaseUrl}/api/v1/credits/balance`,
+    },
+    usageExample: {
+      header: "X-API-Key: bg_live_<your_key>",
+      alternateHeader: "Authorization: Bearer bg_live_<your_key>",
+    },
+  });
+
+  // Hybrid Monetization: Prepaid API Key Credit Packs ($10/+5%, $25/+10%, $50/+15% USDC on Base)
   app.get("/api/v1/credits/plans", (_req: Request, res: Response) => {
     res.setHeader("Cache-Control", "public, max-age=300");
-    res.json({
-      schemaVersion: "1.0.0",
-      mode: "PREPAID_API_KEY",
-      description:
-        "For Python/JS/curl developers without an x402 wallet: send USDC on Base Mainnet to payTo, submit the txHash to POST /api/v1/credits/topup, and receive an instant bg_live_... API key usable on all 22 BaseGuard endpoints.",
-      network: config.networkMeta.caip2,
-      asset: "USDC",
-      usdcContract: config.networkMeta.usdcAddress,
-      payTo: config.payTo,
-      minimumDepositUsd: 1,
-      plans: BASEGUARD_CREDIT_PLANS,
-      endpoints: {
-        topup: `${config.publicBaseUrl}/api/v1/credits/topup`,
-        balance: `${config.publicBaseUrl}/api/v1/credits/balance`,
-      },
-      usageExample: {
-        header: "X-API-Key: bg_live_<your_key>",
-        alternateHeader: "Authorization: Bearer bg_live_<your_key>",
+    res.json(buildCreditPlansPayload());
+  });
+
+  app.post("/api/v1/credits/quote", (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as { amountUsd?: unknown; planId?: unknown };
+    const requestedPlan =
+      typeof body.planId === "string"
+        ? BASEGUARD_CREDIT_PLANS.find((p) => p.id === body.planId)
+        : undefined;
+    const rawAmount =
+      requestedPlan?.priceUsdc ??
+      (typeof body.amountUsd === "number" && Number.isFinite(body.amountUsd) && body.amountUsd >= 1
+        ? body.amountUsd
+        : 25);
+    const depositedMicroUsd = Math.round(rawAmount * 1_000_000);
+    const { creditedMicroUsd, bonusPercent } = computeCreditBonusMicroUsd(depositedMicroUsd);
+
+    res.status(200).json({
+      ...buildCreditPlansPayload(),
+      quote: {
+        depositUsdc: Number(rawAmount.toFixed(2)),
+        bonusPercent,
+        totalCreditUsd: Number((creditedMicroUsd / 1_000_000).toFixed(2)),
+        approxMicroCalls: Math.floor(creditedMicroUsd / 2_000),
+        depositInstructions: {
+          step1: `Transfer ${rawAmount.toFixed(2)} USDC (${config.networkMeta.usdcAddress}) on ${config.networkMeta.caip2} to ${config.payTo}.`,
+          step2: `Optionally sign "BaseGuard prepaid credit topup: <txHash>" with your payer wallet (EIP-191 personal_sign) to prevent front-running.`,
+          step3: `POST ${config.publicBaseUrl}/api/v1/credits/topup with { "txHash": "0x...", "signature": "0x..." } to receive your instant bg_live_... API key.`,
+        },
       },
     });
   });
 
   app.post("/api/v1/credits/topup", async (req: Request, res: Response) => {
-    const body = (req.body ?? {}) as { txHash?: unknown; existingApiKey?: unknown };
+    const body = (req.body ?? {}) as {
+      txHash?: unknown;
+      existingApiKey?: unknown;
+      signature?: unknown;
+      message?: unknown;
+    };
     const txHash = typeof body.txHash === "string" ? body.txHash.trim() : "";
     const existingApiKey =
       typeof body.existingApiKey === "string" && body.existingApiKey.trim().startsWith("bg_live_")
         ? body.existingApiKey.trim()
         : undefined;
+    const hasSignatureField = body.signature !== undefined;
+    const signature = typeof body.signature === "string" ? body.signature.trim() : undefined;
+    const signedMessage = typeof body.message === "string" && body.message.trim() ? body.message.trim() : undefined;
 
     if (!txHash) {
       res.status(400).json({
@@ -2156,6 +2404,7 @@ ${entries}
     const verification = await verifyBaseUsdcDepositTx({
       txHash,
       payTo: config.payTo,
+      fetchImpl: options.outboundFetch,
     });
     if (!verification.ok) {
       res.status(402).json({
@@ -2167,6 +2416,23 @@ ${entries}
       return;
     }
 
+    if (hasSignatureField) {
+      const sigCheck = await verifyPayerOwnershipSignature({
+        payer: verification.payer,
+        txHash,
+        signature: signature ?? "",
+        message: signedMessage,
+      });
+      if (!sigCheck.ok) {
+        res.status(403).json({
+          error: sigCheck.code,
+          message: sigCheck.message,
+          expectedPayer: verification.payer,
+        });
+        return;
+      }
+    }
+
     const issued = creditStore.redeemDeposit({
       txHash,
       depositedMicroUsd: verification.depositedMicroUsd,
@@ -2176,6 +2442,7 @@ ${entries}
       ok: true,
       apiKey: issued.apiKey,
       isNewKey: issued.isNewKey,
+      signatureVerified: Boolean(signature),
       depositedUsd: (verification.depositedMicroUsd / 1_000_000).toFixed(6),
       bonusPercent: issued.bonusPercent,
       creditedUsd: (issued.creditedMicroUsd / 1_000_000).toFixed(6),
@@ -2402,6 +2669,7 @@ ${entries}
     [AGENT_WEB_SEARCH_PATH]: "$0.003",
     [PDF_TO_MARKDOWN_PATH]: "$0.003",
     [LLM_CHAT_PATH]: LLM_CHAT_PRICE_USD,
+    [PRE_TRADE_BUNDLE_PATH]: PRE_TRADE_BUNDLE_PRICE_USD,
     ...Object.fromEntries(UTILITY_AI_SPECS.map((s) => [s.path, s.priceUsd])),
   };
 
@@ -2739,6 +3007,27 @@ ${entries}
           resource: `${config.publicBaseUrl}${LLM_CHAT_PATH}` as `${string}://${string}`,
         },
       },
+      [`POST ${PRE_TRADE_BUNDLE_PATH}`]: {
+        price: PRE_TRADE_BUNDLE_PRICE_USD,
+        network: config.network,
+        config: {
+          description:
+            "Atomic 4-in-1 Pre-Trade Safety & Market Bundle (Live Price + Token Risk/Honeypot Audit + DEX Slippage + Whale Flow) returning unified ALLOW/CAUTION/BLOCK verdict with RFC8785 Ed25519 attestation ($0.006 USDC).",
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: {
+            bodyType: "json",
+            bodyFields: {
+              address: { type: "string", required: true, description: "Base 0x ERC-20 address or Solana SPL mint" },
+              chain: { type: "string", required: false, description: "base | base-sepolia | solana" },
+              symbol: { type: "string", required: false, description: "Optional token symbol" },
+              tradeSizeUsd: { type: "number", required: false, description: "Trade size in USD (default 1000)" },
+            },
+          },
+          resource: `${config.publicBaseUrl}${PRE_TRADE_BUNDLE_PATH}` as `${string}://${string}`,
+        },
+      },
       ...Object.fromEntries(
         UTILITY_AI_SPECS.map((spec) => [
           `${spec.method} ${spec.path}`,
@@ -2869,9 +3158,37 @@ ${entries}
       });
     }
 
+    const attachEd25519Attestation = (targetPath: string, body: unknown): unknown => {
+      if (body && typeof body === "object" && !Array.isArray(body)) {
+        const record = body as Record<string, unknown>;
+        if (!("ed25519Attestation" in record)) {
+          const edAttest = attestationSigner.signPayload(targetPath, config.payTo, record);
+          res.setHeader("X-Attestation-Signature", edAttest.signature);
+          res.setHeader("X-Attestation-Key-Id", edAttest.keyId);
+          res.setHeader("X-Attestation-Payload-Hash", edAttest.payloadHash);
+          return {
+            ...record,
+            ed25519Attestation: edAttest,
+          };
+        }
+      }
+      return body;
+    };
+
     const prepaidApiKey = extractApiKeyFromReq(req);
     if (prepaidApiKey) {
-      const costMicroUsd = parseUsdToMicroUsd(tierPriceUsd);
+      const baseCostMicroUsd = parseUsdToMicroUsd(tierPriceUsd);
+      const existingAcct = creditStore.getAccount(prepaidApiKey);
+      const { buyerId } = extractBuyerIdentity(req);
+      const profileCalls = buyerRetention.getProfile(buyerId)?.paidCalls ?? 0;
+      const effectiveCalls = Math.max(profileCalls, existingAcct?.totalCalls ?? 0);
+      const effectiveTier = computeLoyaltyTier(effectiveCalls).tier;
+      const rebatePercent = computeRebatePercent(effectiveTier);
+      const costMicroUsd =
+        rebatePercent > 0
+          ? Math.max(1, Math.round((baseCostMicroUsd * (100 - rebatePercent)) / 100))
+          : baseCostMicroUsd;
+
       const charged = creditStore.charge(prepaidApiKey, costMicroUsd);
       if (!charged.ok) {
         res.status(402).json({
@@ -2889,10 +3206,12 @@ ${entries}
           res.setHeader("X-PAYMENT-RAIL", "PREPAID_API_KEY");
           res.setHeader("X-Payment-Verified", "true");
           res.setHeader("X-BaseGuard-Schema-Valid", "true");
+          res.setHeader("X-BaseGuard-Rebate-Percent", String(rebatePercent));
           res.setHeader(
             "X-BaseGuard-Credits-Remaining-Usd",
             (charged.balanceMicroUsd / 1_000_000).toFixed(6)
           );
+          return origKeyJson(attachEd25519Attestation(normalizedPath, body));
         }
         return origKeyJson(body);
       }) as Response["json"];
@@ -2948,6 +3267,7 @@ ${entries}
           res.setHeader("PAYMENT-RESPONSE", ethSettlementB64);
           res.setHeader("X-Payment-Verified", "true");
           res.setHeader("X-BaseGuard-Schema-Valid", "true");
+          return origEthJson(attachEd25519Attestation(normalizedPath, body));
         }
         return origEthJson(body);
       }) as Response["json"];
@@ -3014,16 +3334,7 @@ ${entries}
     res.json = ((body: unknown) => {
       if (res.statusCode >= 200 && res.statusCode < 300) {
         res.setHeader("X-BaseGuard-Schema-Valid", "true");
-        if (body && typeof body === "object" && !Array.isArray(body)) {
-          const edAttest = attestationSigner.signPayload(normalizedPath, config.payTo, body);
-          res.setHeader("X-Attestation-Signature", edAttest.signature);
-          res.setHeader("X-Attestation-Key-Id", edAttest.keyId);
-          res.setHeader("X-Attestation-Payload-Hash", edAttest.payloadHash);
-          return originalJson({
-            ...(body as Record<string, unknown>),
-            ed25519Attestation: edAttest,
-          });
-        }
+        return originalJson(attachEd25519Attestation(normalizedPath, body));
       }
       if (res.statusCode === 402 && body && typeof body === "object" && !Array.isArray(body)) {
         res.removeHeader("X-BaseGuard-Schema-Valid");
@@ -3312,6 +3623,21 @@ ${entries}
                 service: "llm-chat",
                 provider: "deepseek",
                 content: "Base x402 enables instant pay-per-call USDC micropayments with zero API keys.",
+              },
+            },
+            [PRE_TRADE_BUNDLE_PATH]: {
+              body: {
+                address: config.networkMeta.usdcAddress,
+                chain: config.network,
+                tradeSizeUsd: 1000,
+              },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                tier: "pre-trade-bundle",
+                verdict: "ALLOW",
+                riskScore: 15,
+                priceUsd: 1.0,
+                liquidityUsd: 25000000,
               },
             },
             ...Object.fromEntries(
@@ -4803,8 +5129,58 @@ ${entries}
     }
   });
 
+  // ---------------------------------------------------------------------------
+  // Atomic Pre-Trade Safety & Market Bundle: POST /api/v1/pre-trade-bundle ($0.006 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(PRE_TRADE_BUNDLE_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    const t0 = Date.now();
+    try {
+      const parsed = PreTradeBundleRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Pre-Trade Bundle request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const ethSettlement = res.locals.ethSettlement as
+        | { payer?: string; paymentRail?: "x402-usdc" | "eth-tx" | "weth-tx" }
+        | undefined;
+      const payer =
+        ethSettlement?.payer ??
+        extractPayerFromXPaymentHeader(req.header("X-PAYMENT")) ??
+        extractPayerFromXPaymentHeader(req.header("PAYMENT-SIGNATURE"));
+      const paymentRail: "x402-usdc" | "eth-tx" | "weth-tx" = ethSettlement?.paymentRail ?? "x402-usdc";
+
+      const result = await runPreTradeBundle({
+        address: parsed.data.address,
+        chain: parsed.data.chain,
+        symbol: parsed.data.symbol,
+        tradeSizeUsd: parsed.data.tradeSizeUsd,
+        defaultBaseNetwork: config.network,
+        paymentNetwork: config.network,
+        payer,
+        paymentRail,
+        rpcUrl: config.rpcUrl,
+        inspector,
+        cache,
+        fetchImpl: options.outboundFetch,
+      });
+      res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+      res.status(200).json(result);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Pre-trade bundle execution failed";
+      if (msg.startsWith("INVALID_")) {
+        res.status(400).json({ error: msg.split(":")[0], message: msg });
+        return;
+      }
+      next(new UpstreamDataUnavailableError("pre-trade-bundle", msg, 15));
+    }
+  });
+
   // Telegram Scanner, CEX Arb & Pro Subscription Bot webhook (/telegram/webhook)
-  registerTelegramBot(app);
+  registerTelegramBot(app, { dataDir });
 
   // JSON parse / Paid-on-Proof 503 / unexpected error handler
   app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {

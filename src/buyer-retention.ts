@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import type { Express, NextFunction, Request, Response } from "express";
+import { resolvePersistentFilePath } from "./storage.js";
 
 export type LoyaltyTier = "Bronze" | "Silver" | "Gold" | "Whale";
 
@@ -9,6 +11,26 @@ export interface NextCallSuggestion {
   method: "POST";
   priceUsd: string;
   reason: string;
+  exampleBody?: Record<string, unknown>;
+}
+
+export interface BuyerRetentionHandle {
+  getProfile: (buyerId: string) => BuyerProfile | null;
+  getBuyerTier: (buyerId: string) => LoyaltyTier;
+  getBuyerRebatePercent: (buyerId: string) => number;
+}
+
+export function computeRebatePercent(tier: LoyaltyTier): number {
+  switch (tier) {
+    case "Whale":
+      return 15;
+    case "Gold":
+      return 10;
+    case "Silver":
+      return 5;
+    default:
+      return 0;
+  }
 }
 
 export interface BuyerProfile {
@@ -53,6 +75,7 @@ const SAFE_JSON_ENRICH_PATHS = new Set([
   "/api/v1/defi-yield-radar",
   "/api/v1/whale-flow-signal",
   "/api/v1/arb-spread-scanner",
+  "/api/v1/pre-trade-bundle",
 ]);
 
 const NEXT_CALL_GRAPH: Record<string, NextCallSuggestion[]> = {
@@ -168,6 +191,20 @@ const NEXT_CALL_GRAPH: Record<string, NextCallSuggestion[]> = {
       reason: "Discover similar high-momentum Solana pairs with accumulation signals.",
     },
   ],
+  "/api/v1/pre-trade-bundle": [
+    {
+      endpoint: "https://baseguard.xyz/api/v1/tx-firewall",
+      method: "POST",
+      priceUsd: "$0.005",
+      reason: "Simulate exact swap calldata for drainer approvals & revert risk before broadcasting.",
+    },
+    {
+      endpoint: "https://baseguard.xyz/api/v1/arb-spread-scanner",
+      method: "POST",
+      priceUsd: "$0.003",
+      reason: "Check cross-DEX spread & Morpho Blue 0%-fee flashloan arbitrage opportunity on the same token.",
+    },
+  ],
 };
 
 const DEFAULT_NEXT_CALLS: NextCallSuggestion[] = [
@@ -247,6 +284,7 @@ class BuyerRetentionStore {
   private save(): void {
     if (!this.dirty) return;
     try {
+      mkdirSync(dirname(this.persistPath), { recursive: true });
       const obj: PersistedBuyerState = {
         buyers: Object.fromEntries(this.buyers.entries()),
         endpointDrops: Object.fromEntries(this.endpointDrops.entries()),
@@ -309,6 +347,10 @@ class BuyerRetentionStore {
     return p;
   }
 
+  getProfile(buyerId: string): BuyerProfile | null {
+    return this.buyers.get(buyerId) ?? null;
+  }
+
   getSummary() {
     const all = Array.from(this.buyers.values());
     const paying = all.filter((b) => b.paidCalls > 0).sort((a, b) => b.paidCalls - a.paidCalls);
@@ -359,13 +401,22 @@ export function normalizeBotRequestAliases(req: Request, _res: Response, next: N
 
   // 3) EVM contract aliases: ca / contract / contractAddress -> address (tokenAddress already supported natively)
   if (
-    (p === "/api/v1/token-risk-audit" || p === "/api/v1/deep-honeypot-audit" || p === "/api/v1/quick-vet") &&
-    body.address === undefined &&
-    body.tokenAddress === undefined
+    (p === "/api/v1/token-risk-audit" ||
+      p === "/api/v1/deep-honeypot-audit" ||
+      p === "/api/v1/quick-vet" ||
+      p === "/api/v1/pre-trade-bundle") &&
+    body.address === undefined
   ) {
-    const raw = body.ca ?? body.contract ?? body.contractAddress;
-    if (typeof raw === "string" && raw.trim()) {
-      body.address = raw.trim();
+    if (p === "/api/v1/pre-trade-bundle") {
+      const raw = body.tokenAddress ?? body.ca ?? body.mint ?? body.contract ?? body.contractAddress;
+      if (typeof raw === "string" && raw.trim()) {
+        body.address = raw.trim();
+      }
+    } else if (body.tokenAddress === undefined) {
+      const raw = body.ca ?? body.contract ?? body.contractAddress;
+      if (typeof raw === "string" && raw.trim()) {
+        body.address = raw.trim();
+      }
     }
   }
 
@@ -380,8 +431,16 @@ export function normalizeBotRequestAliases(req: Request, _res: Response, next: N
     }
   }
 
-  // 5) LLM / AI prompt aliases: message / question / input -> prompt
-  if ((p === "/api/v1/llm-chat" || p === "/api/v1/ai-image") && body.prompt === undefined) {
+  // 5a) LLM Chat aliases: message / question / input / text / prompt -> messages: [{ role: "user", content }]
+  if (p === "/api/v1/llm-chat" && !Array.isArray(body.messages)) {
+    const raw = body.message ?? body.question ?? body.input ?? body.text ?? body.prompt;
+    if (typeof raw === "string" && raw.trim()) {
+      body.messages = [{ role: "user", content: raw.trim() }];
+    }
+  }
+
+  // 5b) AI Image prompt aliases: message / question / input / text -> prompt
+  if (p === "/api/v1/ai-image" && body.prompt === undefined) {
     const raw = body.message ?? body.question ?? body.input ?? body.text;
     if (typeof raw === "string" && raw.trim()) {
       body.prompt = raw.trim();
@@ -399,8 +458,147 @@ export function normalizeBotRequestAliases(req: Request, _res: Response, next: N
   next();
 }
 
-export function registerBuyerRetentionEngine(app: Express): void {
-  const persistPath = process.env.BUYER_RETENTION_PATH || "/tmp/baseguard-buyers.json";
+function isVerifiedRapidApiRequest(req: Request): boolean {
+  const expected = (process.env.RAPIDAPI_PROXY_SECRET || "").trim();
+  const provided = req.header("x-rapidapi-proxy-secret")?.trim() || "";
+  if (!expected || !provided) return false;
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(provided, "utf8");
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+export function extractBuyerIdentity(req: Request): {
+  buyerId: string;
+  isAuthenticatedIdentity: boolean;
+  kind: "rapidapi" | "apikey" | "wallet" | "ua";
+  rawApiKey?: string;
+} {
+  const rapidUser = req.header("x-rapidapi-user")?.trim();
+  if (rapidUser && isVerifiedRapidApiRequest(req)) {
+    return { buyerId: `rapidapi:${rapidUser}`, isAuthenticatedIdentity: true, kind: "rapidapi" };
+  }
+  const rawApiKey =
+    req.header("x-api-key")?.trim() ||
+    (req.header("authorization")?.toLowerCase().startsWith("bearer bg_live_")
+      ? req.header("authorization")!.slice(7).trim()
+      : undefined);
+  if (rawApiKey) {
+    return {
+      buyerId: `apikey:${crypto.createHash("sha256").update(rawApiKey).digest("hex").slice(0, 12)}`,
+      isAuthenticatedIdentity: true,
+      kind: "apikey",
+      rawApiKey,
+    };
+  }
+  const paymentSig = req.header("payment-signature") || req.header("x-payment");
+  if (paymentSig) {
+    try {
+      const decoded = JSON.parse(Buffer.from(paymentSig, "base64").toString("utf8")) as {
+        payload?: { authorization?: { from?: string } };
+      };
+      if (decoded?.payload?.authorization?.from) {
+        return {
+          buyerId: decoded.payload.authorization.from.toLowerCase(),
+          isAuthenticatedIdentity: true,
+          kind: "wallet",
+        };
+      }
+    } catch {
+      // fallback below
+    }
+  }
+  const ua = String(req.header("user-agent") || "unknown");
+  return { buyerId: `ua:${ua.slice(0, 48)}`, isAuthenticatedIdentity: false, kind: "ua" };
+}
+
+function buildParametricNextCalls(
+  cleanPath: string,
+  reqBody: unknown
+): NextCallSuggestion[] {
+  const baseCalls = NEXT_CALL_GRAPH[cleanPath] || DEFAULT_NEXT_CALLS;
+  const body =
+    reqBody && typeof reqBody === "object" && !Array.isArray(reqBody)
+      ? (reqBody as Record<string, unknown>)
+      : {};
+
+  const addr =
+    (typeof body.address === "string" && body.address.trim()) ||
+    (typeof body.tokenAddress === "string" && body.tokenAddress.trim()) ||
+    "";
+  const mint =
+    (typeof body.mint === "string" && body.mint.trim()) ||
+    (addr && !addr.startsWith("0x") ? addr : "");
+  const symbol =
+    (typeof body.symbol === "string" && body.symbol.trim().toUpperCase()) ||
+    (Array.isArray(body.symbols) && typeof body.symbols[0] === "string"
+      ? String(body.symbols[0]).trim().toUpperCase()
+      : "");
+  const query = typeof body.query === "string" && body.query.trim() ? body.query.trim() : "";
+  const chain = typeof body.chain === "string" && body.chain.trim() ? body.chain.trim() : "base";
+
+  const defaultBaseToken = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+  const defaultSolMint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+  const effectiveAddress = addr || defaultBaseToken;
+  const effectiveMint = mint || defaultSolMint;
+  const effectiveSymbol = symbol || "BTC";
+  const effectiveQuery = query || (symbol ? `${symbol} crypto news` : "bitcoin");
+
+  return baseCalls.map((call) => {
+    let exampleBody: Record<string, unknown>;
+    if (
+      call.endpoint.endsWith("/api/v1/token-risk-audit") ||
+      call.endpoint.endsWith("/api/v1/live-token-price") ||
+      call.endpoint.endsWith("/api/v1/pre-trade-bundle")
+    ) {
+      exampleBody = { address: effectiveAddress, chain };
+    } else if (
+      call.endpoint.endsWith("/api/v1/whale-flow-signal") ||
+      call.endpoint.endsWith("/api/v1/dex-liquidity-quote") ||
+      call.endpoint.endsWith("/api/v1/arb-spread-scanner")
+    ) {
+      exampleBody = { tokenAddress: effectiveAddress, chain };
+    } else if (
+      call.endpoint.endsWith("/api/v1/cex-arb-scanner") ||
+      call.endpoint.endsWith("/api/v1/market-technical-signals")
+    ) {
+      exampleBody = { symbol: effectiveSymbol };
+    } else if (call.endpoint.endsWith("/api/v1/perp-funding-radar")) {
+      exampleBody = { symbols: Array.from(new Set([effectiveSymbol, "BTC", "ETH", "SOL"])).slice(0, 3) };
+    } else if (call.endpoint.endsWith("/api/v1/solana-token-audit")) {
+      exampleBody = { mint: effectiveMint };
+    } else if (
+      call.endpoint.endsWith("/api/v1/agent-web-search") ||
+      call.endpoint.endsWith("/api/v1/prediction-market-odds")
+    ) {
+      exampleBody = { query: effectiveQuery, limit: 5 };
+    } else if (call.endpoint.endsWith("/api/v1/tx-firewall")) {
+      exampleBody = {
+        to: effectiveAddress,
+        data: "0x095ea7b3000000000000000000000000000000000000000000000000000000000000deadffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        chain,
+      };
+    } else {
+      exampleBody = {};
+    }
+    return {
+      ...call,
+      exampleBody,
+    };
+  });
+}
+
+export function registerBuyerRetentionEngine(
+  app: Express,
+  options?: {
+    dataDir?: string;
+    isPaidEndpoint?: (method: string, normalizedPath: string) => boolean;
+  }
+): BuyerRetentionHandle {
+  const persistPath = resolvePersistentFilePath(
+    process.env.BUYER_RETENTION_PATH,
+    "baseguard-buyers.json",
+    options?.dataDir
+  );
   const store = new BuyerRetentionStore(persistPath);
 
   // 1) Normalize common bot field aliases before any endpoint validation
@@ -408,46 +606,39 @@ export function registerBuyerRetentionEngine(app: Express): void {
 
   // 2) Track buyers & inject in-band cross-sell + loyalty headers/metadata on paid 200 responses
   app.use((req: Request, res: Response, next: NextFunction) => {
-    const cleanPath = req.path.replace(/\/+$/, "");
-    if (!cleanPath.startsWith("/api/v1/") || cleanPath.startsWith("/api/v1/admin/") || cleanPath === "/api/v1/samples" || cleanPath === "/api/v1/benchmarks.json") {
+    const cleanPath = req.path.replace(/\/+$/, "").toLowerCase();
+    if (
+      !cleanPath.startsWith("/api/v1/") ||
+      cleanPath.startsWith("/api/v1/admin/") ||
+      cleanPath === "/api/v1/samples" ||
+      cleanPath === "/api/v1/benchmarks.json"
+    ) {
+      next();
+      return;
+    }
+    if (options?.isPaidEndpoint && !options.isPaidEndpoint(req.method.toUpperCase(), cleanPath)) {
       next();
       return;
     }
 
     const ua = String(req.header("user-agent") || "unknown");
-    const getBuyerId = (): string => {
-      const rapidUser = req.header("x-rapidapi-user");
-      if (rapidUser) return `rapidapi:${rapidUser}`;
-      const apiKey = req.header("x-api-key");
-      if (apiKey) return `apikey:${crypto.createHash("sha256").update(apiKey).digest("hex").slice(0, 12)}`;
-      const paymentSig = req.header("payment-signature") || req.header("x-payment");
-      if (paymentSig) {
-        try {
-          const decoded = JSON.parse(Buffer.from(paymentSig, "base64").toString("utf8")) as {
-            payload?: { authorization?: { from?: string } };
-          };
-          if (decoded?.payload?.authorization?.from) {
-            return decoded.payload.authorization.from.toLowerCase();
-          }
-        } catch {
-          // fallback below
-        }
-      }
-      return `ua:${ua.slice(0, 48)}`;
-    };
 
     const origJson = res.json.bind(res);
     res.json = ((payload: unknown) => {
       const status = res.statusCode;
-      const buyerId = getBuyerId();
+      const { buyerId } = extractBuyerIdentity(req);
       const profile = store.recordEvent(buyerId, ua, cleanPath, status);
 
       if (status === 200) {
         const loyalty = computeLoyaltyTier(profile.paidCalls);
-        const nextCalls = NEXT_CALL_GRAPH[cleanPath] || DEFAULT_NEXT_CALLS;
+        const rebatePercent = computeRebatePercent(loyalty.tier);
+        const nextCalls = buildParametricNextCalls(cleanPath, req.body);
         res.setHeader("X-BaseGuard-Loyalty-Tier", loyalty.tier);
         res.setHeader("X-BaseGuard-Buyer-Calls", String(profile.paidCalls));
         res.setHeader("X-BaseGuard-Next-Action", nextCalls[0]?.endpoint || "https://baseguard.xyz/api/v1/cex-arb-scanner");
+        if (!res.getHeader("X-BaseGuard-Rebate-Percent")) {
+          res.setHeader("X-BaseGuard-Rebate-Percent", String(rebatePercent));
+        }
 
         if (
           SAFE_JSON_ENRICH_PATHS.has(cleanPath) &&
@@ -460,6 +651,7 @@ export function registerBuyerRetentionEngine(app: Express): void {
             ...(payload as Record<string, unknown>),
             _agentRetention: {
               loyaltyTier: loyalty.tier,
+              rebatePercent,
               yourPaidCalls: profile.paidCalls,
               nextTierAt: loyalty.nextTierAt,
               volumeIncentive: loyalty.volumeIncentive,
@@ -489,4 +681,16 @@ export function registerBuyerRetentionEngine(app: Express): void {
       ...store.getSummary(),
     });
   });
+
+  return {
+    getProfile: (buyerId: string) => store.getProfile(buyerId),
+    getBuyerTier: (buyerId: string) => {
+      const p = store.getProfile(buyerId);
+      return p ? p.tier : "Bronze";
+    },
+    getBuyerRebatePercent: (buyerId: string) => {
+      const p = store.getProfile(buyerId);
+      return computeRebatePercent(p ? p.tier : "Bronze");
+    },
+  };
 }

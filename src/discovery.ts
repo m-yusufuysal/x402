@@ -19,6 +19,11 @@ import {
   SOLANA_TOKEN_AUDIT_INPUT_SCHEMA,
   SOLANA_TOKEN_AUDIT_PATH,
 } from "./v110-services.js";
+import {
+  PRE_TRADE_BUNDLE_ATOMIC_USDC,
+  PRE_TRADE_BUNDLE_PATH,
+  PRE_TRADE_BUNDLE_PRICE_USD,
+} from "./pre-trade-bundle.js";
 import { FEATURED_BASE_TOKENS } from "./web.js";
 import {
   ARB_SIMULATE_DESCRIPTION,
@@ -881,6 +886,36 @@ export function buildBazaarManifest(config: AppConfig) {
         },
         guarantees: { deterministic: true, typicalLatencyMs: 320, attestation: "ed25519" },
         inputSchema: { type: "http", method: "POST", ...SOLANA_TOKEN_AUDIT_INPUT_SCHEMA },
+      },
+      {
+        resource: `${config.publicBaseUrl}${PRE_TRADE_BUNDLE_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description:
+          "USE BEFORE ANY SWAP OR SNIPE ON BASE OR SOLANA to run 4 parallel pre-trade checks (Live Price + Token Risk/Honeypot Audit + DEX Liquidity/Slippage + Whale Order-Flow) in a single atomic call. Returns unified verdict (ALLOW/CAUTION/BLOCK), riskScore (0-100), priceUsd, liquidityUsd, estimatedSlippageBps, and Ed25519 attestation ($0.006 USDC via x402).",
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: PRE_TRADE_BUNDLE_PRICE_USD,
+          maxAmountRequired: String(PRE_TRADE_BUNDLE_ATOMIC_USDC),
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 180, attestation: "ed25519" },
+        inputSchema: {
+          type: "http",
+          method: "POST",
+          bodyType: "json",
+          bodyFields: {
+            address: { type: "string", required: true, description: "Base 0x token contract address or Solana SPL mint address" },
+            chain: { type: "string", required: false, description: "Target chain: base | solana (auto-detected if omitted)" },
+            symbol: { type: "string", required: false, description: "Optional token ticker symbol" },
+            tradeSizeUsd: { type: "number", required: false, description: "Trade size in USD for slippage estimation (default 1000)" },
+          },
+        },
       },
       {
         resource: `${config.publicBaseUrl}${AGENT_WEB_SEARCH_PATH}`,
@@ -2245,6 +2280,26 @@ export function buildOpenApiSpec(config: AppConfig) {
           responses: { "200": { description: "LLM completion response" }, "402": { description: "HTTP 402 Payment Required" }, "503": { description: "Paid-on-Proof: upstream unavailable ($0 charged)" } },
         },
       },
+      [PRE_TRADE_BUNDLE_PATH]: {
+        post: {
+          operationId: "preTradeBundle",
+          summary: "Atomic Pre-Trade Safety & Market Bundle: Price + Rug Audit + Slippage + Whale Flow ($0.006 USDC)",
+          description:
+            "Runs Live Price, Token Risk/Honeypot Audit (Base or Solana), DEX Liquidity/Slippage, and Whale Flow in parallel, returning a unified ALLOW/CAUTION/BLOCK verdict with Ed25519 attestation.",
+          "x-x402-pricing": {
+            priceUsd: PRE_TRADE_BUNDLE_PRICE_USD,
+            maxAmountRequired: String(PRE_TRADE_BUNDLE_ATOMIC_USDC),
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          responses: {
+            "200": { description: "Unified pre-trade ALLOW/CAUTION/BLOCK verdict with component results" },
+            "400": { description: "Invalid token address or chain" },
+            "402": { description: "HTTP 402 Payment Required" },
+          },
+        },
+      },
       ...Object.fromEntries(
         UTILITY_AI_SPECS.map((spec) => [
           spec.path,
@@ -2435,6 +2490,11 @@ export function buildWellKnownX402(config: AppConfig) {
       whenToUse: "USE WHEN an autonomous agent needs fast LLM inference (DeepSeek + free fallback) without an API key via x402 ($0.003).",
       exampleRequest: { model: "deepseek-chat", messages: [{ role: "user", content: "Summarize x402 in 1 sentence." }] },
       exampleResponse: { service: "llm-chat", provider: "deepseek", content: "x402 enables instant pay-per-call USDC micropayments." },
+    },
+    [PRE_TRADE_BUNDLE_PATH]: {
+      whenToUse: "USE BEFORE ANY DEX SWAP OR SNIPE on Base or Solana to run Live Price + Token Risk/Honeypot Audit + DEX Slippage + Whale Flow in one atomic call ($0.006).",
+      exampleRequest: { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", chain: "base", tradeSizeUsd: 1000 },
+      exampleResponse: { tier: "pre-trade-bundle", verdict: "ALLOW", riskScore: 15, priceUsd: 1.0, liquidityUsd: 25000000 },
     },
     ...Object.fromEntries(
       UTILITY_AI_SPECS.map((spec) => [

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import express from "express";
 import { createHash } from "node:crypto";
 import type { Server } from "node:http";
@@ -13,6 +13,9 @@ import { createSigner, decodeXPaymentResponse, wrapFetchWithPayment } from "x402
 import { BaseGuardApiError, BaseGuardClient } from "../src/sdk/baseguard-client.js";
 import { encodeAbiParameters } from "viem";
 import { createApp } from "../src/app.js";
+import { canonicalizeJson } from "../src/attestation.js";
+import { extractBuyerIdentity, normalizeBotRequestAliases } from "../src/buyer-retention.js";
+import { clearCexSwrCacheForTests, swrFetch } from "../src/cex-trading-services.js";
 import { loadConfig } from "../src/config.js";
 import { buildLlmsTxt } from "../src/discovery.js";
 import { startLocalFacilitator } from "../src/local-facilitator.js";
@@ -750,7 +753,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     const x402Res = await fetch(`${baseUrl}/.well-known/x402.json`);
     expect(x402Res.status).toBe(200);
     const x402Json = (await x402Res.json()) as { endpoints: unknown[] };
-    expect(x402Json.endpoints.length).toBe(50);
+    expect(x402Json.endpoints.length).toBe(51);
 
     const llmsFullRes = await fetch(`${baseUrl}/llms-full.txt`);
     expect(llmsFullRes.status).toBe(200);
@@ -1751,7 +1754,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     const mcpJson = (await mcpRes.json()) as {
       result: { tools: Array<{ name: string; description: string; inputSchema: { examples?: unknown[] } }> };
     };
-    expect(mcpJson.result.tools.length).toBe(24);
+    expect(mcpJson.result.tools.length).toBe(34);
     const samplesRes = await fetch(`${baseUrl}/api/v1/samples`);
     expect(samplesRes.status).toBe(200);
     const samplesJson = (await samplesRes.json()) as { mode: string; samples: Record<string, unknown> };
@@ -1789,7 +1792,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     expect(x402Json.idempotency.header).toBe("Idempotency-Key");
     expect(x402Json.idempotency.preventsDoubleCharge).toBe(true);
     expect(x402Json.markdownNegotiation.acceptHeader).toBe("text/markdown");
-    expect(x402Json.endpoints.length).toBe(50);
+    expect(x402Json.endpoints.length).toBe(51);
     for (const ep of x402Json.endpoints) {
       expect(ep.whenToUse?.startsWith("USE ")).toBe(true);
       expect(ep.exampleRequest).toBeDefined();
@@ -2808,14 +2811,14 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       const paidOpenApiPaths = Object.entries(openapiJson.paths).filter(([, v]) =>
         Boolean((v.post ?? v.get)?.["x-x402-pricing"])
       );
-      expect(paidOpenApiPaths.length).toBe(50);
+      expect(paidOpenApiPaths.length).toBe(51);
 
       // Verify 100% price consistency between /.well-known/x402.json and /openapi.json across all paid endpoints
       const wkX402Res = await fetch(`${v16BaseUrl}/.well-known/x402.json`);
       const wkX402Json = (await wkX402Res.json()) as {
         endpoints: Array<{ resource: string; pricing: { priceUsd: string; maxAmountRequired: string } }>;
       };
-      expect(wkX402Json.endpoints.length).toBe(50);
+      expect(wkX402Json.endpoints.length).toBe(51);
       for (const ep of wkX402Json.endpoints) {
         const pathname = new URL(ep.resource).pathname;
         const oaPricing = (openapiJson.paths[pathname]?.post ?? openapiJson.paths[pathname]?.get)?.["x-x402-pricing"];
@@ -3290,7 +3293,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       const mcpToolsJson = (await mcpToolsRes.json()) as {
         result: { tools: Array<{ name: string }> };
       };
-      expect(mcpToolsJson.result.tools.length).toBe(24);
+      expect(mcpToolsJson.result.tools.length).toBe(34);
       expect(mcpToolsJson.result.tools.some((t) => t.name === "arb_spread_scanner")).toBe(true);
 
       const x402WrappedFetch = wrapFetchWithPayment(fetch, signer);
@@ -3498,7 +3501,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         fetch(`${v19Url}/.well-known/jwks.json`).then((r) => r.json()),
       ]);
       expect(x402Res.version).toBe(1);
-      expect(x402Res.resources.length).toBe(50);
+      expect(x402Res.resources.length).toBe(51);
       expect(x402Res.jwksUrl).toContain("/.well-known/jwks.json");
       expect(jwksRes.keys[0].alg).toBe("EdDSA");
 
@@ -3585,6 +3588,682 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       await new Promise<void>((resolvePromise) => v19Server.close(() => resolvePromise()));
       await v19Fac.close();
       rmSync(v19TempDir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it("P0 Revenue Machine: 402 cashback fix, credits/quote + EIP-191 topup, llm-chat alias, 34 MCP tools, pre-trade-bundle ($0.006), RFC8785 attestation & rebates", async () => {
+    const p0TempDir = mkdtempSync(join(tmpdir(), "baseguard-p0-"));
+    const p0Fac = await startLocalFacilitator();
+    const payToWallet = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
+    const p0Config = loadConfig({
+      PORT: "0",
+      X402_PAY_TO: payToWallet,
+      X402_NETWORK: "base-sepolia",
+      FACILITATOR_URL: p0Fac.url,
+      PUBLIC_BASE_URL: "https://baseguard.xyz",
+      METRICS_LOG_PATH: join(p0TempDir, "p0-telemetry.jsonl"),
+    });
+
+    const depositorAccount = privateKeyToAccount(generatePrivateKey());
+    const attackerAccount = privateKeyToAccount(generatePrivateKey());
+    const validDepositTxHash = ("0x" + "ab".repeat(32)) as Hex;
+    const oldDepositTxHash = ("0x" + "cd".repeat(32)) as Hex;
+    const baseUsdcContract = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+    const nowSec = Math.floor(Date.now() / 1000);
+
+    const mockP0Fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const urlStr = String(input);
+      // Mock Base RPC for prepaid USDC deposit verification
+      if (init?.method === "POST" && typeof init.body === "string" && init.body.includes("eth_getTransactionReceipt")) {
+        const reqJson = JSON.parse(init.body) as { params?: string[] };
+        const hash = (reqJson.params?.[0] || "").toLowerCase();
+        const blockHex = hash === oldDepositTxHash ? "0x100" : "0x200";
+        const fromTopic = "0x" + depositorAccount.address.slice(2).toLowerCase().padStart(64, "0");
+        const toTopic = "0x" + payToWallet.slice(2).toLowerCase().padStart(64, "0");
+        // $10.00 USDC = 10_000_000 = 0x989680
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            result: {
+              status: "0x1",
+              blockNumber: blockHex,
+              logs: [
+                {
+                  address: baseUsdcContract,
+                  topics: [ERC20_TRANSFER_TOPIC, fromTopic, toTopic],
+                  data: "0x0000000000000000000000000000000000000000000000000000000000989680",
+                },
+              ],
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (init?.method === "POST" && typeof init.body === "string" && init.body.includes("eth_getBlockByNumber")) {
+        const reqJson = JSON.parse(init.body) as { params?: string[] };
+        const blockHex = reqJson.params?.[0];
+        const ts = blockHex === "0x100" ? nowSec - 90_000 : nowSec - 60; // >24h old vs 1m ago
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 2,
+            result: { timestamp: "0x" + ts.toString(16) },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      // Mock DEX market data for pre-trade-bundle livePrice / dexLiquidity / whaleFlow
+      if (urlStr.includes("dexscreener") || urlStr.includes("geckoterminal") || urlStr.includes("tokens")) {
+        return new Response(
+          JSON.stringify({
+            pairs: [
+              {
+                chainId: "base",
+                dexId: "uniswap",
+                pairAddress: "0x1111111111111111111111111111111111111111",
+                baseToken: { address: SAFE_TOKEN, name: "Safe Token", symbol: "SAFE" },
+                quoteToken: { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", symbol: "USDC" },
+                priceUsd: "1.25",
+                liquidity: { usd: 500000 },
+                volume: { h24: 250000, h1: 25000, m5: 5000 },
+                priceChange: { h24: 4.2, h1: 0.8, m5: 0.1 },
+                txns: {
+                  m5: { buys: 15, sells: 5 },
+                  h1: { buys: 80, sells: 40 },
+                  h24: { buys: 500, sells: 320 },
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x1" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    const { app: p0App } = createApp({
+      config: p0Config,
+      inspector: createMockInspector(),
+      outboundFetch: mockP0Fetch,
+    });
+    const p0Server = await new Promise<Server>((resolvePromise) => {
+      const s = p0App.listen(0, "127.0.0.1", () => resolvePromise(s));
+    });
+    const addr = p0Server.address();
+    const port = typeof addr === "object" && addr ? addr.port : 0;
+    const p0Url = `http://127.0.0.1:${port}`;
+
+    try {
+      const signer = await createSigner("base-sepolia", buyerKey);
+      const fetchWithPay = wrapFetchWithPayment(fetch, signer);
+
+      // (a) Unpaid 402 probe with referrerWallet MUST NOT mint referral cashback
+      const referrerWallet = "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC";
+      const probe402 = await fetch(`${p0Url}/api/v1/token-risk-audit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address: SAFE_TOKEN, referrerWallet }),
+      });
+      expect(probe402.status).toBe(402);
+      const cbAfter402 = (await fetch(`${p0Url}/api/v1/cashback/${referrerWallet}`).then((r) => r.json())) as {
+        stats: { referredCalls: number; cashbackEarnedUsdc: string };
+      };
+      expect(cbAfter402.stats.referredCalls).toBe(0);
+      expect(cbAfter402.stats.cashbackEarnedUsdc).toBe("0.000000");
+
+      // Settled 200 OK with referrerWallet DOES mint 10% referral cashback
+      const settledRefRes = await fetchWithPay(`${p0Url}/api/v1/token-risk-audit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address: SAFE_TOKEN, referrerWallet }),
+      });
+      expect(settledRefRes.status).toBe(200);
+      const cbAfter200 = (await fetch(`${p0Url}/api/v1/cashback/${referrerWallet}`).then((r) => r.json())) as {
+        stats: { referredCalls: number; cashbackEarnedUsdc: string };
+      };
+      expect(cbAfter200.stats.referredCalls).toBe(1);
+      expect(Number(cbAfter200.stats.cashbackEarnedUsdc)).toBeGreaterThan(0);
+
+      // (b) POST /api/v1/credits/quote returns 200 with live plans + deposit instructions; GET plans shows 51 endpoints
+      const quoteRes = await fetch(`${p0Url}/api/v1/credits/quote`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amountUsd: 25 }),
+      });
+      expect(quoteRes.status).toBe(200);
+      const quoteJson = (await quoteRes.json()) as {
+        paidEndpointCount: number;
+        plans: Array<{ priceUsdc: number; bonusPercent: number }>;
+        quote: { depositUsdc: number; bonusPercent: number; totalCreditUsd: number; depositInstructions: { step1: string } };
+      };
+      expect(quoteJson.paidEndpointCount).toBe(51);
+      expect(quoteJson.plans.map((p) => [p.priceUsdc, p.bonusPercent])).toEqual([
+        [10, 5],
+        [25, 10],
+        [50, 15],
+      ]);
+      expect(quoteJson.quote.depositUsdc).toBe(25);
+      expect(quoteJson.quote.bonusPercent).toBe(10);
+      expect(quoteJson.quote.totalCreditUsd).toBe(27.5);
+      expect(quoteJson.quote.depositInstructions.step1).toContain(payToWallet);
+
+      const plansRes = await fetch(`${p0Url}/api/v1/credits/plans`);
+      expect(plansRes.status).toBe(200);
+      const plansJson = (await plansRes.json()) as { description: string; paidEndpointCount: number };
+      expect(plansJson.paidEndpointCount).toBe(51);
+      expect(plansJson.description).toContain("51 BaseGuard");
+      expect(plansJson.description).not.toContain("22 BaseGuard");
+
+      // (b2) POST /api/v1/credits/topup enforces 24h block-age window & EIP-191 payer signature
+      const oldTxRes = await fetch(`${p0Url}/api/v1/credits/topup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ txHash: oldDepositTxHash }),
+      });
+      expect(oldTxRes.status).toBe(402);
+      const oldTxJson = (await oldTxRes.json()) as { error: string };
+      expect(oldTxJson.error).toBe("TX_TOO_OLD");
+
+      const wrongSig = await attackerAccount.signMessage({
+        message: `BaseGuard prepaid credit topup: ${validDepositTxHash.toLowerCase()}`,
+      });
+      const badSigRes = await fetch(`${p0Url}/api/v1/credits/topup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ txHash: validDepositTxHash, signature: wrongSig }),
+      });
+      expect(badSigRes.status).toBe(403);
+      expect(((await badSigRes.json()) as { error: string }).error).toBe("INVALID_PAYER_SIGNATURE");
+
+      const validSig = await depositorAccount.signMessage({
+        message: `BaseGuard prepaid credit topup: ${validDepositTxHash.toLowerCase()}`,
+      });
+      const goodTopupRes = await fetch(`${p0Url}/api/v1/credits/topup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ txHash: validDepositTxHash, signature: validSig }),
+      });
+      expect(goodTopupRes.status).toBe(201);
+      const goodTopupJson = (await goodTopupRes.json()) as {
+        ok: boolean;
+        apiKey: string;
+        signatureVerified: boolean;
+        bonusPercent: number;
+        creditedUsd: string;
+      };
+      expect(goodTopupJson.ok).toBe(true);
+      expect(goodTopupJson.signatureVerified).toBe(true);
+      expect(goodTopupJson.bonusPercent).toBe(5);
+      expect(goodTopupJson.creditedUsd).toBe("10.500000");
+
+      // (c) /api/v1/llm-chat alias normalizer maps message -> messages: [{ role: "user", content }]
+      const fakeReq = {
+        method: "POST",
+        path: "/api/v1/llm-chat",
+        body: { message: "Explain x402 briefly" },
+      } as unknown as Parameters<typeof normalizeBotRequestAliases>[0];
+      let nextCalled = false;
+      normalizeBotRequestAliases(
+        fakeReq,
+        {} as Parameters<typeof normalizeBotRequestAliases>[1],
+        () => {
+          nextCalled = true;
+        }
+      );
+      expect(nextCalled).toBe(true);
+      expect((fakeReq.body as { messages?: Array<{ role: string; content: string }> }).messages).toEqual([
+        { role: "user", content: "Explain x402 briefly" },
+      ]);
+
+      // (d) /mcp tools/list includes all 9 newly exposed high-demand tools + pre_trade_bundle, excludes noisy local/generic NLP
+      const mcpListRes = await fetch(`${p0Url}/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 201, method: "tools/list" }),
+      });
+      expect(mcpListRes.status).toBe(200);
+      const mcpListJson = (await mcpListRes.json()) as {
+        result: { tools: Array<{ name: string; description: string; inputSchema: { examples?: unknown[] } }> };
+      };
+      const toolNames = new Set(mcpListJson.result.tools.map((t) => t.name));
+      expect(mcpListJson.result.tools.length).toBe(34);
+      for (const requiredTool of [
+        "cex_arb_scanner",
+        "perp_funding_radar",
+        "market_technical_signals",
+        "crypto_macro_pulse",
+        "solana_token_audit",
+        "solana_newpairs_alpha",
+        "agent_web_search",
+        "pdf_to_markdown",
+        "llm_chat",
+        "pre_trade_bundle",
+      ]) {
+        expect(toolNames.has(requiredTool), `Missing MCP tool: ${requiredTool}`).toBe(true);
+      }
+      for (const noisyTool of ["ping", "uuid", "random", "echo", "hash", "ai_summarize", "ai_rewrite"]) {
+        expect(toolNames.has(noisyTool), `Noisy tool leaked into MCP: ${noisyTool}`).toBe(false);
+      }
+
+      // (e) POST /api/v1/pre-trade-bundle: 402 unpaid, 405 on GET, 200 paid via x402 AND via X-API-Key with Ed25519 + RFC8785 + parametric _agentRetention + zero vendor leaks
+      const bundle405 = await fetch(`${p0Url}/api/v1/pre-trade-bundle`);
+      expect(bundle405.status).toBe(405);
+
+      const bundle402 = await fetch(`${p0Url}/api/v1/pre-trade-bundle`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address: SAFE_TOKEN, chain: "base-sepolia" }),
+      });
+      expect(bundle402.status).toBe(402);
+
+      // Verify CORS Access-Control-Expose-Headers includes all X-BaseGuard-* headers
+      const exposedHeaders = bundle402.headers.get("access-control-expose-headers") || "";
+      for (const h of [
+        "X-BaseGuard-Loyalty-Tier",
+        "X-BaseGuard-Buyer-Calls",
+        "X-BaseGuard-Next-Action",
+        "X-BaseGuard-Credits-Remaining-Usd",
+        "X-BaseGuard-Rebate-Percent",
+      ]) {
+        expect(exposedHeaders).toContain(h);
+      }
+
+      // Paid via x402
+      const bundlePaidRes = await fetchWithPay(`${p0Url}/api/v1/pre-trade-bundle`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address: SAFE_TOKEN, chain: "base-sepolia", tradeSizeUsd: 1000 }),
+      });
+      expect(bundlePaidRes.status).toBe(200);
+      const bundleJson = (await bundlePaidRes.json()) as {
+        tier: string;
+        verdict: string;
+        riskScore: number;
+        priceUsd: number | null;
+        liquidityUsd: number | null;
+        components: { tokenAudit: unknown; livePrice: unknown; dexLiquidity: unknown; whaleFlow: unknown };
+        ed25519Attestation: {
+          algorithm: string;
+          canonicalization: string;
+          payloadHash: string;
+          signature: string;
+        };
+        _agentRetention?: {
+          suggestedNextCalls: Array<{ endpoint: string; exampleBody?: Record<string, unknown> }>;
+        };
+      };
+      expect(bundleJson.tier).toBe("pre-trade-bundle");
+      expect(["ALLOW", "CAUTION", "BLOCK"]).toContain(bundleJson.verdict);
+      expect(typeof bundleJson.riskScore).toBe("number");
+      expect(bundleJson.components.tokenAudit).toBeTruthy();
+
+      // (f) RFC 8785 deterministic attestation hash matches canonical JSON even with _agentRetention present
+      expect(bundleJson.ed25519Attestation.algorithm).toBe("Ed25519");
+      expect(bundleJson.ed25519Attestation.canonicalization).toBe("RFC8785-JCS");
+      const strippedForVerify = { ...bundleJson } as Record<string, unknown>;
+      delete strippedForVerify.ed25519Attestation;
+      delete strippedForVerify._agentRetention;
+      const recomputedHash =
+        "0x" + createHash("sha256").update(canonicalizeJson(strippedForVerify), "utf8").digest("hex");
+      expect(recomputedHash).toBe(bundleJson.ed25519Attestation.payloadHash);
+
+      // Verify parametric suggestedNextCalls injected current request address
+      expect(bundleJson._agentRetention?.suggestedNextCalls[0]?.exampleBody?.to).toBe(SAFE_TOKEN);
+
+      // Verify key-order independence of RFC 8785 canonicalizeJson
+      expect(canonicalizeJson({ b: 1, a: { z: 2, y: 3 } })).toBe('{"a":{"y":3,"z":2},"b":1}');
+
+      // Verify X-API-Key paid call also attaches ed25519Attestation and deducts balance cleanly
+      const apiKeyRes = await fetch(`${p0Url}/api/v1/pre-trade-bundle`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-API-Key": goodTopupJson.apiKey,
+        },
+        body: JSON.stringify({ address: SAFE_TOKEN, chain: "base-sepolia" }),
+      });
+      expect(apiKeyRes.status).toBe(200);
+      expect(apiKeyRes.headers.get("x-payment-rail")).toBe("PREPAID_API_KEY");
+      expect(apiKeyRes.headers.get("x-attestation-signature")).toBeTruthy();
+      expect(apiKeyRes.headers.get("x-baseguard-rebate-percent")).toBe("0");
+      const apiKeyBody = (await apiKeyRes.json()) as { ed25519Attestation?: { algorithm: string } };
+      expect(apiKeyBody.ed25519Attestation?.algorithm).toBe("Ed25519");
+
+      // Zero vendor leaks in pre-trade-bundle response
+      const bundleSerialized = JSON.stringify(bundleJson);
+      for (const forbidden of ["GoPlus", "Honeypot.is", "DexScreener", "Blockscout", "Polymarket", "Chainlink"]) {
+        expect(bundleSerialized.toLowerCase()).not.toContain(forbidden.toLowerCase());
+      }
+    } finally {
+      await new Promise<void>((resolvePromise) => p0Server.close(() => resolvePromise()));
+      await p0Fac.close();
+      rmSync(p0TempDir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it("P0 Review Hardening: pre-trade-bundle Base & Solana 4-component extraction, anti-rebate-farming, Silver 5% rebate math, GET paid telemetry, and SWR background refresh + stale-if-error", async () => {
+    const revTempDir = mkdtempSync(join(tmpdir(), "baseguard-p0-rev-"));
+    const revFac = await startLocalFacilitator();
+    const payToWallet = privateKeyToAccount(generatePrivateKey()).address;
+    const depositorKey = generatePrivateKey();
+    const depositorAccount = privateKeyToAccount(depositorKey);
+    const recentTxHash = ("0x" + "cd".repeat(32)) as Hex;
+    const SOL_SAFE_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+    const SOL_RUG_MINT = "So11111111111111111111111111111111111111112";
+    const nowSec = Math.floor(Date.now() / 1000);
+
+    const mockOutboundFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const bodyStr = typeof init?.body === "string" ? init.body : "";
+
+      // 1) Base USDC topup receipt & block timestamp
+      if (bodyStr.includes("eth_getTransactionReceipt")) {
+        const payToTopic = "0x" + payToWallet.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+        const fromTopic = "0x" + depositorAccount.address.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            result: {
+              status: "0x1",
+              blockNumber: "0x100",
+              logs: [
+                {
+                  address: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+                  topics: [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    fromTopic,
+                    payToTopic,
+                  ],
+                  data: "0x" + (10_000_000).toString(16).padStart(64, "0"), // $10 USDC -> $10.50 credit
+                },
+              ],
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (bodyStr.includes("eth_getBlockByNumber")) {
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: 2, result: { timestamp: "0x" + (nowSec - 30).toString(16) } }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      // 2) Solana RPC (getAccountInfo + getTokenLargestAccounts)
+      if (url.includes("solana.com") || bodyStr.includes("getAccountInfo") || bodyStr.includes("getTokenLargestAccounts")) {
+        if (bodyStr.includes("getAccountInfo")) {
+          const isRug = bodyStr.includes(SOL_RUG_MINT);
+          return new Response(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              result: {
+                value: {
+                  owner: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+                  data: {
+                    program: "spl-token",
+                    parsed: {
+                      type: "mint",
+                      info: {
+                        decimals: 6,
+                        supply: "1000000000000",
+                        isInitialized: true,
+                        mintAuthority: isRug ? "RugMintAuth11111111111111111111111111111111" : null,
+                        freezeAuthority: isRug ? "RugFreezeAuth111111111111111111111111111111" : null,
+                      },
+                    },
+                  },
+                },
+              },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            result: {
+              value: [{ address: "Holder1111", amount: "100000000000", uiAmount: 100000 }],
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      // 3) DexScreener mock for BOTH Base and Solana tokens
+      if (url.includes("dexscreener.com")) {
+        const isSol = url.includes(SOL_SAFE_MINT) || url.includes(SOL_RUG_MINT);
+        const isRug = url.includes(SOL_RUG_MINT);
+        return new Response(
+          JSON.stringify({
+            pairs: [
+              {
+                chainId: isSol ? "solana" : "base",
+                dexId: isSol ? "raydium" : "uniswap",
+                pairAddress: "0x1111111111111111111111111111111111111111",
+                baseToken: {
+                  address: isSol ? (isRug ? SOL_RUG_MINT : SOL_SAFE_MINT) : SAFE_TOKEN,
+                  symbol: isSol ? (isRug ? "RUGSOL" : "USDC") : "SAFE",
+                  name: isSol ? "Solana Token" : "Safe Base Token",
+                },
+                quoteToken: { symbol: "USDC" },
+                priceUsd: isSol ? "1.00" : "2.50",
+                liquidity: { usd: isRug ? 500 : 500_000 },
+                volume: { h24: 400_000 },
+                priceChange: { h24: 4.2 },
+                txns: { h24: { buys: 320, sells: 120 } },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      return new Response(JSON.stringify({}), { status: 404 });
+    }) as typeof fetch;
+
+    const revConfig = loadConfig({
+      PORT: "0",
+      X402_PAY_TO: payToWallet,
+      X402_NETWORK: "base-sepolia",
+      FACILITATOR_URL: revFac.url,
+      METRICS_LOG_PATH: join(revTempDir, "rev-telemetry.jsonl"),
+      ORACLE_CACHE_TTL_MS: "0",
+    });
+
+    const { app: revApp } = createApp({
+      config: revConfig,
+      inspector: createMockInspector(),
+      outboundFetch: mockOutboundFetch,
+    });
+    const revServer = await new Promise<Server>((resolvePromise) => {
+      const s = revApp.listen(0, "127.0.0.1", () => resolvePromise(s));
+    });
+
+    try {
+      const addr = revServer.address();
+      if (!addr || typeof addr === "string") throw new Error("Failed to bind review test server");
+      const revUrl = `http://127.0.0.1:${addr.port}`;
+
+      // Top up an API key ($10 USDC -> $10.500000 credit = 10_500_000 micro-USD)
+      const topupRes = await fetch(`${revUrl}/api/v1/credits/topup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ txHash: recentTxHash }),
+      });
+      expect(topupRes.status).toBe(201);
+      const { apiKey } = (await topupRes.json()) as { apiKey: string };
+
+      // (1) Verify free-endpoint loyalty farming is BLOCKED: 10 calls to GET /api/v1/credits/balance do NOT promote Bronze -> Silver
+      for (let i = 0; i < 10; i++) {
+        const balRes = await fetch(`${revUrl}/api/v1/credits/balance`, {
+          headers: { "X-API-Key": apiKey },
+        });
+        expect(balRes.status).toBe(200);
+        expect(balRes.headers.get("x-baseguard-loyalty-tier")).toBeNull();
+      }
+
+      // (2) Base pre-trade-bundle: ALL 4 components MUST be "ok" with real price, liquidity, slippage, and whale flow
+      const baseRes = await fetch(`${revUrl}/api/v1/pre-trade-bundle`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-API-Key": apiKey },
+        body: JSON.stringify({ address: SAFE_TOKEN, chain: "base-sepolia", tradeSizeUsd: 1000 }),
+      });
+      expect(baseRes.status).toBe(200);
+      expect(baseRes.headers.get("x-baseguard-rebate-percent")).toBe("0");
+      expect(baseRes.headers.get("x-baseguard-loyalty-tier")).toBe("Bronze");
+      const baseBundle = (await baseRes.json()) as {
+        verdict: string;
+        priceUsd: number | null;
+        liquidityUsd: number | null;
+        estimatedSlippageBps: number | null;
+        componentStatus: Record<string, string>;
+        components: {
+          tokenAudit: Record<string, unknown> | null;
+          livePrice: Record<string, unknown> | null;
+          dexLiquidity: Record<string, unknown> | null;
+          whaleFlow: Record<string, unknown> | null;
+        };
+      };
+      expect(baseBundle.componentStatus).toEqual({
+        tokenAudit: "ok",
+        livePrice: "ok",
+        dexLiquidity: "ok",
+        whaleFlow: "ok",
+      });
+      expect(baseBundle.priceUsd).toBeGreaterThan(0);
+      expect(baseBundle.liquidityUsd).toBeGreaterThan(0);
+      expect(typeof baseBundle.estimatedSlippageBps).toBe("number");
+      expect(["ACCUMULATION", "DISTRIBUTION", "NEUTRAL"]).toContain(baseBundle.components.whaleFlow?.signal);
+      expect(baseBundle.verdict).toBe("ALLOW");
+
+      // (3) Solana pre-trade-bundle: safe mint -> ALLOW with all 4 components populated; rug mint -> BLOCK
+      const solSafeRes = await fetch(`${revUrl}/api/v1/pre-trade-bundle`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-API-Key": apiKey },
+        body: JSON.stringify({ address: SOL_SAFE_MINT, chain: "solana", tradeSizeUsd: 1000 }),
+      });
+      expect(solSafeRes.status).toBe(200);
+      const solSafe = (await solSafeRes.json()) as {
+        target: { chain: string; symbol: string | null };
+        verdict: string;
+        priceUsd: number | null;
+        liquidityUsd: number | null;
+        estimatedSlippageBps: number | null;
+        componentStatus: Record<string, string>;
+        components: { tokenAudit: { verdict: string } | null };
+      };
+      expect(solSafe.target.chain).toBe("solana");
+      expect(solSafe.target.symbol).toBe("USDC");
+      expect(solSafe.verdict).toBe("ALLOW");
+      expect(solSafe.priceUsd).toBe(1);
+      expect(solSafe.liquidityUsd).toBe(500_000);
+      expect(solSafe.estimatedSlippageBps).toBeGreaterThanOrEqual(0);
+      expect(solSafe.components.tokenAudit?.verdict).toBe("SAFE");
+      expect(solSafe.componentStatus).toEqual({
+        tokenAudit: "ok",
+        livePrice: "ok",
+        dexLiquidity: "ok",
+        whaleFlow: "ok",
+      });
+
+      const solRugRes = await fetch(`${revUrl}/api/v1/pre-trade-bundle`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-API-Key": apiKey },
+        body: JSON.stringify({ address: SOL_RUG_MINT, chain: "solana", tradeSizeUsd: 1000 }),
+      });
+      expect(solRugRes.status).toBe(200);
+      const solRug = (await solRugRes.json()) as { verdict: string; riskScore: number };
+      expect(solRug.verdict).toBe("BLOCK");
+      expect(solRug.riskScore).toBeGreaterThanOrEqual(75);
+
+      // (4) Paid calls #4 & #5 (GET /api/v1/ping) -> unlock Silver tier, then call #6 gets real 5% rebate deduction!
+      const ping4 = await fetch(`${revUrl}/api/v1/ping`, { headers: { "X-API-Key": apiKey } });
+      expect(ping4.status).toBe(200);
+      const ping5 = await fetch(`${revUrl}/api/v1/ping`, { headers: { "X-API-Key": apiKey } });
+      expect(ping5.status).toBe(200);
+      expect(ping5.headers.get("x-baseguard-loyalty-tier")).toBe("Silver");
+      const balBefore6 = Number(ping5.headers.get("x-baseguard-credits-remaining-usd"));
+
+      // Call #6: pre-trade-bundle ($0.006 base) with 5% Silver rebate -> $0.0057 deducted!
+      const call6 = await fetch(`${revUrl}/api/v1/pre-trade-bundle`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-API-Key": apiKey },
+        body: JSON.stringify({ address: SAFE_TOKEN, chain: "base-sepolia" }),
+      });
+      expect(call6.status).toBe(200);
+      expect(call6.headers.get("x-baseguard-rebate-percent")).toBe("5");
+      const balAfter6 = Number(call6.headers.get("x-baseguard-credits-remaining-usd"));
+      expect(Math.round((balBefore6 - balAfter6) * 1_000_000)).toBe(5_700);
+
+      // (5) Verify GET /api/v1/ping settled revenue appears in /api/v1/metrics
+      const metricsRes = await fetch(`${revUrl}/api/v1/metrics`);
+      expect(metricsRes.status).toBe(200);
+      const metricsJson = (await metricsRes.json()) as {
+        byEndpoint?: Record<string, { paidRequests?: number; revenueMicroUsdc?: number }>;
+      };
+      expect(metricsJson.byEndpoint?.["/api/v1/ping"]?.paidRequests ?? 0).toBeGreaterThanOrEqual(2);
+      expect(metricsJson.byEndpoint?.["/api/v1/ping"]?.revenueMicroUsdc ?? 0).toBeGreaterThanOrEqual(2_000);
+
+      // (6) Verify unverified X-RapidAPI-User cannot spoof authenticated identity
+      const fakeRapidReq = {
+        header: (name: string) =>
+          name.toLowerCase() === "x-rapidapi-user" ? "whale-victim" : undefined,
+      } as unknown as express.Request;
+      const spoofed = extractBuyerIdentity(fakeRapidReq);
+      expect(spoofed.isAuthenticatedIdentity).toBe(false);
+      expect(spoofed.kind).toBe("ua");
+
+      // (7) Verify swrFetch true background SWR (15s fresh, 15s..120s stale background refresh, >120s stale-if-error)
+      vi.useFakeTimers();
+      try {
+        clearCexSwrCacheForTests();
+        let calls = 0;
+        const r1 = await swrFetch("test:btc", async () => ({ v: ++calls }), 15_000, 120_000);
+        expect(r1).toEqual({ data: { v: 1 }, cacheHit: false, staleServed: false });
+
+        // Within 15s -> fresh cache hit
+        vi.advanceTimersByTime(10_000);
+        const r2 = await swrFetch("test:btc", async () => ({ v: ++calls }), 15_000, 120_000);
+        expect(r2).toEqual({ data: { v: 1 }, cacheHit: true, staleServed: false });
+        expect(calls).toBe(1);
+
+        // Past 15s, within 120s -> returns stale immediately & refreshes in background
+        vi.advanceTimersByTime(10_000); // t=20s
+        const r3 = await swrFetch("test:btc", async () => ({ v: ++calls }), 15_000, 120_000);
+        expect(r3).toEqual({ data: { v: 1 }, cacheHit: true, staleServed: true });
+        await vi.advanceTimersByTimeAsync(0); // flush background refresh microtask
+        expect(calls).toBe(2);
+
+        // Next call immediately gets refreshed value as fresh hit
+        const r4 = await swrFetch("test:btc", async () => ({ v: ++calls }), 15_000, 120_000);
+        expect(r4).toEqual({ data: { v: 2 }, cacheHit: true, staleServed: false });
+
+        // Past 120s max stale + upstream throws -> stale-if-error returns last known value
+        vi.advanceTimersByTime(130_000);
+        const r5 = await swrFetch(
+          "test:btc",
+          async () => {
+            throw new Error("UPSTREAM_DOWN");
+          },
+          15_000,
+          120_000
+        );
+        expect(r5).toEqual({ data: { v: 2 }, cacheHit: true, staleServed: true });
+      } finally {
+        vi.useRealTimers();
+        clearCexSwrCacheForTests();
+      }
+    } finally {
+      await new Promise<void>((resolvePromise) => revServer.close(() => resolvePromise()));
+      await revFac.close();
+      rmSync(revTempDir, { recursive: true, force: true });
     }
   }, 30_000);
 });

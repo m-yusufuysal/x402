@@ -32,6 +32,7 @@ import {
   PDF_TO_MARKDOWN_PATH,
   SOLANA_TOKEN_AUDIT_PATH,
 } from "./v110-services.js";
+import { PRE_TRADE_BUNDLE_PATH, PRE_TRADE_BUNDLE_PRICE_USD } from "./pre-trade-bundle.js";
 
 export interface FeaturedBaseToken {
   symbol: string;
@@ -897,6 +898,7 @@ export function renderLandingHtml(
 
   const catalogItems: CatalogItem[] = [
     // Security & Pre-Trade
+    { method: "POST", path: PRE_TRADE_BUNDLE_PATH, name: "Atomic Pre-Trade Safety & Market Bundle", price: PRE_TRADE_BUNDLE_PRICE_USD, category: "security", categoryLabel: "Security", desc: "4-in-1 parallel pre-trade gate (Live Price + Token Risk/Honeypot Audit + DEX Slippage + Whale Flow) with single Ed25519 ALLOW/CAUTION/BLOCK verdict.", featured: true, sampleBody: { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", chain: "base", tradeSizeUsd: 1000 } },
     { method: "POST", path: QUICK_VET_PATH, name: "Quick-Vet Pre-Trade Gate", price: "$0.003", category: "security", categoryLabel: "Security", desc: "Ultra-fast ALLOW/CAUTION/BLOCK verdict with proxy, mint & blacklist flags.", featured: true, sampleBody: { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", chain: "base" } },
     { method: "POST", path: PAID_ENDPOINT_PATH, name: "Standard Token Risk & Gas-Shield", price: config.priceUsd, category: "security", categoryLabel: "Security", desc: "L1 bytecode VM + L2 EIP-1967 proxy scan, gasShield revert probability & SHA-256 attestation.", featured: true, sampleBody: { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", chain: "base" } },
     { method: "POST", path: DEEP_ENDPOINT_PATH, name: "Deep 6-Layer Honeypot & MEV Audit", price: config.deepPriceUsd, category: "security", categoryLabel: "Security", desc: "Full L1–L6 consensus: live eth_call buy/sell simulation, DEX reserves, deployer graph & MEV risk.", featured: true, sampleBody: { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", chain: "base" } },

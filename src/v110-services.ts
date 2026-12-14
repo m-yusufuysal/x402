@@ -73,9 +73,9 @@ export const PDF_TO_MARKDOWN_INPUT_SCHEMA = {
   },
 };
 
-async function solanaRpc(method: string, params: unknown[]): Promise<unknown> {
+async function solanaRpc(method: string, params: unknown[], fetchImpl: typeof fetch = fetch): Promise<unknown> {
   const rpcUrl = process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com";
-  const res = await fetch(rpcUrl, {
+  const res = await fetchImpl(rpcUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
@@ -91,9 +91,13 @@ async function solanaRpc(method: string, params: unknown[]): Promise<unknown> {
   return json.result;
 }
 
-export async function runSolanaTokenAudit(input: z.infer<typeof SolanaTokenAuditRequestSchema>) {
+export async function runSolanaTokenAudit(
+  input: z.infer<typeof SolanaTokenAuditRequestSchema>,
+  options?: { fetchImpl?: typeof fetch }
+) {
+  const fetcher = options?.fetchImpl ?? fetch;
   const [acctRes, largestRes] = await Promise.all([
-    solanaRpc("getAccountInfo", [input.mint, { encoding: "jsonParsed" }]) as Promise<{
+    solanaRpc("getAccountInfo", [input.mint, { encoding: "jsonParsed" }], fetcher) as Promise<{
       value?: {
         owner?: string;
         data?: {
@@ -112,7 +116,7 @@ export async function runSolanaTokenAudit(input: z.infer<typeof SolanaTokenAudit
         };
       } | null;
     }>,
-    solanaRpc("getTokenLargestAccounts", [input.mint]).catch(() => ({ value: [] })) as Promise<{
+    solanaRpc("getTokenLargestAccounts", [input.mint], fetcher).catch(() => ({ value: [] })) as Promise<{
       value?: Array<{ address: string; amount: string; uiAmount: number | null; uiAmountString?: string }>;
     }>,
   ]);
