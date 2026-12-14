@@ -39,6 +39,18 @@ import {
   POLYMARKET_ARB_DETECTOR_PATH,
   POLYMARKET_ARB_DETECTOR_PRICE_USD,
 } from "./p1-alpha-services.js";
+import {
+  CRYPTO_CATALYST_SIGNAL_PATH,
+  CRYPTO_CATALYST_SIGNAL_PRICE_USD,
+  MEV_SLIPPAGE_SIMULATOR_PATH,
+  MEV_SLIPPAGE_SIMULATOR_PRICE_USD,
+  SIGNED_COMPLIANCE_CERTIFICATE_PATH,
+  SIGNED_COMPLIANCE_CERTIFICATE_PRICE_USD,
+  SIGNED_PRICE_ATTESTATION_PATH,
+  SIGNED_PRICE_ATTESTATION_PRICE_USD,
+  SMART_MONEY_PNL_PATH,
+  SMART_MONEY_PNL_PRICE_USD,
+} from "./p2-enterprise-services.js";
 
 export interface FeaturedBaseToken {
   symbol: string;
@@ -926,6 +938,11 @@ export function renderLandingHtml(
     { method: "POST", path: PREDICTION_ODDS_PATH, name: "Prediction Market Odds", price: "$0.003", category: "trading", categoryLabel: "Trading & Alpha", desc: "Live prediction market implied yes/no probabilities, 24h volume & topic search.", sampleBody: { query: "bitcoin", limit: 5 } },
     { method: "POST", path: POLYMARKET_ARB_DETECTOR_PATH, name: "Polymarket Binary Arb Detector", price: POLYMARKET_ARB_DETECTOR_PRICE_USD, category: "trading", categoryLabel: "Trading & Alpha", desc: "Detects Polymarket YES+NO surebets, overpriced books & spread dislocations ranked by net edge % after fees (SWR cached).", featured: true, sampleBody: { query: "bitcoin", minLiquidityUsd: 5000, minEdgePct: 0.2, limit: 10 } },
     { method: "POST", path: PERP_LIQUIDATION_RADAR_PATH, name: "Perp Liquidation Cluster Radar", price: PERP_LIQUIDATION_RADAR_PRICE_USD, category: "trading", categoryLabel: "Trading & Alpha", desc: "Live perpetual futures funding + open interest liquidation risk score (0-100), squeeze direction & long/short cluster estimates.", featured: true, sampleBody: { symbols: ["BTC", "ETH", "SOL", "DOGE"], minRiskScore: 0 } },
+    { method: "POST", path: MEV_SLIPPAGE_SIMULATOR_PATH, name: "MEV Sandwich & Slippage Simulator", price: MEV_SLIPPAGE_SIMULATOR_PRICE_USD, category: "trading", categoryLabel: "Trading & Alpha", desc: "Constant-product AMM price impact, sandwich profit exposure, MEV risk tier, order-splitting chunks & private-RPC advice.", featured: true, sampleBody: { tokenAddress: "0x4200000000000000000000000000000000000006", tradeSizeUsd: 25000, chain: "base", side: "buy", maxSlippageBps: 100 } },
+    { method: "POST", path: SMART_MONEY_PNL_PATH, name: "Smart-Money Wallet PnL & Copy Signal", price: SMART_MONEY_PNL_PRICE_USD, category: "trading", categoryLabel: "Trading & Alpha", desc: "Scores Base & Solana wallets with smartMoneyScore (0-100), estimated win-rate %, archetype & FOLLOW/WATCH/IGNORE signal.", featured: true, sampleBody: { wallet: config.payTo, chain: "base" } },
+    { method: "POST", path: CRYPTO_CATALYST_SIGNAL_PATH, name: "Real-Time Crypto Catalyst Signal", price: CRYPTO_CATALYST_SIGNAL_PRICE_USD, category: "trading", categoryLabel: "Trading & Alpha", desc: "Extracts tickers, bullish/bearish direction, impactScore (0-100) & catalystType from real-time crypto news feeds.", sampleBody: { symbol: "BTC", limit: 8 } },
+    { method: "POST", path: SIGNED_COMPLIANCE_CERTIFICATE_PATH, name: "Institutional Signed Compliance Certificate", price: SIGNED_COMPLIANCE_CERTIFICATE_PRICE_USD, category: "security", categoryLabel: "Security", desc: "Canonical RFC 8785 JCS + Ed25519 signed sanctions & counterparty clearance certificate (valid 15m) with verifiable JWKS proof.", featured: true, sampleBody: { wallet: config.payTo, chain: "base", purpose: "TREASURY_SETTLEMENT" } },
+    { method: "POST", path: SIGNED_PRICE_ATTESTATION_PATH, name: "Institutional Signed Price Attestation", price: SIGNED_PRICE_ATTESTATION_PRICE_USD, category: "trading", categoryLabel: "Trading & Alpha", desc: "Canonical RFC 8785 JCS + Ed25519 signed multi-venue quorum (>=2 exchanges) median spot price oracle proof (valid 60s).", featured: true, sampleBody: { symbol: "BTC" } },
     // AI, LLM & Web/PDF Data
     { method: "POST", path: LLM_CHAT_PATH, name: "Multi-Provider LLM Chat Router", price: LLM_CHAT_PRICE_USD, category: "ai", categoryLabel: "AI & LLM", desc: "API-key-free DeepSeek + free fallback LLM chat completions with Paid-on-Proof 503 protection.", featured: true, sampleBody: { model: "deepseek-chat", messages: [{ role: "user", content: "Summarize x402 in 1 sentence." }] } },
     { method: "POST", path: AGENT_WEB_SEARCH_PATH, name: "Agent Web Search", price: "$0.003", category: "data", categoryLabel: "RPC & Data", desc: "Live clean web search results formatted for autonomous research & RAG agents.", sampleBody: { query: "Base mainnet x402 protocol", maxResults: 5 } },

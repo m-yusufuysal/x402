@@ -219,12 +219,12 @@ interface VenueQuote {
   volume24hUsd?: number;
 }
 
-async function fetchVenueQuotes(sym: string): Promise<VenueQuote[]> {
+async function fetchVenueQuotes(sym: string, fetchFn: typeof fetch = fetch): Promise<VenueQuote[]> {
   const krakenPair = KRAKEN_PAIR_MAP[sym] ?? `${sym}USD`;
   const tasks: Array<Promise<VenueQuote | null>> = [
     // 1. OKX
     (async () => {
-      const r = await fetch(`https://www.okx.com/api/v5/market/ticker?instId=${encodeURIComponent(sym)}-USDT`, {
+      const r = await fetchFn(`https://www.okx.com/api/v5/market/ticker?instId=${encodeURIComponent(sym)}-USDT`, {
         signal: AbortSignal.timeout(4_500),
       });
       if (!r.ok) return null;
@@ -245,7 +245,7 @@ async function fetchVenueQuotes(sym: string): Promise<VenueQuote[]> {
     })().catch(() => null),
     // 2. Coinbase
     (async () => {
-      const r = await fetch(`https://api.coinbase.com/v2/prices/${encodeURIComponent(sym)}-USD/spot`, {
+      const r = await fetchFn(`https://api.coinbase.com/v2/prices/${encodeURIComponent(sym)}-USD/spot`, {
         signal: AbortSignal.timeout(4_500),
       });
       if (!r.ok) return null;
@@ -256,7 +256,7 @@ async function fetchVenueQuotes(sym: string): Promise<VenueQuote[]> {
     })().catch(() => null),
     // 3. Kraken
     (async () => {
-      const r = await fetch(`https://api.kraken.com/0/public/Ticker?pair=${encodeURIComponent(krakenPair)}`, {
+      const r = await fetchFn(`https://api.kraken.com/0/public/Ticker?pair=${encodeURIComponent(krakenPair)}`, {
         signal: AbortSignal.timeout(4_500),
       });
       if (!r.ok) return null;
@@ -273,7 +273,7 @@ async function fetchVenueQuotes(sym: string): Promise<VenueQuote[]> {
     })().catch(() => null),
     // 4. Binance (optional — gracefully ignored if geo-blocked 451)
     (async () => {
-      const r = await fetch(`https://api.binance.com/api/v3/ticker/24hr?symbol=${encodeURIComponent(sym)}USDT`, {
+      const r = await fetchFn(`https://api.binance.com/api/v3/ticker/24hr?symbol=${encodeURIComponent(sym)}USDT`, {
         signal: AbortSignal.timeout(3_500),
       });
       if (!r.ok) return null;
@@ -291,7 +291,7 @@ async function fetchVenueQuotes(sym: string): Promise<VenueQuote[]> {
     })().catch(() => null),
     // 5. Bybit (optional — gracefully ignored if geo-blocked)
     (async () => {
-      const r = await fetch(`https://api.bybit.com/v5/market/tickers?category=spot&symbol=${encodeURIComponent(sym)}USDT`, {
+      const r = await fetchFn(`https://api.bybit.com/v5/market/tickers?category=spot&symbol=${encodeURIComponent(sym)}USDT`, {
         signal: AbortSignal.timeout(3_500),
       });
       if (!r.ok) return null;
@@ -316,12 +316,17 @@ async function fetchVenueQuotes(sym: string): Promise<VenueQuote[]> {
 // =============================================================================
 // 1. POST /api/v1/cex-arb-scanner ($0.003)
 // =============================================================================
-export async function runCexArbScanner(input: z.infer<typeof CexArbScannerRequestSchema>) {
+export async function runCexArbScanner(
+  input: z.infer<typeof CexArbScannerRequestSchema>,
+  options?: { fetchImpl?: typeof fetch; bypassCache?: boolean }
+) {
   const t0 = Date.now();
   const sym = normalizeSymbol(input.symbol) || "BTC";
+  const fetchFn = options?.fetchImpl ?? fetch;
+  const bypassCache = options?.bypassCache ?? Boolean(options?.fetchImpl);
   const cacheKey = `cex-arb:${sym}`;
-  const { data, cacheHit, staleServed } = await swrFetch(cacheKey, async () => {
-    const venues = await fetchVenueQuotes(sym);
+  const compute = async () => {
+    const venues = await fetchVenueQuotes(sym, fetchFn);
     if (venues.length === 0) {
       throw new Error(`No live CEX spot quotes found for symbol ${sym}`);
     }
@@ -351,7 +356,12 @@ export async function runCexArbScanner(input: z.infer<typeof CexArbScannerReques
       venues,
       timestamp: new Date().toISOString(),
     };
-  });
+  };
+  if (bypassCache) {
+    const data = await compute();
+    return { ...data, cacheHit: false, staleServed: false, latencyMs: Date.now() - t0 };
+  }
+  const { data, cacheHit, staleServed } = await swrFetch(cacheKey, compute);
   return { ...data, cacheHit, staleServed, latencyMs: Date.now() - t0 };
 }
 

@@ -78,6 +78,9 @@ const SAFE_JSON_ENRICH_PATHS = new Set([
   "/api/v1/pre-trade-bundle",
   "/api/v1/polymarket-arb-detector",
   "/api/v1/perp-liquidation-radar",
+  "/api/v1/mev-slippage-simulator",
+  "/api/v1/smart-money-pnl",
+  "/api/v1/crypto-catalyst-signal",
 ]);
 
 const NEXT_CALL_GRAPH: Record<string, NextCallSuggestion[]> = {
@@ -233,6 +236,48 @@ const NEXT_CALL_GRAPH: Record<string, NextCallSuggestion[]> = {
       method: "POST",
       priceUsd: "$0.003",
       reason: "Route spot hedges to the tightest cross-exchange CEX venue during squeeze volatility.",
+    },
+  ],
+  "/api/v1/mev-slippage-simulator": [
+    {
+      endpoint: "https://baseguard.xyz/api/v1/pre-trade-bundle",
+      method: "POST",
+      priceUsd: "$0.006",
+      reason: "Combine MEV slippage sizing with honeypot/rug security & whale order-flow in one atomic call.",
+    },
+    {
+      endpoint: "https://baseguard.xyz/api/v1/tx-firewall",
+      method: "POST",
+      priceUsd: "$0.005",
+      reason: "Simulate exact swap calldata for revert risk and drainer approvals before submitting.",
+    },
+  ],
+  "/api/v1/smart-money-pnl": [
+    {
+      endpoint: "https://baseguard.xyz/api/v1/signed-compliance-certificate",
+      method: "POST",
+      priceUsd: "$0.05",
+      reason: "Obtain an Ed25519-signed institutional sanctions & counterparty clearance certificate for this wallet.",
+    },
+    {
+      endpoint: "https://baseguard.xyz/api/v1/whale-flow-signal",
+      method: "POST",
+      priceUsd: "$0.003",
+      reason: "Inspect real-time buy/sell order-flow pressure on tokens traded by this wallet.",
+    },
+  ],
+  "/api/v1/crypto-catalyst-signal": [
+    {
+      endpoint: "https://baseguard.xyz/api/v1/perp-liquidation-radar",
+      method: "POST",
+      priceUsd: "$0.008",
+      reason: "Check whether breaking catalysts align with crowded perp positioning and squeeze clusters.",
+    },
+    {
+      endpoint: "https://baseguard.xyz/api/v1/signed-price-attestation",
+      method: "POST",
+      priceUsd: "$0.05",
+      reason: "Lock a quorum-verified Ed25519 spot price proof for settlement or audit trails.",
     },
   ],
 };
@@ -410,14 +455,38 @@ export function normalizeBotRequestAliases(req: Request, _res: Response, next: N
   const body = req.body as Record<string, unknown>;
   const p = req.path.replace(/\/+$/, "");
 
-  // 1) CEX symbol aliases: ticker / coin / asset / pair -> symbol (normalize BTC-USD / BTCUSDT -> BTC)
+  // 1) CEX / Catalyst / Price Oracle symbol aliases: ticker / coin / asset / pair -> symbol (normalize BTC-USD / BTCUSDT -> BTC)
   if (
-    (p === "/api/v1/cex-arb-scanner" || p === "/api/v1/market-technical-signals") &&
+    (p === "/api/v1/cex-arb-scanner" ||
+      p === "/api/v1/market-technical-signals" ||
+      p === "/api/v1/crypto-catalyst-signal" ||
+      p === "/api/v1/signed-price-attestation") &&
     body.symbol === undefined
   ) {
     const raw = body.ticker ?? body.coin ?? body.asset ?? body.pair ?? body.token;
     if (typeof raw === "string" && raw.trim()) {
-      body.symbol = raw.trim().toUpperCase().replace(/[-/]*(USDT|USDC|USD)$/, "");
+      const upper = raw.trim().toUpperCase();
+      const stripped = upper.replace(/[-/]*(USDT|USDC|USD)$/, "");
+      body.symbol = stripped.length >= 2 ? stripped : upper;
+    }
+  }
+
+  // 1b) MEV slippage simulator tokenAddress aliases: ca / address / contract / mint / token -> tokenAddress
+  if (p === "/api/v1/mev-slippage-simulator" && body.tokenAddress === undefined) {
+    const raw = body.ca ?? body.address ?? body.contract ?? body.mint ?? body.token;
+    if (typeof raw === "string" && raw.trim()) {
+      body.tokenAddress = raw.trim();
+    }
+  }
+
+  // 1c) Wallet aliases for smart-money-pnl & signed-compliance-certificate: address / account / addr -> wallet
+  if (
+    (p === "/api/v1/smart-money-pnl" || p === "/api/v1/signed-compliance-certificate") &&
+    body.wallet === undefined
+  ) {
+    const raw = body.address ?? body.account ?? body.addr;
+    if (typeof raw === "string" && raw.trim()) {
+      body.wallet = raw.trim();
     }
   }
 

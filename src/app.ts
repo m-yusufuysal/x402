@@ -33,6 +33,33 @@ import {
   runPerpLiquidationRadar,
   runPolymarketArbDetector,
 } from "./p1-alpha-services.js";
+import {
+  CRYPTO_CATALYST_SIGNAL_ATOMIC_USDC,
+  CRYPTO_CATALYST_SIGNAL_PATH,
+  CRYPTO_CATALYST_SIGNAL_PRICE_USD,
+  CryptoCatalystSignalRequestSchema,
+  MEV_SLIPPAGE_SIMULATOR_ATOMIC_USDC,
+  MEV_SLIPPAGE_SIMULATOR_PATH,
+  MEV_SLIPPAGE_SIMULATOR_PRICE_USD,
+  MevSlippageSimulatorRequestSchema,
+  SIGNED_COMPLIANCE_CERTIFICATE_ATOMIC_USDC,
+  SIGNED_COMPLIANCE_CERTIFICATE_PATH,
+  SIGNED_COMPLIANCE_CERTIFICATE_PRICE_USD,
+  SignedComplianceCertificateRequestSchema,
+  SIGNED_PRICE_ATTESTATION_ATOMIC_USDC,
+  SIGNED_PRICE_ATTESTATION_PATH,
+  SIGNED_PRICE_ATTESTATION_PRICE_USD,
+  SignedPriceAttestationRequestSchema,
+  SMART_MONEY_PNL_ATOMIC_USDC,
+  SMART_MONEY_PNL_PATH,
+  SMART_MONEY_PNL_PRICE_USD,
+  SmartMoneyPnlRequestSchema,
+  runCryptoCatalystSignal,
+  runMevSlippageSimulator,
+  runSignedComplianceCertificate,
+  runSignedPriceAttestation,
+  runSmartMoneyPnl,
+} from "./p2-enterprise-services.js";
 import { registerWebhookEngine, type WebhookStore } from "./webhooks.js";
 import { resolvePersistentFilePath } from "./storage.js";
 import {
@@ -436,6 +463,11 @@ export function createApp(options: CreateAppOptions): {
     [PRE_TRADE_BUNDLE_PATH]: PRE_TRADE_BUNDLE_ATOMIC_USDC,
     [POLYMARKET_ARB_DETECTOR_PATH]: POLYMARKET_ARB_DETECTOR_ATOMIC_USDC,
     [PERP_LIQUIDATION_RADAR_PATH]: PERP_LIQUIDATION_RADAR_ATOMIC_USDC,
+    [MEV_SLIPPAGE_SIMULATOR_PATH]: MEV_SLIPPAGE_SIMULATOR_ATOMIC_USDC,
+    [SMART_MONEY_PNL_PATH]: SMART_MONEY_PNL_ATOMIC_USDC,
+    [CRYPTO_CATALYST_SIGNAL_PATH]: CRYPTO_CATALYST_SIGNAL_ATOMIC_USDC,
+    [SIGNED_COMPLIANCE_CERTIFICATE_PATH]: SIGNED_COMPLIANCE_CERTIFICATE_ATOMIC_USDC,
+    [SIGNED_PRICE_ATTESTATION_PATH]: SIGNED_PRICE_ATTESTATION_ATOMIC_USDC,
     ...Object.fromEntries(UTILITY_AI_SPECS.map((s) => [s.path, s.priceAtomicUsdc])),
   };
   const paidGetPaths = new Set(UTILITY_AI_SPECS.filter((s) => s.method === "GET").map((s) => s.path));
@@ -939,6 +971,49 @@ export function createApp(options: CreateAppOptions): {
       exampleBody: {
         symbols: ["BTC", "ETH", "SOL", "DOGE"],
         minRiskScore: 0,
+      },
+    },
+    {
+      path: MEV_SLIPPAGE_SIMULATOR_PATH,
+      priceUsd: MEV_SLIPPAGE_SIMULATOR_PRICE_USD,
+      exampleBody: {
+        tokenAddress: config.networkMeta.usdcAddress,
+        tradeSizeUsd: 25000,
+        chain: "base",
+        side: "buy",
+        maxSlippageBps: 100,
+      },
+    },
+    {
+      path: SMART_MONEY_PNL_PATH,
+      priceUsd: SMART_MONEY_PNL_PRICE_USD,
+      exampleBody: {
+        wallet: config.payTo,
+        chain: "base",
+      },
+    },
+    {
+      path: CRYPTO_CATALYST_SIGNAL_PATH,
+      priceUsd: CRYPTO_CATALYST_SIGNAL_PRICE_USD,
+      exampleBody: {
+        symbol: "BTC",
+        limit: 8,
+      },
+    },
+    {
+      path: SIGNED_COMPLIANCE_CERTIFICATE_PATH,
+      priceUsd: SIGNED_COMPLIANCE_CERTIFICATE_PRICE_USD,
+      exampleBody: {
+        wallet: config.payTo,
+        chain: "base",
+        purpose: "TREASURY_SETTLEMENT",
+      },
+    },
+    {
+      path: SIGNED_PRICE_ATTESTATION_PATH,
+      priceUsd: SIGNED_PRICE_ATTESTATION_PRICE_USD,
+      exampleBody: {
+        symbol: "BTC",
       },
     },
     ...UTILITY_AI_SPECS.filter((s) => s.method === "POST").map((s) => ({
@@ -1662,6 +1737,74 @@ ${entries}
               },
             },
             {
+              name: "mev_slippage_simulator",
+              description: `USE BEFORE executing medium-to-large DEX swaps on Base or Solana to estimate constant-product AMM price impact, sandwich attack profit exposure, MEV risk level, and order-splitting chunks. Entities: Base 0x ERC-20 token contracts and Solana SPL mints. Returns: {priceImpactBps, estimatedSlippageBps, recommendedMinOutBps, estimatedSandwichProfitUsd, mevRiskLevel, exceedsMaxSlippage, recommendedChunks, executionAdvice, poolLiquidityUsd, poolVolume24hUsd, ed25519Attestation}. SLA: <140ms SWR cached (15s fresh / 90s stale), Paid-on-Proof 503. Cost: ${MEV_SLIPPAGE_SIMULATOR_PRICE_USD} USDC.`,
+              inputSchema: {
+                type: "object",
+                required: ["tokenAddress"],
+                properties: {
+                  tokenAddress: { type: "string", description: "Base 0x token address or Solana SPL mint" },
+                  tradeSizeUsd: { type: "number", default: 1000, minimum: 10, maximum: 10000000 },
+                  chain: { type: "string", enum: ["base", "solana"], default: "base" },
+                  side: { type: "string", enum: ["buy", "sell"], default: "buy" },
+                  maxSlippageBps: { type: "number", default: 100, minimum: 1, maximum: 5000 },
+                },
+                examples: [{ tokenAddress: "0x4200000000000000000000000000000000000006", tradeSizeUsd: 25000, chain: "base", side: "buy", maxSlippageBps: 100 }],
+              },
+            },
+            {
+              name: "smart_money_pnl",
+              description: `USE WHEN profiling a Base or Solana wallet for copy-trading viability, whale balance maturity, and bot/contract classification. Entities: Base 0x EVM wallets and Solana base58 wallets. Returns: {nativeBalance, txCount, isContract, smartMoneyScore, estimatedWinRatePct, archetype, copyTradeSignal, riskFlags, ed25519Attestation}. SLA: <160ms SWR cached (30s fresh / 120s stale), Paid-on-Proof 503. Cost: ${SMART_MONEY_PNL_PRICE_USD} USDC.`,
+              inputSchema: {
+                type: "object",
+                required: ["wallet"],
+                properties: {
+                  wallet: { type: "string", description: "Base 0x EVM wallet or Solana base58 wallet address" },
+                  chain: { type: "string", enum: ["base", "solana"], default: "base" },
+                },
+                examples: [{ wallet: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", chain: "base" }],
+              },
+            },
+            {
+              name: "crypto_catalyst_signal",
+              description: `USE WHEN scanning breaking crypto news catalysts for bullish/bearish market bias, regulatory events, exchange listings, exploits, or ETF/macro shocks. Entities: BTC, ETH, SOL, DOGE, XRP, BNB, AVAX, SUI, BASE, USDC news catalysts. Returns: {overallBias, count, catalysts[{title, publishedAt, tickers, direction, impactScore, catalystType, summary}], ed25519Attestation}. SLA: <140ms SWR cached (60s fresh / 300s stale), Paid-on-Proof 503. Cost: ${CRYPTO_CATALYST_SIGNAL_PRICE_USD} USDC.`,
+              inputSchema: {
+                type: "object",
+                properties: {
+                  symbol: { type: "string", description: "Optional ticker filter (e.g. BTC, ETH, SOL)" },
+                  limit: { type: "number", default: 8, minimum: 1, maximum: 20 },
+                },
+                examples: [{ symbol: "BTC", limit: 8 }],
+              },
+            },
+            {
+              name: "signed_compliance_certificate",
+              description: `USE BEFORE institutional treasury transfers or regulated DeFi settlements to obtain a cryptographically signed RFC 8785 JCS + Ed25519 compliance clearance certificate valid for 15 minutes. Entities: Base 0x and Solana base58 wallets plus optional counterparty contracts. Returns: {certificateId, issuedAt, validUntil, wallet, chain, verdict, riskScore, checks, jwksUrl, erc8004AgentId, erc8004RegistryAddress, ed25519Attestation}. SLA: <220ms live screening, pure canonical JSON, Paid-on-Proof 503. Cost: ${SIGNED_COMPLIANCE_CERTIFICATE_PRICE_USD} USDC.`,
+              inputSchema: {
+                type: "object",
+                required: ["wallet"],
+                properties: {
+                  wallet: { type: "string", description: "Wallet address to certify (Base 0x or Solana base58)" },
+                  counterpartyContract: { type: "string", description: "Optional counterparty contract address" },
+                  chain: { type: "string", enum: ["base", "solana"], default: "base" },
+                  purpose: { type: "string", description: "Optional settlement or audit purpose label" },
+                },
+                examples: [{ wallet: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", chain: "base", purpose: "TREASURY_SETTLEMENT" }],
+              },
+            },
+            {
+              name: "signed_price_attestation",
+              description: `USE WHEN autonomous vaults, settlement contracts, or compliance logs require a quorum-verified (>=2 major venues) RFC 8785 JCS + Ed25519 signed median spot price proof valid for 60 seconds. Entities: BTC, ETH, SOL, DOGE, XRP, BNB, AVAX, SUI multi-venue spot markets. Returns: {attestationId, symbol, issuedAt, validUntil, medianPriceUsd, dispersionBps, venueCount, quorumMet, venuePrices, jwksUrl, erc8004AgentId, ed25519Attestation}. SLA: <180ms live quorum, pure canonical JSON, Paid-on-Proof 503. Cost: ${SIGNED_PRICE_ATTESTATION_PRICE_USD} USDC.`,
+              inputSchema: {
+                type: "object",
+                required: ["symbol"],
+                properties: {
+                  symbol: { type: "string", description: "Crypto ticker (e.g. BTC, ETH, SOL, DOGE, XRP, BNB, AVAX, SUI)" },
+                },
+                examples: [{ symbol: "BTC" }],
+              },
+            },
+            {
               name: "market_technical_signals",
               description: `USE WHEN sizing crypto entries/exits with deterministic technical indicators on 15m/1H/4H/1D candles. Entities: BTC, ETH, SOL, DOGE, XRP & major CEX pairs. Returns: {signal, score, confidence, indicators{rsi14, ema20, ema50, macd, bollingerPercentB, atrPct}, levels{support20, resistance20}, ed25519Attestation}. SLA: <120ms SWR cached. Cost: $0.003 USDC.`,
               inputSchema: {
@@ -1868,6 +2011,11 @@ ${entries}
         pre_trade_bundle: { endpoint: PRE_TRADE_BUNDLE_PATH, price: PRE_TRADE_BUNDLE_PRICE_USD },
         polymarket_arb_detector: { endpoint: POLYMARKET_ARB_DETECTOR_PATH, price: POLYMARKET_ARB_DETECTOR_PRICE_USD },
         perp_liquidation_radar: { endpoint: PERP_LIQUIDATION_RADAR_PATH, price: PERP_LIQUIDATION_RADAR_PRICE_USD },
+        mev_slippage_simulator: { endpoint: MEV_SLIPPAGE_SIMULATOR_PATH, price: MEV_SLIPPAGE_SIMULATOR_PRICE_USD },
+        smart_money_pnl: { endpoint: SMART_MONEY_PNL_PATH, price: SMART_MONEY_PNL_PRICE_USD },
+        crypto_catalyst_signal: { endpoint: CRYPTO_CATALYST_SIGNAL_PATH, price: CRYPTO_CATALYST_SIGNAL_PRICE_USD },
+        signed_compliance_certificate: { endpoint: SIGNED_COMPLIANCE_CERTIFICATE_PATH, price: SIGNED_COMPLIANCE_CERTIFICATE_PRICE_USD },
+        signed_price_attestation: { endpoint: SIGNED_PRICE_ATTESTATION_PATH, price: SIGNED_PRICE_ATTESTATION_PRICE_USD },
       };
       if (toolName && toolName in paidMcpToolMap) {
         const { endpoint, price } = paidMcpToolMap[toolName];
@@ -2805,6 +2953,11 @@ ${entries}
     [PRE_TRADE_BUNDLE_PATH]: PRE_TRADE_BUNDLE_PRICE_USD,
     [POLYMARKET_ARB_DETECTOR_PATH]: POLYMARKET_ARB_DETECTOR_PRICE_USD,
     [PERP_LIQUIDATION_RADAR_PATH]: PERP_LIQUIDATION_RADAR_PRICE_USD,
+    [MEV_SLIPPAGE_SIMULATOR_PATH]: MEV_SLIPPAGE_SIMULATOR_PRICE_USD,
+    [SMART_MONEY_PNL_PATH]: SMART_MONEY_PNL_PRICE_USD,
+    [CRYPTO_CATALYST_SIGNAL_PATH]: CRYPTO_CATALYST_SIGNAL_PRICE_USD,
+    [SIGNED_COMPLIANCE_CERTIFICATE_PATH]: SIGNED_COMPLIANCE_CERTIFICATE_PRICE_USD,
+    [SIGNED_PRICE_ATTESTATION_PATH]: SIGNED_PRICE_ATTESTATION_PRICE_USD,
     ...Object.fromEntries(UTILITY_AI_SPECS.map((s) => [s.path, s.priceUsd])),
   };
 
@@ -3201,6 +3354,105 @@ ${entries}
             },
           },
           resource: `${config.publicBaseUrl}${PERP_LIQUIDATION_RADAR_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${MEV_SLIPPAGE_SIMULATOR_PATH}`]: {
+        price: MEV_SLIPPAGE_SIMULATOR_PRICE_USD,
+        network: config.network,
+        config: {
+          description:
+            "MEV Sandwich & AMM Slippage Simulator computing constant-product priceImpactBps, estimatedSlippageBps, sandwich profit exposure, MEV risk tier, recommendedChunks, and private-RPC advice ($0.008 USDC).",
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: {
+            bodyType: "json",
+            bodyFields: {
+              tokenAddress: { type: "string", required: true, description: "Base 0x token or Solana SPL mint" },
+              tradeSizeUsd: { type: "number", required: false, description: "Order size USD (default 1000)" },
+              chain: { type: "string", required: false, description: "base | solana (default base)" },
+              side: { type: "string", required: false, description: "buy | sell (default buy)" },
+              maxSlippageBps: { type: "number", required: false, description: "Max slippage bps (default 100)" },
+            },
+          },
+          resource: `${config.publicBaseUrl}${MEV_SLIPPAGE_SIMULATOR_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${SMART_MONEY_PNL_PATH}`]: {
+        price: SMART_MONEY_PNL_PRICE_USD,
+        network: config.network,
+        config: {
+          description:
+            "Smart-Money Wallet PnL & Copy-Trade Signal returning smartMoneyScore (0-100), estimatedWinRatePct, archetype, copyTradeSignal (FOLLOW/WATCH/IGNORE), and riskFlags on Base & Solana ($0.015 USDC).",
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: {
+            bodyType: "json",
+            bodyFields: {
+              wallet: { type: "string", required: true, description: "Base 0x EVM or Solana base58 wallet" },
+              chain: { type: "string", required: false, description: "base | solana (default base)" },
+            },
+          },
+          resource: `${config.publicBaseUrl}${SMART_MONEY_PNL_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${CRYPTO_CATALYST_SIGNAL_PATH}`]: {
+        price: CRYPTO_CATALYST_SIGNAL_PRICE_USD,
+        network: config.network,
+        config: {
+          description:
+            "Real-Time Crypto News Catalyst Signal extracting tickers, bullish/bearish direction, impactScore (0-100), catalystType, and overallBias ($0.008 USDC).",
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: {
+            bodyType: "json",
+            bodyFields: {
+              symbol: { type: "string", required: false, description: "Optional ticker filter (e.g. BTC, ETH, SOL)" },
+              limit: { type: "number", required: false, description: "Max catalysts (1-20, default 8)" },
+            },
+          },
+          resource: `${config.publicBaseUrl}${CRYPTO_CATALYST_SIGNAL_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${SIGNED_COMPLIANCE_CERTIFICATE_PATH}`]: {
+        price: SIGNED_COMPLIANCE_CERTIFICATE_PRICE_USD,
+        network: config.network,
+        config: {
+          description:
+            "Institutional RFC 8785 JCS + Ed25519 Signed Compliance Clearance Certificate (valid 15m) screening wallet sanctions/AML and optional counterparty contract risk ($0.05 USDC).",
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: {
+            bodyType: "json",
+            bodyFields: {
+              wallet: { type: "string", required: true, description: "Wallet address to certify" },
+              counterpartyContract: { type: "string", required: false, description: "Optional counterparty contract" },
+              chain: { type: "string", required: false, description: "base | solana (default base)" },
+              purpose: { type: "string", required: false, description: "Optional compliance purpose label" },
+            },
+          },
+          resource: `${config.publicBaseUrl}${SIGNED_COMPLIANCE_CERTIFICATE_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${SIGNED_PRICE_ATTESTATION_PATH}`]: {
+        price: SIGNED_PRICE_ATTESTATION_PRICE_USD,
+        network: config.network,
+        config: {
+          description:
+            "Institutional RFC 8785 JCS + Ed25519 Signed Multi-Venue Quorum Spot Price Attestation (valid 60s, >=2 venues) ($0.05 USDC).",
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: {
+            bodyType: "json",
+            bodyFields: {
+              symbol: { type: "string", required: true, description: "Crypto ticker (e.g. BTC, ETH, SOL)" },
+            },
+          },
+          resource: `${config.publicBaseUrl}${SIGNED_PRICE_ATTESTATION_PATH}` as `${string}://${string}`,
         },
       },
       ...Object.fromEntries(
@@ -3848,6 +4100,75 @@ ${entries}
                   liquidationRiskScore: 78,
                   squeezeDirection: "SHORT_SQUEEZE",
                 },
+              },
+            },
+            [MEV_SLIPPAGE_SIMULATOR_PATH]: {
+              body: {
+                tokenAddress: config.networkMeta.usdcAddress,
+                tradeSizeUsd: 25000,
+                chain: "base",
+                side: "buy",
+                maxSlippageBps: 100,
+              },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                service: "mev-slippage-simulator",
+                priceImpactBps: 48.2,
+                estimatedSlippageBps: 81.2,
+                mevRiskLevel: "MEDIUM",
+                recommendedChunks: 1,
+                executionAdvice: "USE_PRIVATE_RPC",
+              },
+            },
+            [SMART_MONEY_PNL_PATH]: {
+              body: {
+                wallet: config.payTo,
+                chain: "base",
+              },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                service: "smart-money-pnl",
+                smartMoneyScore: 82,
+                estimatedWinRatePct: 67.5,
+                archetype: "SMART_MONEY",
+                copyTradeSignal: "FOLLOW",
+              },
+            },
+            [CRYPTO_CATALYST_SIGNAL_PATH]: {
+              body: {
+                symbol: "BTC",
+                limit: 8,
+              },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                service: "crypto-catalyst-signal",
+                overallBias: "BULLISH",
+                count: 5,
+              },
+            },
+            [SIGNED_COMPLIANCE_CERTIFICATE_PATH]: {
+              body: {
+                wallet: config.payTo,
+                chain: "base",
+                purpose: "TREASURY_SETTLEMENT",
+              },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                service: "signed-compliance-certificate",
+                verdict: "CLEARED",
+                riskScore: 0,
+              },
+            },
+            [SIGNED_PRICE_ATTESTATION_PATH]: {
+              body: {
+                symbol: "BTC",
+              },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                service: "signed-price-attestation",
+                symbol: "BTC",
+                medianPriceUsd: 95000,
+                quorumMet: true,
               },
             },
             ...Object.fromEntries(
@@ -5460,6 +5781,213 @@ ${entries}
       );
     }
   });
+
+  // ---------------------------------------------------------------------------
+  // P2 Alpha #1: POST /api/v1/mev-slippage-simulator ($0.008 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(MEV_SLIPPAGE_SIMULATOR_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    const t0 = Date.now();
+    try {
+      const parsed = MevSlippageSimulatorRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "MEV Slippage Simulator request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const result = await runMevSlippageSimulator(parsed.data, {
+        fetchImpl: options.outboundFetch,
+      });
+      res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+      res.setHeader("X-Oracle-Cache", result.cacheHit ? "HIT" : "MISS");
+      res.status(200).json(result);
+    } catch (err) {
+      if (err instanceof UpstreamDataUnavailableError) {
+        next(err);
+        return;
+      }
+      next(
+        new UpstreamDataUnavailableError(
+          "mev-slippage-simulator",
+          "DEX pool liquidity feed temporarily unavailable",
+          15
+        )
+      );
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // P2 Alpha #2: POST /api/v1/smart-money-pnl ($0.015 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(SMART_MONEY_PNL_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    const t0 = Date.now();
+    try {
+      const parsed = SmartMoneyPnlRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Smart-Money PnL request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const result = await runSmartMoneyPnl(parsed.data, {
+        fetchImpl: options.outboundFetch,
+        baseRpcUrl: config.rpcUrl,
+      });
+      res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+      res.setHeader("X-Oracle-Cache", result.cacheHit ? "HIT" : "MISS");
+      res.status(200).json(result);
+    } catch (err) {
+      if (err instanceof UpstreamDataUnavailableError) {
+        next(err);
+        return;
+      }
+      next(
+        new UpstreamDataUnavailableError(
+          "smart-money-pnl",
+          "Chain RPC telemetry temporarily unavailable",
+          15
+        )
+      );
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // P2 Alpha #3: POST /api/v1/crypto-catalyst-signal ($0.008 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(CRYPTO_CATALYST_SIGNAL_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    const t0 = Date.now();
+    try {
+      const parsed = CryptoCatalystSignalRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Crypto Catalyst Signal request failed schema validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const result = await runCryptoCatalystSignal(parsed.data, {
+        fetchImpl: options.outboundFetch,
+      });
+      res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+      res.setHeader("X-Oracle-Cache", result.cacheHit ? "HIT" : "MISS");
+      res.status(200).json(result);
+    } catch (err) {
+      if (err instanceof UpstreamDataUnavailableError) {
+        next(err);
+        return;
+      }
+      next(
+        new UpstreamDataUnavailableError(
+          "crypto-catalyst-signal",
+          "Crypto catalyst news feeds temporarily unavailable",
+          30
+        )
+      );
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // P2 Institutional #4: POST /api/v1/signed-compliance-certificate ($0.05 USDC)
+  // Pure canonical RFC 8785 JCS + Ed25519 certificate (never mutated with _agentRetention)
+  // ---------------------------------------------------------------------------
+  app.post(
+    SIGNED_COMPLIANCE_CERTIFICATE_PATH,
+    async (req: Request, res: Response, next: NextFunction) => {
+      const t0 = Date.now();
+      try {
+        const parsed = SignedComplianceCertificateRequestSchema.safeParse(req.body ?? {});
+        if (!parsed.success) {
+          res.status(400).json({
+            error: "INVALID_REQUEST_BODY",
+            message:
+              "Signed Compliance Certificate request failed schema validation; payment was not settled.",
+            issues: parsed.error.issues,
+          });
+          return;
+        }
+        const result = await runSignedComplianceCertificate(parsed.data, {
+          attestationSigner,
+          payTo: config.payTo,
+          publicBaseUrl: config.publicBaseUrl,
+          network: config.network,
+          erc8004AgentId: config.erc8004AgentId,
+          erc8004RegistryAddress: config.erc8004RegistryAddress,
+          inspector,
+          baseRpcUrl: config.rpcUrl,
+          fetchImpl: options.outboundFetch,
+        });
+        res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+        res.setHeader("X-Attestation-Signature", result.ed25519Attestation.signature);
+        res.setHeader("X-Attestation-Key-Id", result.ed25519Attestation.keyId);
+        res.setHeader("X-Attestation-Payload-Hash", result.ed25519Attestation.payloadHash);
+        res.status(200).json(result);
+      } catch (err) {
+        if (err instanceof UpstreamDataUnavailableError) {
+          next(err);
+          return;
+        }
+        next(
+          new UpstreamDataUnavailableError(
+            "signed-compliance-certificate",
+            "Institutional compliance screening temporarily unavailable",
+            15
+          )
+        );
+      }
+    }
+  );
+
+  // ---------------------------------------------------------------------------
+  // P2 Institutional #5: POST /api/v1/signed-price-attestation ($0.05 USDC)
+  // Pure canonical RFC 8785 JCS + Ed25519 quorum oracle proof (never mutated with _agentRetention)
+  // ---------------------------------------------------------------------------
+  app.post(
+    SIGNED_PRICE_ATTESTATION_PATH,
+    async (req: Request, res: Response, next: NextFunction) => {
+      const t0 = Date.now();
+      try {
+        const parsed = SignedPriceAttestationRequestSchema.safeParse(req.body ?? {});
+        if (!parsed.success) {
+          res.status(400).json({
+            error: "INVALID_REQUEST_BODY",
+            message:
+              "Signed Price Attestation request failed schema validation; payment was not settled.",
+            issues: parsed.error.issues,
+          });
+          return;
+        }
+        const result = await runSignedPriceAttestation(parsed.data, {
+          attestationSigner,
+          payTo: config.payTo,
+          publicBaseUrl: config.publicBaseUrl,
+          erc8004AgentId: config.erc8004AgentId,
+          erc8004RegistryAddress: config.erc8004RegistryAddress,
+          fetchImpl: options.outboundFetch,
+        });
+        res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+        res.setHeader("X-Attestation-Signature", result.ed25519Attestation.signature);
+        res.setHeader("X-Attestation-Key-Id", result.ed25519Attestation.keyId);
+        res.setHeader("X-Attestation-Payload-Hash", result.ed25519Attestation.payloadHash);
+        res.status(200).json(result);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Oracle price quorum unavailable";
+        if (msg.startsWith("INVALID_")) {
+          res.status(400).json({ error: msg.split(":")[0], message: msg });
+          return;
+        }
+        if (err instanceof UpstreamDataUnavailableError) {
+          next(err);
+          return;
+        }
+        next(new UpstreamDataUnavailableError("signed-price-attestation", msg, 15));
+      }
+    }
+  );
 
   // Telegram Scanner, CEX Arb & Pro Subscription Bot webhook (/telegram/webhook)
   registerTelegramBot(app, { dataDir });

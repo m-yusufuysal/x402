@@ -32,6 +32,23 @@ import {
   POLYMARKET_ARB_DETECTOR_PATH,
   POLYMARKET_ARB_DETECTOR_PRICE_USD,
 } from "./p1-alpha-services.js";
+import {
+  CRYPTO_CATALYST_SIGNAL_ATOMIC_USDC,
+  CRYPTO_CATALYST_SIGNAL_PATH,
+  CRYPTO_CATALYST_SIGNAL_PRICE_USD,
+  MEV_SLIPPAGE_SIMULATOR_ATOMIC_USDC,
+  MEV_SLIPPAGE_SIMULATOR_PATH,
+  MEV_SLIPPAGE_SIMULATOR_PRICE_USD,
+  SIGNED_COMPLIANCE_CERTIFICATE_ATOMIC_USDC,
+  SIGNED_COMPLIANCE_CERTIFICATE_PATH,
+  SIGNED_COMPLIANCE_CERTIFICATE_PRICE_USD,
+  SIGNED_PRICE_ATTESTATION_ATOMIC_USDC,
+  SIGNED_PRICE_ATTESTATION_PATH,
+  SIGNED_PRICE_ATTESTATION_PRICE_USD,
+  SMART_MONEY_PNL_ATOMIC_USDC,
+  SMART_MONEY_PNL_PATH,
+  SMART_MONEY_PNL_PRICE_USD,
+} from "./p2-enterprise-services.js";
 import { FEATURED_BASE_TOKENS } from "./web.js";
 import {
   ARB_SIMULATE_DESCRIPTION,
@@ -980,6 +997,150 @@ export function buildBazaarManifest(config: AppConfig) {
           bodyFields: {
             symbols: { type: "array", required: false, description: "Perp symbols (default BTC,ETH,SOL,DOGE,XRP,BNB,AVAX,SUI)" },
             minRiskScore: { type: "number", required: false, description: "Minimum liquidationRiskScore 0-100 filter (default 0)" },
+          },
+        },
+      },
+      {
+        resource: `${config.publicBaseUrl}${MEV_SLIPPAGE_SIMULATOR_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description:
+          "USE BEFORE executing medium-to-large DEX swaps on Base or Solana to simulate constant-product AMM price impact, estimated slippage bps, sandwich attack profit exposure, MEV risk tier, order-splitting chunks, and private-RPC routing advice ($0.008 USDC via x402).",
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: MEV_SLIPPAGE_SIMULATOR_PRICE_USD,
+          maxAmountRequired: String(MEV_SLIPPAGE_SIMULATOR_ATOMIC_USDC),
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 140, attestation: "ed25519" },
+        inputSchema: {
+          type: "http",
+          method: "POST",
+          bodyType: "json",
+          bodyFields: {
+            tokenAddress: { type: "string", required: true, description: "Base 0x token contract or Solana SPL mint address" },
+            tradeSizeUsd: { type: "number", required: false, description: "Order size in USD (10-10000000, default 1000)" },
+            chain: { type: "string", required: false, description: "Target chain: base | solana (default base)" },
+            side: { type: "string", required: false, description: "Trade direction: buy | sell (default buy)" },
+            maxSlippageBps: { type: "number", required: false, description: "Max allowed slippage in bps (default 100)" },
+          },
+        },
+      },
+      {
+        resource: `${config.publicBaseUrl}${SMART_MONEY_PNL_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description:
+          "USE WHEN evaluating a Base or Solana wallet for copy-trading or counterparty profiling. Returns nativeBalance, txCount, isContract, smartMoneyScore (0-100), estimatedWinRatePct, archetype (SMART_MONEY/ACTIVE_TRADER/BOT_OR_CONTRACT/FRESH_WALLET/DORMANT), copyTradeSignal (FOLLOW/WATCH/IGNORE), and riskFlags ($0.015 USDC via x402).",
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: SMART_MONEY_PNL_PRICE_USD,
+          maxAmountRequired: String(SMART_MONEY_PNL_ATOMIC_USDC),
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 160, attestation: "ed25519" },
+        inputSchema: {
+          type: "http",
+          method: "POST",
+          bodyType: "json",
+          bodyFields: {
+            wallet: { type: "string", required: true, description: "Base 0x EVM wallet or Solana base58 wallet address" },
+            chain: { type: "string", required: false, description: "Target chain: base | solana (default base)" },
+          },
+        },
+      },
+      {
+        resource: `${config.publicBaseUrl}${CRYPTO_CATALYST_SIGNAL_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description:
+          "USE WHEN scanning breaking crypto news catalysts for bullish/bearish market impact across BTC, ETH, SOL, DOGE, XRP, BNB, AVAX, SUI, BASE & USDC. Returns overallBias, deduplicated catalysts[] with tickers, direction, impactScore (0-100), and catalystType ($0.008 USDC via x402).",
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: CRYPTO_CATALYST_SIGNAL_PRICE_USD,
+          maxAmountRequired: String(CRYPTO_CATALYST_SIGNAL_ATOMIC_USDC),
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 140, attestation: "ed25519" },
+        inputSchema: {
+          type: "http",
+          method: "POST",
+          bodyType: "json",
+          bodyFields: {
+            symbol: { type: "string", required: false, description: "Optional ticker filter (e.g. BTC, ETH, SOL)" },
+            limit: { type: "number", required: false, description: "Max catalysts returned (1-20, default 8)" },
+          },
+        },
+      },
+      {
+        resource: `${config.publicBaseUrl}${SIGNED_COMPLIANCE_CERTIFICATE_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description:
+          "INSTITUTIONAL: USE BEFORE high-value treasury or institutional settlements to issue a cryptographically signed RFC 8785 JCS + Ed25519 compliance clearance certificate (valid 15 min) screening wallet sanctions/AML and optional counterparty contract risk on Base or Solana ($0.05 USDC via x402).",
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: SIGNED_COMPLIANCE_CERTIFICATE_PRICE_USD,
+          maxAmountRequired: String(SIGNED_COMPLIANCE_CERTIFICATE_ATOMIC_USDC),
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 220, attestation: "ed25519" },
+        inputSchema: {
+          type: "http",
+          method: "POST",
+          bodyType: "json",
+          bodyFields: {
+            wallet: { type: "string", required: true, description: "Wallet address to certify (Base 0x or Solana base58)" },
+            counterpartyContract: { type: "string", required: false, description: "Optional counterparty contract address" },
+            chain: { type: "string", required: false, description: "Target chain: base | solana (default base)" },
+            purpose: { type: "string", required: false, description: "Optional settlement/audit purpose label" },
+          },
+        },
+      },
+      {
+        resource: `${config.publicBaseUrl}${SIGNED_PRICE_ATTESTATION_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description:
+          "INSTITUTIONAL: USE WHEN an autonomous vault, treasury, or settlement engine requires a quorum-verified (>=2 major spot venues) RFC 8785 JCS + Ed25519 signed median spot price proof with dispersionBps and 60s validity window ($0.05 USDC via x402).",
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: SIGNED_PRICE_ATTESTATION_PRICE_USD,
+          maxAmountRequired: String(SIGNED_PRICE_ATTESTATION_ATOMIC_USDC),
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 180, attestation: "ed25519" },
+        inputSchema: {
+          type: "http",
+          method: "POST",
+          bodyType: "json",
+          bodyFields: {
+            symbol: { type: "string", required: true, description: "Asset ticker (e.g. BTC, ETH, SOL, DOGE, XRP, BNB, AVAX, SUI)" },
           },
         },
       },
@@ -2408,6 +2569,111 @@ export function buildOpenApiSpec(config: AppConfig) {
           },
         },
       },
+      [MEV_SLIPPAGE_SIMULATOR_PATH]: {
+        post: {
+          operationId: "mevSlippageSimulator",
+          summary: "MEV Sandwich & AMM Slippage Simulator ($0.008 USDC)",
+          description:
+            "Simulates constant-product AMM price impact, estimated slippage bps, sandwich attack profit exposure, MEV risk tier, recommendedChunks (1-10), and private-RPC execution advice on Base & Solana.",
+          "x-x402-pricing": {
+            priceUsd: MEV_SLIPPAGE_SIMULATOR_PRICE_USD,
+            maxAmountRequired: String(MEV_SLIPPAGE_SIMULATOR_ATOMIC_USDC),
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          responses: {
+            "200": { description: "MEV risk, slippage bps, sandwich profit estimate, and chunking execution advice" },
+            "400": { description: "Invalid tokenAddress or sizing parameters" },
+            "402": { description: "HTTP 402 Payment Required" },
+            "503": { description: "Paid-on-Proof: DEX liquidity feed unavailable ($0 charged)" },
+          },
+        },
+      },
+      [SMART_MONEY_PNL_PATH]: {
+        post: {
+          operationId: "smartMoneyPnl",
+          summary: "Smart-Money Wallet PnL & Copy-Trade Signal ($0.015 USDC)",
+          description:
+            "Profiles Base and Solana wallets via live RPC telemetry to return smartMoneyScore (0-100), estimatedWinRatePct, archetype, copyTradeSignal (FOLLOW/WATCH/IGNORE), and riskFlags.",
+          "x-x402-pricing": {
+            priceUsd: SMART_MONEY_PNL_PRICE_USD,
+            maxAmountRequired: String(SMART_MONEY_PNL_ATOMIC_USDC),
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          responses: {
+            "200": { description: "Smart-money score, win-rate estimate, archetype, and copy-trade signal" },
+            "400": { description: "Invalid wallet address or chain" },
+            "402": { description: "HTTP 402 Payment Required" },
+            "503": { description: "Paid-on-Proof: RPC telemetry unavailable ($0 charged)" },
+          },
+        },
+      },
+      [CRYPTO_CATALYST_SIGNAL_PATH]: {
+        post: {
+          operationId: "cryptoCatalystSignal",
+          summary: "Real-Time Crypto News Catalyst Signal ($0.008 USDC)",
+          description:
+            "Aggregates live crypto news catalysts, extracts tickers (BTC/ETH/SOL/DOGE/XRP/BNB/AVAX/SUI/BASE/USDC), classifies direction (BULLISH/BEARISH/NEUTRAL), impactScore (0-100), and catalystType.",
+          "x-x402-pricing": {
+            priceUsd: CRYPTO_CATALYST_SIGNAL_PRICE_USD,
+            maxAmountRequired: String(CRYPTO_CATALYST_SIGNAL_ATOMIC_USDC),
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          responses: {
+            "200": { description: "Classified crypto catalysts and overall market bias" },
+            "400": { description: "Invalid symbol or limit" },
+            "402": { description: "HTTP 402 Payment Required" },
+            "503": { description: "Paid-on-Proof: catalyst news feeds unavailable ($0 charged)" },
+          },
+        },
+      },
+      [SIGNED_COMPLIANCE_CERTIFICATE_PATH]: {
+        post: {
+          operationId: "signedComplianceCertificate",
+          summary: "Institutional Ed25519 Signed Compliance Certificate ($0.05 USDC)",
+          description:
+            "Issues a pure RFC 8785 JCS + Ed25519 cryptographically signed wallet & counterparty compliance clearance certificate (valid 15 min) with verifiable JWKS URL and ERC-8004 agent identity.",
+          "x-x402-pricing": {
+            priceUsd: SIGNED_COMPLIANCE_CERTIFICATE_PRICE_USD,
+            maxAmountRequired: String(SIGNED_COMPLIANCE_CERTIFICATE_ATOMIC_USDC),
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          responses: {
+            "200": { description: "Canonical Ed25519-signed compliance certificate (CLEARED/ENHANCED_REVIEW/BLOCKED)" },
+            "400": { description: "Invalid wallet or counterpartyContract address" },
+            "402": { description: "HTTP 402 Payment Required" },
+            "503": { description: "Paid-on-Proof: compliance screening layer unavailable ($0 charged)" },
+          },
+        },
+      },
+      [SIGNED_PRICE_ATTESTATION_PATH]: {
+        post: {
+          operationId: "signedPriceAttestation",
+          summary: "Institutional Ed25519 Signed Quorum Price Attestation ($0.05 USDC)",
+          description:
+            "Issues a pure RFC 8785 JCS + Ed25519 cryptographically signed multi-venue median spot price proof (valid 60s) requiring >=2 major venue quorum.",
+          "x-x402-pricing": {
+            priceUsd: SIGNED_PRICE_ATTESTATION_PRICE_USD,
+            maxAmountRequired: String(SIGNED_PRICE_ATTESTATION_ATOMIC_USDC),
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          responses: {
+            "200": { description: "Canonical Ed25519-signed multi-venue median price attestation" },
+            "400": { description: "Invalid symbol" },
+            "402": { description: "HTTP 402 Payment Required" },
+            "503": { description: "Paid-on-Proof: multi-venue oracle quorum (<2 venues) unavailable ($0 charged)" },
+          },
+        },
+      },
       ...Object.fromEntries(
         UTILITY_AI_SPECS.map((spec) => [
           spec.path,
@@ -2613,6 +2879,31 @@ export function buildWellKnownX402(config: AppConfig) {
       whenToUse: "USE WHEN tracking crowded perpetual futures funding, short-squeeze/long-flush risk scores, and estimated long/short liquidation clusters ($0.008).",
       exampleRequest: { symbols: ["BTC", "ETH", "SOL", "DOGE"], minRiskScore: 0 },
       exampleResponse: { service: "perp-liquidation-radar", count: 4, topShock: { symbol: "SOL", liquidationRiskScore: 78, squeezeDirection: "SHORT_SQUEEZE" } },
+    },
+    [MEV_SLIPPAGE_SIMULATOR_PATH]: {
+      whenToUse: "USE BEFORE medium-to-large DEX swaps on Base or Solana to estimate AMM slippage bps, sandwich profit exposure, MEV risk, and chunking advice ($0.008).",
+      exampleRequest: { tokenAddress: "0x4200000000000000000000000000000000000006", tradeSizeUsd: 25000, chain: "base", side: "buy", maxSlippageBps: 100 },
+      exampleResponse: { service: "mev-slippage-simulator", priceImpactBps: 48.2, mevRiskLevel: "MEDIUM", recommendedChunks: 1, executionAdvice: "USE_PRIVATE_RPC" },
+    },
+    [SMART_MONEY_PNL_PATH]: {
+      whenToUse: "USE WHEN scoring a Base or Solana wallet for smart-money archetype, estimated win rate %, and FOLLOW/WATCH/IGNORE copy-trade signal ($0.015).",
+      exampleRequest: { wallet: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", chain: "base" },
+      exampleResponse: { service: "smart-money-pnl", smartMoneyScore: 82, estimatedWinRatePct: 67.5, archetype: "SMART_MONEY", copyTradeSignal: "FOLLOW" },
+    },
+    [CRYPTO_CATALYST_SIGNAL_PATH]: {
+      whenToUse: "USE WHEN scanning breaking crypto news catalysts for bullish/bearish bias, impactScore (0-100), and ticker mentions across BTC/ETH/SOL/DOGE/XRP ($0.008).",
+      exampleRequest: { symbol: "BTC", limit: 8 },
+      exampleResponse: { service: "crypto-catalyst-signal", overallBias: "BULLISH", count: 5 },
+    },
+    [SIGNED_COMPLIANCE_CERTIFICATE_PATH]: {
+      whenToUse: "USE BEFORE institutional treasury settlements to obtain a canonical RFC 8785 JCS + Ed25519 signed compliance clearance certificate valid 15 minutes ($0.05).",
+      exampleRequest: { wallet: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", chain: "base", purpose: "TREASURY_SETTLEMENT" },
+      exampleResponse: { service: "signed-compliance-certificate", verdict: "CLEARED", riskScore: 0 },
+    },
+    [SIGNED_PRICE_ATTESTATION_PATH]: {
+      whenToUse: "USE WHEN vaults or settlement engines require a quorum-verified (>=2 venues) RFC 8785 JCS + Ed25519 signed spot price oracle proof valid 60 seconds ($0.05).",
+      exampleRequest: { symbol: "BTC" },
+      exampleResponse: { service: "signed-price-attestation", symbol: "BTC", medianPriceUsd: 95000, quorumMet: true },
     },
     ...Object.fromEntries(
       UTILITY_AI_SPECS.map((spec) => [

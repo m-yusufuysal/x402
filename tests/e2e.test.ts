@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import express from "express";
-import { createHash } from "node:crypto";
+import { createHash, createPublicKey, verify as cryptoVerify } from "node:crypto";
 import type { Server } from "node:http";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,6 +21,12 @@ import {
   runPerpLiquidationRadar,
   runPolymarketArbDetector,
 } from "../src/p1-alpha-services.js";
+import {
+  clearP2SwrCacheForTests,
+  runCryptoCatalystSignal,
+  runMevSlippageSimulator,
+  runSmartMoneyPnl,
+} from "../src/p2-enterprise-services.js";
 import {
   computeWebhookSignature,
   evaluateAndDeliverWebhooks,
@@ -764,7 +770,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     const x402Res = await fetch(`${baseUrl}/.well-known/x402.json`);
     expect(x402Res.status).toBe(200);
     const x402Json = (await x402Res.json()) as { endpoints: unknown[] };
-    expect(x402Json.endpoints.length).toBe(53);
+    expect(x402Json.endpoints.length).toBe(58);
 
     const llmsFullRes = await fetch(`${baseUrl}/llms-full.txt`);
     expect(llmsFullRes.status).toBe(200);
@@ -1765,7 +1771,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     const mcpJson = (await mcpRes.json()) as {
       result: { tools: Array<{ name: string; description: string; inputSchema: { examples?: unknown[] } }> };
     };
-    expect(mcpJson.result.tools.length).toBe(36);
+    expect(mcpJson.result.tools.length).toBe(41);
     const samplesRes = await fetch(`${baseUrl}/api/v1/samples`);
     expect(samplesRes.status).toBe(200);
     const samplesJson = (await samplesRes.json()) as { mode: string; samples: Record<string, unknown> };
@@ -1803,7 +1809,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     expect(x402Json.idempotency.header).toBe("Idempotency-Key");
     expect(x402Json.idempotency.preventsDoubleCharge).toBe(true);
     expect(x402Json.markdownNegotiation.acceptHeader).toBe("text/markdown");
-    expect(x402Json.endpoints.length).toBe(53);
+    expect(x402Json.endpoints.length).toBe(58);
     for (const ep of x402Json.endpoints) {
       expect(ep.whenToUse?.startsWith("USE ")).toBe(true);
       expect(ep.exampleRequest).toBeDefined();
@@ -2822,14 +2828,14 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       const paidOpenApiPaths = Object.entries(openapiJson.paths).filter(([, v]) =>
         Boolean((v.post ?? v.get)?.["x-x402-pricing"])
       );
-      expect(paidOpenApiPaths.length).toBe(53);
+      expect(paidOpenApiPaths.length).toBe(58);
 
       // Verify 100% price consistency between /.well-known/x402.json and /openapi.json across all paid endpoints
       const wkX402Res = await fetch(`${v16BaseUrl}/.well-known/x402.json`);
       const wkX402Json = (await wkX402Res.json()) as {
         endpoints: Array<{ resource: string; pricing: { priceUsd: string; maxAmountRequired: string } }>;
       };
-      expect(wkX402Json.endpoints.length).toBe(53);
+      expect(wkX402Json.endpoints.length).toBe(58);
       for (const ep of wkX402Json.endpoints) {
         const pathname = new URL(ep.resource).pathname;
         const oaPricing = (openapiJson.paths[pathname]?.post ?? openapiJson.paths[pathname]?.get)?.["x-x402-pricing"];
@@ -3304,7 +3310,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       const mcpToolsJson = (await mcpToolsRes.json()) as {
         result: { tools: Array<{ name: string }> };
       };
-      expect(mcpToolsJson.result.tools.length).toBe(36);
+      expect(mcpToolsJson.result.tools.length).toBe(41);
       expect(mcpToolsJson.result.tools.some((t) => t.name === "arb_spread_scanner")).toBe(true);
 
       const x402WrappedFetch = wrapFetchWithPayment(fetch, signer);
@@ -3512,7 +3518,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         fetch(`${v19Url}/.well-known/jwks.json`).then((r) => r.json()),
       ]);
       expect(x402Res.version).toBe(1);
-      expect(x402Res.resources.length).toBe(53);
+      expect(x402Res.resources.length).toBe(58);
       expect(x402Res.jwksUrl).toContain("/.well-known/jwks.json");
       expect(jwksRes.keys[0].alg).toBe("EdDSA");
 
@@ -3751,7 +3757,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         plans: Array<{ priceUsdc: number; bonusPercent: number }>;
         quote: { depositUsdc: number; bonusPercent: number; totalCreditUsd: number; depositInstructions: { step1: string } };
       };
-      expect(quoteJson.paidEndpointCount).toBe(53);
+      expect(quoteJson.paidEndpointCount).toBe(58);
       expect(quoteJson.plans.map((p) => [p.priceUsdc, p.bonusPercent])).toEqual([
         [10, 5],
         [25, 10],
@@ -3765,8 +3771,8 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       const plansRes = await fetch(`${p0Url}/api/v1/credits/plans`);
       expect(plansRes.status).toBe(200);
       const plansJson = (await plansRes.json()) as { description: string; paidEndpointCount: number };
-      expect(plansJson.paidEndpointCount).toBe(53);
-      expect(plansJson.description).toContain("53 BaseGuard");
+      expect(plansJson.paidEndpointCount).toBe(58);
+      expect(plansJson.description).toContain("58 BaseGuard");
       expect(plansJson.description).not.toContain("22 BaseGuard");
 
       // (b2) POST /api/v1/credits/topup enforces 24h block-age window & EIP-191 payer signature
@@ -3841,7 +3847,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         result: { tools: Array<{ name: string; description: string; inputSchema: { examples?: unknown[] } }> };
       };
       const toolNames = new Set(mcpListJson.result.tools.map((t) => t.name));
-      expect(mcpListJson.result.tools.length).toBe(36);
+      expect(mcpListJson.result.tools.length).toBe(41);
       for (const requiredTool of [
         "cex_arb_scanner",
         "perp_funding_radar",
@@ -4712,7 +4718,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       const mcpListJson = (await mcpList.json()) as {
         result: { tools: Array<{ name: string; description: string }> };
       };
-      expect(mcpListJson.result.tools.length).toBe(36);
+      expect(mcpListJson.result.tools.length).toBe(41);
       const names = new Set(mcpListJson.result.tools.map((t) => t.name));
       expect(names.has("polymarket_arb_detector")).toBe(true);
       expect(names.has("perp_liquidation_radar")).toBe(true);
@@ -5013,6 +5019,1060 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       await new Promise<void>((resolvePromise) => hServer.close(() => resolvePromise()));
       await hFac.close();
       rmSync(hTempDir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it("P2 Enterprise & High-Ticket Alpha: mev-slippage-simulator, smart-money-pnl, crypto-catalyst-signal, signed-compliance-certificate ($0.05), signed-price-attestation ($0.05), aliases, Paid-on-Proof 503, and RFC 8785 Ed25519 verification", async () => {
+    clearP2SwrCacheForTests();
+    const p2PayTo = "0x1111111111111111111111111111111111111111";
+    const p2TempDir = mkdtempSync(join(tmpdir(), "x402-p2-enterprise-"));
+    const p2Fac = await startLocalFacilitator({ network: "base-sepolia" });
+
+    let failDex = false;
+    let failRpc = false;
+    let failRss = false;
+    let failCompliance = false;
+    let priceQuorumVenues = 3;
+
+    const p2OutboundFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+
+      // 1) DEX pool data for mev-slippage-simulator
+      if (url.includes("api.dexscreener.com/latest/dex/tokens/")) {
+        if (failDex) return new Response("upstream down", { status: 502 });
+        return new Response(
+          JSON.stringify({
+            pairs: [
+              {
+                chainId: "base",
+                priceUsd: "3200.5",
+                liquidity: { usd: 250000 },
+                volume: { h24: 180000 },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      // 2) RSS feeds for crypto-catalyst-signal
+      if (url.includes("coindesk.com") || url.includes("cointelegraph.com")) {
+        if (failRss) return new Response("rss down", { status: 503 });
+        const rssXml = `<?xml version="1.0" encoding="UTF-8"?>
+          <rss version="2.0"><channel>
+            <item>
+              <title><![CDATA[Bitcoin ETF records $900M inflow as BTC surges to breakout high]]></title>
+              <description><![CDATA[Institutional demand drives Bitcoin ETF inflows and BTC rally.]]></description>
+              <pubDate>Mon, 14 Dec 2026 17:00:00 GMT</pubDate>
+            </item>
+            <item>
+              <title><![CDATA[Solana mainnet upgrade boosts SOL throughput and USDC settlement]]></title>
+              <description><![CDATA[Solana v2 protocol upgrade launches with faster finality.]]></description>
+              <pubDate>Mon, 14 Dec 2026 16:30:00 GMT</pubDate>
+            </item>
+            <item>
+              <title><![CDATA[SEC files lawsuit over DeFi exchange compliance violation]]></title>
+              <description><![CDATA[Regulatory enforcement warning triggers bearish market reaction.]]></description>
+              <pubDate>Mon, 14 Dec 2026 15:00:00 GMT</pubDate>
+            </item>
+          </channel></rss>`;
+        return new Response(rssXml, { status: 200, headers: { "Content-Type": "application/xml" } });
+      }
+
+      // 3) Address security for signed-compliance-certificate
+      if (url.includes("api.gopluslabs.io/api/v1/address_security/")) {
+        if (failCompliance) return new Response("compliance down", { status: 503 });
+        return new Response(
+          JSON.stringify({
+            result: {
+              sanctioned: "0",
+              cybercrime: "0",
+              money_laundering: "0",
+              phishing_activities: "0",
+              stealing_attack: "0",
+              honeypot_related_address: "0",
+              mixer: "0",
+              darkweb_transactions: "0",
+              number_of_malicious_contracts_created: "0",
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      // 4) Multi-venue spot quotes for signed-price-attestation
+      if (url.includes("okx.com/api/v5/market/ticker")) {
+        if (priceQuorumVenues < 1) return new Response("down", { status: 503 });
+        return new Response(JSON.stringify({ data: [{ last: "95100.00", open24h: "94000.00" }] }), { status: 200 });
+      }
+      if (url.includes("api.coinbase.com/v2/prices/")) {
+        if (priceQuorumVenues < 2) return new Response("down", { status: 503 });
+        return new Response(JSON.stringify({ data: { amount: "95000.00" } }), { status: 200 });
+      }
+      if (url.includes("api.kraken.com/0/public/Ticker")) {
+        if (priceQuorumVenues < 3) return new Response("down", { status: 503 });
+        return new Response(JSON.stringify({ result: { XXBTZUSD: { c: ["95050.00"], b: ["95045.00"], a: ["95055.00"] } } }), { status: 200 });
+      }
+      if (url.includes("api.binance.com") || url.includes("api.bybit.com")) {
+        return new Response("geo-blocked", { status: 451 });
+      }
+
+      // 5) Base & Solana JSON-RPC for smart-money-pnl & counterparty check
+      if (init?.method === "POST" && typeof init.body === "string") {
+        if (failRpc) return new Response("rpc down", { status: 503 });
+        const rpcBody = JSON.parse(init.body) as { method?: string };
+        if (rpcBody.method === "eth_getBalance") {
+          // 5.0 ETH in hex
+          return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x4563918244f40000" }), { status: 200 });
+        }
+        if (rpcBody.method === "eth_getTransactionCount") {
+          // 120 txs
+          return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x78" }), { status: 200 });
+        }
+        if (rpcBody.method === "eth_getCode") {
+          const params = (JSON.parse(init.body) as { params?: string[] }).params ?? [];
+          const isCounterparty = params[0]?.toLowerCase() === "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
+          return new Response(
+            JSON.stringify({ jsonrpc: "2.0", id: 1, result: isCounterparty ? "0x60806040" : "0x" }),
+            { status: 200 }
+          );
+        }
+        if (rpcBody.method === "getBalance") {
+          // 40 SOL in lamports
+          return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { value: 40_000_000_000 } }), { status: 200 });
+        }
+        if (rpcBody.method === "getSignaturesForAddress") {
+          const sigs = Array.from({ length: 45 }, () => ({ err: null }));
+          return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: sigs }), { status: 200 });
+        }
+      }
+
+      return new Response("not mocked", { status: 404 });
+    };
+
+    const p2Config = loadConfig({
+      PORT: "0",
+      PUBLIC_BASE_URL: "http://127.0.0.1:4922",
+      X402_PAY_TO: p2PayTo,
+      X402_NETWORK: "base-sepolia",
+      FACILITATOR_URL: p2Fac.url,
+      ERC8004_AGENT_ID: "42",
+      ERC8004_REGISTRY_ADDRESS: "0x1234567890123456789012345678901234567890",
+      METRICS_LOG_PATH: join(p2TempDir, "metrics.jsonl"),
+      BASE_RPC_URL: "http://127.0.0.1:1",
+    });
+
+    const { app: p2App } = createApp({
+      config: p2Config,
+      dataDir: p2TempDir,
+      outboundFetch: p2OutboundFetch,
+    });
+
+    const p2Server = await new Promise<Server>((resolvePromise) => {
+      const s = p2App.listen(0, "127.0.0.1", () => resolvePromise(s));
+    });
+    const p2Addr = p2Server.address();
+    if (!p2Addr || typeof p2Addr === "string") throw new Error("Failed to bind P2 server");
+    const p2Url = `http://127.0.0.1:${p2Addr.port}`;
+    const p2PaidFetch = wrapFetchWithPayment(fetch, await createSigner("base-sepolia", generatePrivateKey()));
+
+    const verifyEd25519Certificate = async (
+      endpointPath: string,
+      payload: Record<string, unknown>
+    ) => {
+      const jwksRes = await fetch(`${p2Url}/.well-known/jwks.json`);
+      expect(jwksRes.status).toBe(200);
+      const jwks = (await jwksRes.json()) as { keys: Array<Record<string, unknown>> };
+      expect(jwks.keys.length).toBeGreaterThan(0);
+      const pubKey = createPublicKey({ key: jwks.keys[0] as unknown as JsonWebKey, format: "jwk" });
+
+      const att = payload.ed25519Attestation as {
+        algorithm: string;
+        canonicalization: string;
+        keyId: string;
+        signedAt: string;
+        payloadHash: string;
+        signature: string;
+      };
+      expect(att.algorithm).toBe("Ed25519");
+      expect(att.canonicalization).toBe("RFC8785-JCS");
+      expect(att.keyId).toBe(jwks.keys[0].kid);
+
+      // Pure canonical payload: MUST NOT contain _agentRetention
+      expect("_agentRetention" in payload).toBe(false);
+
+      const core: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(payload)) {
+        if (k !== "ed25519Attestation") core[k] = v;
+      }
+      const expectedHash =
+        "0x" + createHash("sha256").update(canonicalizeJson(core), "utf8").digest("hex");
+      expect(att.payloadHash).toBe(expectedHash);
+
+      const signedMsg = canonicalizeJson({
+        endpoint: endpointPath,
+        payTo: p2Config.payTo,
+        signedAt: att.signedAt,
+        payloadHash: att.payloadHash,
+      });
+      const ok = cryptoVerify(
+        null,
+        Buffer.from(signedMsg, "utf8"),
+        pubKey,
+        Buffer.from(att.signature, "base64url")
+      );
+      expect(ok).toBe(true);
+    };
+
+    try {
+      const vendorLeakRe = /dexscreener|goplus|honeypot\.is|blockscout|coindesk|cointelegraph/i;
+
+      // -----------------------------------------------------------------------
+      // (1) POST /api/v1/mev-slippage-simulator ($0.008 USDC)
+      // -----------------------------------------------------------------------
+      const mev402 = await fetch(`${p2Url}/api/v1/mev-slippage-simulator`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tokenAddress: "0x4200000000000000000000000000000000000006", tradeSizeUsd: 15000 }),
+      });
+      expect(mev402.status).toBe(402);
+
+      const mevGet = await fetch(`${p2Url}/api/v1/mev-slippage-simulator`);
+      expect(mevGet.status).toBe(405);
+
+      // Paid 200 using alias `ca` -> `tokenAddress`
+      const mevPaid = await p2PaidFetch(`${p2Url}/api/v1/mev-slippage-simulator`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ca: "0x4200000000000000000000000000000000000006",
+          tradeSizeUsd: 15000,
+          chain: "base",
+          side: "buy",
+          maxSlippageBps: 100,
+        }),
+      });
+      expect(mevPaid.status).toBe(200);
+      const mevRawText = await mevPaid.text();
+      expect(mevRawText).not.toMatch(vendorLeakRe);
+      const mevJson = JSON.parse(mevRawText) as Record<string, unknown>;
+      expect(mevJson.service).toBe("mev-slippage-simulator");
+      expect(mevJson.poolLiquidityUsd).toBe(250000);
+      expect(mevJson.poolVolume24hUsd).toBe(180000);
+      expect(Number(mevJson.priceImpactBps)).toBeGreaterThan(1000);
+      expect(mevJson.exceedsMaxSlippage).toBe(true);
+      expect(mevJson.mevRiskLevel).toBe("CRITICAL");
+      expect(Number(mevJson.recommendedChunks)).toBeGreaterThan(1);
+      expect(mevJson.executionAdvice).toBe("SPLIT_ORDER_AND_PRIVATE_RPC");
+      expect(mevJson._agentRetention).toBeDefined();
+
+      // Paid-on-Proof 503 when DEX feed fails
+      failDex = true;
+      const mev503 = await p2PaidFetch(`${p2Url}/api/v1/mev-slippage-simulator`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tokenAddress: "0x4200000000000000000000000000000000000006", tradeSizeUsd: 1000 }),
+      });
+      expect(mev503.status).toBe(503);
+      failDex = false;
+
+      // -----------------------------------------------------------------------
+      // (2) POST /api/v1/smart-money-pnl ($0.015 USDC)
+      // -----------------------------------------------------------------------
+      const sm402 = await fetch(`${p2Url}/api/v1/smart-money-pnl`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ wallet: p2PayTo }),
+      });
+      expect(sm402.status).toBe(402);
+
+      const smGet = await fetch(`${p2Url}/api/v1/smart-money-pnl`);
+      expect(smGet.status).toBe(405);
+
+      // Paid 200 on Base using alias `address` -> `wallet`
+      const smBasePaid = await p2PaidFetch(`${p2Url}/api/v1/smart-money-pnl`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address: p2PayTo, chain: "base" }),
+      });
+      expect(smBasePaid.status).toBe(200);
+      const smBaseJson = (await smBasePaid.json()) as Record<string, unknown>;
+      expect(smBaseJson.service).toBe("smart-money-pnl");
+      expect(smBaseJson.nativeBalance).toBe(5);
+      expect(smBaseJson.txCount).toBe(120);
+      expect(smBaseJson.isContract).toBe(false);
+      expect(smBaseJson.archetype).toBe("SMART_MONEY");
+      expect(smBaseJson.copyTradeSignal).toBe("FOLLOW");
+      expect(Number(smBaseJson.smartMoneyScore)).toBeGreaterThanOrEqual(70);
+      expect(smBaseJson._agentRetention).toBeDefined();
+
+      // Paid 200 on Solana
+      const smSolPaid = await p2PaidFetch(`${p2Url}/api/v1/smart-money-pnl`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ wallet: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", chain: "solana" }),
+      });
+      expect(smSolPaid.status).toBe(200);
+      const smSolJson = (await smSolPaid.json()) as Record<string, unknown>;
+      expect(smSolJson.chain).toBe("solana");
+      expect(smSolJson.nativeBalance).toBe(40);
+      expect(smSolJson.txCount).toBe(45);
+      expect(smSolJson.archetype).toBe("SMART_MONEY");
+
+      // Paid-on-Proof 503 on RPC failure
+      failRpc = true;
+      const sm503 = await p2PaidFetch(`${p2Url}/api/v1/smart-money-pnl`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ wallet: p2PayTo, chain: "base" }),
+      });
+      expect(sm503.status).toBe(503);
+      failRpc = false;
+
+      // -----------------------------------------------------------------------
+      // (3) POST /api/v1/crypto-catalyst-signal ($0.008 USDC)
+      // -----------------------------------------------------------------------
+      const cat402 = await fetch(`${p2Url}/api/v1/crypto-catalyst-signal`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ symbol: "BTC", limit: 5 }),
+      });
+      expect(cat402.status).toBe(402);
+
+      const catGet = await fetch(`${p2Url}/api/v1/crypto-catalyst-signal`);
+      expect(catGet.status).toBe(405);
+
+      // Paid 200 using alias `ticker` -> `symbol`
+      const catPaid = await p2PaidFetch(`${p2Url}/api/v1/crypto-catalyst-signal`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ticker: "btc-usd", limit: 5 }),
+      });
+      expect(catPaid.status).toBe(200);
+      const catRawText = await catPaid.text();
+      expect(catRawText).not.toMatch(vendorLeakRe);
+      const catJson = JSON.parse(catRawText) as {
+        service: string;
+        symbol: string;
+        overallBias: string;
+        count: number;
+        catalysts: Array<{ tickers: string[]; direction: string; catalystType: string; impactScore: number }>;
+        _agentRetention?: unknown;
+      };
+      expect(catJson.service).toBe("crypto-catalyst-signal");
+      expect(catJson.symbol).toBe("BTC");
+      expect(catJson.count).toBe(1);
+      expect(catJson.overallBias).toBe("BULLISH");
+      expect(catJson.catalysts[0].tickers).toContain("BTC");
+      expect(catJson.catalysts[0].catalystType).toBe("ETF_MACRO");
+      expect(catJson._agentRetention).toBeDefined();
+
+      // Paid-on-Proof 503 when all RSS feeds fail
+      failRss = true;
+      const cat503 = await p2PaidFetch(`${p2Url}/api/v1/crypto-catalyst-signal`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ limit: 5 }),
+      });
+      expect(cat503.status).toBe(503);
+      failRss = false;
+
+      // -----------------------------------------------------------------------
+      // (4) POST /api/v1/signed-compliance-certificate ($0.05 USDC — Institutional)
+      // -----------------------------------------------------------------------
+      const cert402 = await fetch(`${p2Url}/api/v1/signed-compliance-certificate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ wallet: p2PayTo }),
+      });
+      expect(cert402.status).toBe(402);
+
+      const certGet = await fetch(`${p2Url}/api/v1/signed-compliance-certificate`);
+      expect(certGet.status).toBe(405);
+
+      // Paid 200 using alias `address` -> `wallet` + optional counterpartyContract
+      const certPaid = await p2PaidFetch(`${p2Url}/api/v1/signed-compliance-certificate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          address: p2PayTo,
+          counterpartyContract: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          chain: "base",
+          purpose: "INSTITUTIONAL_TREASURY_PAYOUT",
+        }),
+      });
+      expect(certPaid.status).toBe(200);
+      const certJson = (await certPaid.json()) as Record<string, unknown>;
+      expect(certJson.service).toBe("signed-compliance-certificate");
+      expect(certJson.schemaVersion).toBe("1.0.0");
+      expect(String(certJson.certificateId)).toMatch(/^bg-cert-/);
+      expect(certJson.verdict).toBe("CLEARED");
+      expect(certJson.riskScore).toBe(10);
+      expect(certJson.erc8004AgentId).toBe(42);
+      expect(certJson.erc8004RegistryAddress).toBe("0x1234567890123456789012345678901234567890");
+      expect(Date.parse(String(certJson.validUntil)) - Date.parse(String(certJson.issuedAt))).toBe(15 * 60 * 1000);
+      await verifyEd25519Certificate("/api/v1/signed-compliance-certificate", certJson);
+
+      // Paid-on-Proof 503 when compliance screening upstream fails
+      failCompliance = true;
+      const cert503 = await p2PaidFetch(`${p2Url}/api/v1/signed-compliance-certificate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ wallet: p2PayTo, chain: "base" }),
+      });
+      expect(cert503.status).toBe(503);
+      failCompliance = false;
+
+      // -----------------------------------------------------------------------
+      // (5) POST /api/v1/signed-price-attestation ($0.05 USDC — Institutional)
+      // -----------------------------------------------------------------------
+      const price402 = await fetch(`${p2Url}/api/v1/signed-price-attestation`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ symbol: "BTC" }),
+      });
+      expect(price402.status).toBe(402);
+
+      const priceGet = await fetch(`${p2Url}/api/v1/signed-price-attestation`);
+      expect(priceGet.status).toBe(405);
+
+      // Paid 200 using alias `coin` -> `symbol`
+      const pricePaid = await p2PaidFetch(`${p2Url}/api/v1/signed-price-attestation`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ coin: "BTCUSDT" }),
+      });
+      expect(pricePaid.status).toBe(200);
+      const priceJson = (await pricePaid.json()) as Record<string, unknown>;
+      expect(priceJson.service).toBe("signed-price-attestation");
+      expect(priceJson.symbol).toBe("BTC");
+      expect(priceJson.quorumMet).toBe(true);
+      expect(priceJson.venueCount).toBe(3);
+      expect(priceJson.medianPriceUsd).toBe(95050);
+      expect(Number(priceJson.dispersionBps)).toBeGreaterThan(0);
+      expect(Date.parse(String(priceJson.validUntil)) - Date.parse(String(priceJson.issuedAt))).toBe(60 * 1000);
+      await verifyEd25519Certificate("/api/v1/signed-price-attestation", priceJson);
+
+      // Paid-on-Proof 503 when quorum (<2 venues) is NOT met
+      priceQuorumVenues = 1;
+      const price503 = await p2PaidFetch(`${p2Url}/api/v1/signed-price-attestation`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ symbol: "BTC" }),
+      });
+      expect(price503.status).toBe(503);
+      priceQuorumVenues = 3;
+
+      // -----------------------------------------------------------------------
+      // (6) Discovery (58 paid endpoints) & Remote MCP /mcp (41 tools)
+      // -----------------------------------------------------------------------
+      const x402Wk = await (await fetch(`${p2Url}/.well-known/x402.json`)).json() as {
+        endpoints: Array<{ resource: string }>;
+      };
+      expect(x402Wk.endpoints.length).toBe(58);
+
+      const mcpListRes = await fetch(`${p2Url}/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+      expect(mcpListRes.status).toBe(200);
+      const mcpTools = ((await mcpListRes.json()) as {
+        result: { tools: Array<{ name: string }> };
+      }).result.tools;
+      expect(mcpTools.length).toBe(41);
+      const toolNames = new Set(mcpTools.map((t) => t.name));
+      for (const expectedTool of [
+        "mev_slippage_simulator",
+        "smart_money_pnl",
+        "crypto_catalyst_signal",
+        "signed_compliance_certificate",
+        "signed_price_attestation",
+      ]) {
+        expect(toolNames.has(expectedTool)).toBe(true);
+      }
+
+      // MCP tools/call returns 402 payment terms for institutional tool
+      const mcpCallRes = await fetch(`${p2Url}/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name: "signed_price_attestation", arguments: { symbol: "BTC" } },
+        }),
+      });
+      expect(mcpCallRes.status).toBe(200);
+      const mcpCallJson = (await mcpCallRes.json()) as {
+        result: { content: Array<{ text: string }> };
+      };
+      expect(mcpCallJson.result.content[0].text).toContain("$0.05");
+      expect(mcpCallJson.result.content[0].text).toContain("/api/v1/signed-price-attestation");
+    } finally {
+      clearP2SwrCacheForTests();
+      await new Promise<void>((resolvePromise) => p2Server.close(() => resolvePromise()));
+      await p2Fac.close();
+      rmSync(p2TempDir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it("P2 Review Hardening: USDC symbol preservation, fail-closed compliance 503, word-boundary & HTML-decoded RSS, cross-chain MEV guard, Solana/sanctioned certs, 2-venue median & SWR timers", async () => {
+    clearP2SwrCacheForTests();
+    const p2hFac = await startLocalFacilitator(0);
+    const p2hTempDir = mkdtempSync(join(tmpdir(), "x402-p2-hardening-"));
+    const p2hPayTo = "0x3333333333333333333333333333333333333333";
+    const p2hSignerKey =
+      "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d";
+    const p2hSigner = await createSigner("base-sepolia", p2hSignerKey);
+
+    let complianceMode: "CLEAN" | "SANCTIONED" | "MIXER" | "RATE_LIMIT_CODE" = "CLEAN";
+    let failCounterpartyRpc = false;
+    let mevOnlyWrongChain = false;
+    let useAtomFeed = false;
+
+    const p2hOutboundFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+
+      if (url.includes("api.dexscreener.com/latest/dex/tokens/")) {
+        if (mevOnlyWrongChain) {
+          return new Response(
+            JSON.stringify({
+              pairs: [
+                {
+                  chainId: "ethereum",
+                  priceUsd: "1.00",
+                  liquidity: { usd: 500_000_000 },
+                  volume: { h24: 100_000_000 },
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            pairs: [
+              {
+                chainId: "solana",
+                priceUsd: "180.50",
+                liquidity: { usd: 4_000_000 },
+                volume: { h24: 12_000_000 },
+              },
+              {
+                chainId: "base",
+                priceUsd: "2500.00",
+                liquidity: { usd: 2_000_000 },
+                volume: { h24: 5_000_000 },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      if (url.includes("coindesk.com") || url.includes("cointelegraph.com")) {
+        if (useAtomFeed) {
+          return new Response(
+            `<?xml version="1.0" encoding="UTF-8"?>
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <entry>
+                <title>USDC Treasury Expansion Approved &#x2019; Landmark Milestone - CoinDesk</title>
+                <summary>&lt;p&gt;&lt;img src="https://img.example/a.png"/&gt;Circle&apos;s USDC inflows surge per DexScreener data.&lt;/p&gt;</summary>
+                <published>2026-12-14T12:00:00Z</published>
+              </entry>
+              <entry>
+                <title>US SEC Resolves Major Lawsuit Over Exchange Disclosures</title>
+                <summary>&lt;p&gt;Regulatory settlement clarifies compliance rules without naming any L1.&lt;/p&gt;</summary>
+                <published>2026-12-14T11:00:00Z</published>
+              </entry>
+            </feed>`,
+            { status: 200, headers: { "Content-Type": "application/atom+xml" } }
+          );
+        }
+        return new Response(
+          `<?xml version="1.0" encoding="UTF-8"?>
+          <rss version="2.0"><channel>
+            <item>
+              <title>USDC Adoption Surges Across Base L2 - CoinDesk</title>
+              <description>&lt;p&gt;&lt;img src="https://img.example/x.png"/&gt;USDC settlement volume hits record high via Cointelegraph &amp;amp; DexScreener.&lt;/p&gt;</description>
+              <pubDate>Mon, 14 Dec 2026 12:00:00 GMT</pubDate>
+            </item>
+            <item>
+              <title>US SEC Resolves Major Lawsuit Over Disclosures</title>
+              <description>&lt;p&gt;Whether rates fall depends on macro CPI data.&lt;/p&gt;</description>
+              <pubDate>Mon, 14 Dec 2026 11:00:00 GMT</pubDate>
+            </item>
+          </channel></rss>`,
+          { status: 200, headers: { "Content-Type": "application/xml" } }
+        );
+      }
+
+      if (url.includes("api.gopluslabs.io/api/v1/address_security/")) {
+        if (complianceMode === "RATE_LIMIT_CODE") {
+          return new Response(
+            JSON.stringify({ code: 4029, message: "Too Many Requests", result: {} }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (complianceMode === "SANCTIONED") {
+          return new Response(
+            JSON.stringify({ code: 1, message: "OK", result: { sanctioned: "1" } }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (complianceMode === "MIXER") {
+          return new Response(
+            JSON.stringify({ code: 1, message: "OK", result: { sanctioned: "0", mixer: "1" } }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return new Response(
+          JSON.stringify({ code: 1, message: "OK", result: { sanctioned: "0" } }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      if (url.includes("api.mainnet-beta.solana.com")) {
+        const body = init?.body ? JSON.parse(String(init.body)) as { method?: string } : {};
+        if (body.method === "getAccountInfo") {
+          if (failCounterpartyRpc) {
+            return new Response("RPC down", { status: 502 });
+          }
+          return new Response(
+            JSON.stringify({ jsonrpc: "2.0", id: 1, result: { value: { executable: true } } }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { value: 0 } }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      if (url.includes("okx.com/api/v5/market/ticker")) {
+        return new Response(JSON.stringify({ data: [{ last: "3000.00" }] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("api.coinbase.com/v2/prices/")) {
+        return new Response(JSON.stringify({ data: { amount: "3006.00" } }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("api.kraken.com") || url.includes("api.binance.com") || url.includes("api.bybit.com")) {
+        return new Response("down", { status: 503 });
+      }
+
+      if (init?.method === "POST" && init.body) {
+        const body = JSON.parse(String(init.body)) as { method?: string; params?: string[] };
+        if (body.method === "eth_getCode") {
+          if (failCounterpartyRpc) {
+            return new Response("Base RPC down", { status: 502 });
+          }
+          const target = String(body.params?.[0] || "").toLowerCase();
+          const code =
+            target === "0x4200000000000000000000000000000000000006" ? "0x60806040" : "0x";
+          return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: code }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (body.method === "eth_getBalance") {
+          return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        if (body.method === "eth_getTransactionCount") {
+          return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x0" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      }
+
+      return new Response("Not found", { status: 404 });
+    }) as typeof fetch;
+
+    const p2hConfig = loadConfig({
+      PORT: "0",
+      PUBLIC_BASE_URL: "http://127.0.0.1:4999",
+      X402_PAY_TO: p2hPayTo,
+      X402_NETWORK: "base-sepolia",
+      FACILITATOR_URL: p2hFac.url,
+      ERC8004_AGENT_ID: "42",
+      ERC8004_REGISTRY_ADDRESS: "0x1234567890123456789012345678901234567890",
+      METRICS_LOG_PATH: join(p2hTempDir, "metrics.jsonl"),
+      BASE_RPC_URL: "http://127.0.0.1:1",
+    });
+
+    const { app: p2hApp } = createApp({
+      config: p2hConfig,
+      dataDir: p2hTempDir,
+      outboundFetch: p2hOutboundFetch,
+    });
+
+    const p2hServer = await new Promise<Server>((resolvePromise) => {
+      const s = p2hApp.listen(0, "127.0.0.1", () => resolvePromise(s));
+    });
+    const p2hAddr = p2hServer.address();
+    if (!p2hAddr || typeof p2hAddr === "string") throw new Error("Failed to bind P2 hardening server");
+    const p2hUrl = `http://127.0.0.1:${p2hAddr.port}`;
+    const p2hPaidFetch = wrapFetchWithPayment(fetch, p2hSigner);
+
+    try {
+      // 1) USDC symbol & alias preservation + HTML entity stripping + vendor sanitization + word-boundary filter
+      const usdcAliasRes = await p2hPaidFetch(`${p2hUrl}/api/v1/crypto-catalyst-signal`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ticker: "USDC", limit: 5 }),
+      });
+      expect(usdcAliasRes.status).toBe(200);
+      const usdcJson = (await usdcAliasRes.json()) as {
+        symbol: string;
+        count: number;
+        catalysts: Array<{ title: string; summary: string; tickers: string[] }>;
+      };
+      expect(usdcJson.symbol).toBe("USDC");
+      expect(usdcJson.count).toBe(1);
+      expect(usdcJson.catalysts[0].tickers).toContain("USDC");
+      // HTML tags from &lt;p&gt;&lt;img...&gt; must be stripped and vendor names removed
+      expect(usdcJson.catalysts[0].summary).not.toMatch(/<p>|<img/i);
+      expect(JSON.stringify(usdcJson)).not.toMatch(/coindesk|cointelegraph|dexscreener|goplus/i);
+
+      // Word-boundary filter: "Resolves" must NOT match SOL; "Lawsuit" must NOT match SUI; "Whether" must NOT match ETH
+      for (const sym of ["SOL", "SUI", "ETH"]) {
+        const wbRes = await p2hPaidFetch(`${p2hUrl}/api/v1/crypto-catalyst-signal`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ symbol: sym }),
+        });
+        expect(wbRes.status).toBe(200);
+        const wbJson = (await wbRes.json()) as { count: number };
+        expect(wbJson.count).toBe(0);
+      }
+
+      // Atom <entry> feed parsing + &#x2019; hex entity decoding
+      useAtomFeed = true;
+      const atomRes = await p2hPaidFetch(`${p2hUrl}/api/v1/crypto-catalyst-signal`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ symbol: "USDC" }),
+      });
+      expect(atomRes.status).toBe(200);
+      const atomJson = (await atomRes.json()) as {
+        count: number;
+        catalysts: Array<{ title: string; summary: string }>;
+      };
+      expect(atomJson.count).toBe(1);
+      expect(atomJson.catalysts[0].title).toContain("\u2019");
+      expect(atomJson.catalysts[0].summary).not.toMatch(/<p>|<img/i);
+      expect(JSON.stringify(atomJson)).not.toMatch(/coindesk|cointelegraph|dexscreener/i);
+      useAtomFeed = false;
+
+      // 2) MEV simulator: strict chain match (503 if only Ethereum pool exists for Base request),
+      //    Solana + sell + boundary tradeSizeUsd (10 and 10_000_000), and 400 on invalid address
+      mevOnlyWrongChain = true;
+      const wrongChainRes = await p2hPaidFetch(`${p2hUrl}/api/v1/mev-slippage-simulator`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tokenAddress: "0x4200000000000000000000000000000000000006",
+          chain: "base",
+        }),
+      });
+      expect(wrongChainRes.status).toBe(503);
+      mevOnlyWrongChain = false;
+
+      const solMevRes = await p2hPaidFetch(`${p2hUrl}/api/v1/mev-slippage-simulator`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tokenAddress: "So11111111111111111111111111111111111111112",
+          chain: "solana",
+          side: "sell",
+          tradeSizeUsd: 10,
+        }),
+      });
+      expect(solMevRes.status).toBe(200);
+      const solMevJson = (await solMevRes.json()) as {
+        chain: string;
+        side: string;
+        poolLiquidityUsd: number;
+        mevRiskLevel: string;
+      };
+      expect(solMevJson.chain).toBe("solana");
+      expect(solMevJson.side).toBe("sell");
+      expect(solMevJson.poolLiquidityUsd).toBe(4_000_000);
+      expect(solMevJson.mevRiskLevel).toBe("LOW");
+
+      const maxMevRes = await p2hPaidFetch(`${p2hUrl}/api/v1/mev-slippage-simulator`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tokenAddress: "0x4200000000000000000000000000000000000006",
+          chain: "base",
+          tradeSizeUsd: 10_000_000,
+        }),
+      });
+      expect(maxMevRes.status).toBe(200);
+      const maxMevJson = (await maxMevRes.json()) as { mevRiskLevel: string; recommendedChunks: number };
+      expect(maxMevJson.mevRiskLevel).toBe("CRITICAL");
+      expect(maxMevJson.recommendedChunks).toBe(10);
+
+      const mev400 = await p2hPaidFetch(`${p2hUrl}/api/v1/mev-slippage-simulator`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tokenAddress: "not-an-address", chain: "base" }),
+      });
+      expect(mev400.status).toBe(400);
+
+      // 3) Smart-Money PnL: mixed-case non-checksummed EVM address & "0x" balance must succeed (not 503), invalid address -> 400
+      const mixedCaseRes = await p2hPaidFetch(`${p2hUrl}/api/v1/smart-money-pnl`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          wallet: "0x833589FCD6EDB6E08F4C7C32D4F71B54BDA02913".replace("FCD", "fCd"),
+          chain: "base",
+        }),
+      });
+      expect(mixedCaseRes.status).toBe(200);
+      const mixedJson = (await mixedCaseRes.json()) as { nativeBalance: number; txCount: number; archetype: string };
+      expect(mixedJson.nativeBalance).toBe(0);
+      expect(mixedJson.txCount).toBe(0);
+      expect(mixedJson.archetype).toBe("DORMANT");
+
+      const sm400 = await p2hPaidFetch(`${p2hUrl}/api/v1/smart-money-pnl`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ wallet: "0x1234", chain: "base" }),
+      });
+      expect(sm400.status).toBe(400);
+
+      // 4) Signed Compliance Certificate: fail-closed 503 on GoPlus error code & counterparty RPC failure;
+      //    BLOCKED on sanctioned; ENHANCED_REVIEW on mixer; Solana support; 400 on invalid address
+      complianceMode = "RATE_LIMIT_CODE";
+      const rateLimit503 = await p2hPaidFetch(`${p2hUrl}/api/v1/signed-compliance-certificate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ wallet: p2hPayTo, chain: "base" }),
+      });
+      expect(rateLimit503.status).toBe(503);
+
+      complianceMode = "CLEAN";
+      failCounterpartyRpc = true;
+      const cpBase503 = await p2hPaidFetch(`${p2hUrl}/api/v1/signed-compliance-certificate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          wallet: p2hPayTo,
+          counterpartyContract: "0x4200000000000000000000000000000000000006",
+          chain: "base",
+        }),
+      });
+      expect(cpBase503.status).toBe(503);
+
+      const cpSol503 = await p2hPaidFetch(`${p2hUrl}/api/v1/signed-compliance-certificate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          wallet: "So11111111111111111111111111111111111111112",
+          counterpartyContract: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          chain: "solana",
+        }),
+      });
+      expect(cpSol503.status).toBe(503);
+      failCounterpartyRpc = false;
+
+      complianceMode = "SANCTIONED";
+      const sanctionedRes = await p2hPaidFetch(`${p2hUrl}/api/v1/signed-compliance-certificate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ wallet: p2hPayTo, chain: "base" }),
+      });
+      expect(sanctionedRes.status).toBe(200);
+      const sanctionedJson = (await sanctionedRes.json()) as {
+        verdict: string;
+        riskScore: number;
+        checks: { walletCompliance: { isSanctioned: boolean; status: string } };
+      };
+      expect(sanctionedJson.verdict).toBe("BLOCKED");
+      expect(sanctionedJson.riskScore).toBe(100);
+      expect(sanctionedJson.checks.walletCompliance.isSanctioned).toBe(true);
+      expect(sanctionedJson.checks.walletCompliance.status).toBe("FAIL");
+
+      complianceMode = "MIXER";
+      const mixerRes = await p2hPaidFetch(`${p2hUrl}/api/v1/signed-compliance-certificate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          wallet: "So11111111111111111111111111111111111111112",
+          counterpartyContract: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+          chain: "solana",
+        }),
+      });
+      expect(mixerRes.status).toBe(200);
+      const mixerJson = (await mixerRes.json()) as {
+        chain: string;
+        verdict: string;
+        checks: { counterpartyContract: { isContract: boolean } };
+      };
+      expect(mixerJson.chain).toBe("solana");
+      expect(mixerJson.verdict).toBe("ENHANCED_REVIEW");
+      expect(mixerJson.checks.counterpartyContract.isContract).toBe(true);
+
+      const cert400 = await p2hPaidFetch(`${p2hUrl}/api/v1/signed-compliance-certificate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ wallet: "bad-solana-addr-0OIl", chain: "solana" }),
+      });
+      expect(cert400.status).toBe(400);
+
+      // 5) Signed Price Attestation: even-number venue median (2 venues: 3000 & 3006 -> median 3003)
+      const evenPriceRes = await p2hPaidFetch(`${p2hUrl}/api/v1/signed-price-attestation`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ symbol: "ETH" }),
+      });
+      expect(evenPriceRes.status).toBe(200);
+      const evenPriceJson = (await evenPriceRes.json()) as {
+        venueCount: number;
+        medianPriceUsd: number;
+        quorumMet: boolean;
+      };
+      expect(evenPriceJson.venueCount).toBe(2);
+      expect(evenPriceJson.medianPriceUsd).toBe(3003);
+      expect(evenPriceJson.quorumMet).toBe(true);
+
+      // 6) Fake-timer SWR verification for runMevSlippageSimulator, runSmartMoneyPnl, runCryptoCatalystSignal
+      vi.useFakeTimers();
+      try {
+        clearP2SwrCacheForTests();
+        let mevCalls = 0;
+        let mevFail = false;
+        const swrMevFetch = (async () => {
+          mevCalls += 1;
+          if (mevFail) return new Response("down", { status: 503 });
+          return new Response(
+            JSON.stringify({
+              pairs: [
+                {
+                  chainId: "base",
+                  priceUsd: "10",
+                  liquidity: { usd: mevCalls === 1 ? 1_000_000 : 2_000_000 },
+                  volume: { h24: 100_000 },
+                },
+              ],
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }) as typeof fetch;
+
+        const m1 = await runMevSlippageSimulator(
+          { tokenAddress: "0x4200000000000000000000000000000000000006", chain: "base" },
+          { fetchImpl: swrMevFetch, bypassCache: false }
+        );
+        expect(m1.cacheHit).toBe(false);
+        expect(m1.staleServed).toBe(false);
+        expect(m1.poolLiquidityUsd).toBe(1_000_000);
+
+        // Fresh HIT within 15s
+        vi.advanceTimersByTime(5_000);
+        const m2 = await runMevSlippageSimulator(
+          { tokenAddress: "0x4200000000000000000000000000000000000006", chain: "base" },
+          { fetchImpl: swrMevFetch, bypassCache: false }
+        );
+        expect(m2.cacheHit).toBe(true);
+        expect(m2.staleServed).toBe(false);
+        expect(mevCalls).toBe(1);
+
+        // Stale-while-revalidate window (15s < t <= 90s): serves stale + triggers background refresh
+        vi.advanceTimersByTime(20_000);
+        const m3 = await runMevSlippageSimulator(
+          { tokenAddress: "0x4200000000000000000000000000000000000006", chain: "base" },
+          { fetchImpl: swrMevFetch, bypassCache: false }
+        );
+        expect(m3.cacheHit).toBe(true);
+        expect(m3.staleServed).toBe(true);
+        await vi.advanceTimersByTimeAsync(10);
+        expect(mevCalls).toBe(2);
+
+        // Stale-if-error after full expiry (>90s) when upstream fails
+        mevFail = true;
+        vi.advanceTimersByTime(100_000);
+        const m4 = await runMevSlippageSimulator(
+          { tokenAddress: "0x4200000000000000000000000000000000000006", chain: "base" },
+          { fetchImpl: swrMevFetch, bypassCache: false }
+        );
+        expect(m4.cacheHit).toBe(true);
+        expect(m4.staleServed).toBe(true);
+        expect(m4.poolLiquidityUsd).toBe(2_000_000);
+
+        // Smart-money SWR fresh HIT + stale-if-error
+        let smFail = false;
+        const swrSmFetch = (async (_u: RequestInfo | URL, init?: RequestInit) => {
+          if (smFail) return new Response("down", { status: 503 });
+          const b = JSON.parse(String(init?.body)) as { method?: string };
+          const result =
+            b.method === "eth_getBalance"
+              ? "0x1bc16d674ec80000"
+              : b.method === "eth_getTransactionCount"
+                ? "0x32"
+                : "0x";
+          return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }) as typeof fetch;
+        const s1 = await runSmartMoneyPnl(
+          { wallet: p2hPayTo, chain: "base" },
+          { fetchImpl: swrSmFetch, bypassCache: false }
+        );
+        expect(s1.cacheHit).toBe(false);
+        smFail = true;
+        vi.advanceTimersByTime(130_000);
+        const s2 = await runSmartMoneyPnl(
+          { wallet: p2hPayTo, chain: "base" },
+          { fetchImpl: swrSmFetch, bypassCache: false }
+        );
+        expect(s2.cacheHit).toBe(true);
+        expect(s2.staleServed).toBe(true);
+
+        // Catalyst SWR fresh HIT + stale-if-error
+        let catFail = false;
+        const swrCatFetch = (async () => {
+          if (catFail) return new Response("down", { status: 503 });
+          return new Response(
+            `<rss><channel><item><title>BTC ETF Inflows Surge</title><description>Strong BTC inflows.</description></item></channel></rss>`,
+            { status: 200, headers: { "Content-Type": "application/xml" } }
+          );
+        }) as typeof fetch;
+        const c1 = await runCryptoCatalystSignal(
+          { symbol: "BTC" },
+          { fetchImpl: swrCatFetch, bypassCache: false }
+        );
+        expect(c1.cacheHit).toBe(false);
+        expect(c1.count).toBe(1);
+        catFail = true;
+        vi.advanceTimersByTime(310_000);
+        const c2 = await runCryptoCatalystSignal(
+          { symbol: "BTC" },
+          { fetchImpl: swrCatFetch, bypassCache: false }
+        );
+        expect(c2.cacheHit).toBe(true);
+        expect(c2.staleServed).toBe(true);
+        expect(c2.count).toBe(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    } finally {
+      clearP2SwrCacheForTests();
+      await new Promise<void>((resolvePromise) => p2hServer.close(() => resolvePromise()));
+      await p2hFac.close();
+      rmSync(p2hTempDir, { recursive: true, force: true });
     }
   }, 30_000);
 });
