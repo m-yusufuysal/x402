@@ -1908,8 +1908,12 @@ export async function runLiveTokenPrice(params: {
         }>;
       };
       const allPairs = data.pairs ?? [];
-      const baseOnly = allPairs.filter((p) => p.chainId?.toLowerCase() === "base");
-      const activePairs = baseOnly.length > 0 ? baseOnly : allPairs;
+      // Only use pools where the requested token is the baseToken (prevents returning a paired token's price for quote tokens like USDC)
+      const exactBaseAll = allPairs.filter(
+        (p) => !p.baseToken?.address || p.baseToken.address.toLowerCase() === checksummed.toLowerCase()
+      );
+      const baseOnly = exactBaseAll.filter((p) => p.chainId?.toLowerCase() === "base");
+      const activePairs = baseOnly.length > 0 ? baseOnly : exactBaseAll;
       activePairs.sort((a, b) => Number(b.liquidity?.usd ?? 0) - Number(a.liquidity?.usd ?? 0));
       for (const p of activePairs) {
         totalLiquidityUsd += Number(p.liquidity?.usd ?? 0);
