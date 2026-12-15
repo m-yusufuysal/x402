@@ -90,6 +90,7 @@ import {
 } from "./p2-enterprise-services.js";
 import { registerWebhookEngine, type WebhookStore } from "./webhooks.js";
 import { SharedRedeemedTxStore, resolvePersistentFilePath } from "./storage.js";
+import type { PaymentLedger } from "./payment-ledger.js";
 import {
   LLM_CHAT_DESCRIPTION,
   LLM_CHAT_INPUT_SCHEMA,
@@ -487,6 +488,7 @@ export interface CreateAppOptions {
   };
   idempotencyStore?: IdempotencyStore;
   sharedRedeemedTxStore?: SharedRedeemedTxStore;
+  paymentLedger?: PaymentLedger;
   dnsLookup?: DnsLookupFn;
   outboundFetch?: typeof fetch;
 }
@@ -499,6 +501,7 @@ export function createApp(options: CreateAppOptions): {
   creditStore: PrepaidCreditStore;
   cashbackLedger: CashbackLedger;
   sharedRedeemedTxStore: SharedRedeemedTxStore;
+  paymentLedger: PaymentLedger;
   telegramStore: TelegramStateStore;
 } {
   const { config } = options;
@@ -599,9 +602,16 @@ export function createApp(options: CreateAppOptions): {
   const utilityAiSpecByPath = new Map(UTILITY_AI_SPECS.map((s) => [s.path, s]));
   const sharedRedeemedTxStore =
     options.sharedRedeemedTxStore ??
-    new SharedRedeemedTxStore(
-      resolvePersistentFilePath(process.env.REDEEMED_TX_STATE_PATH, "baseguard-redeemed-txs.json", dataDir)
-    );
+    (options.paymentLedger
+      ? new SharedRedeemedTxStore(options.paymentLedger)
+      : new SharedRedeemedTxStore(
+          resolvePersistentFilePath(
+            process.env.REDEEMED_TX_STATE_PATH,
+            "baseguard-redeemed-txs.json",
+            dataDir
+          )
+        ));
+  const paymentLedger = sharedRedeemedTxStore.getPaymentLedger();
   const cashbackLedger = new CashbackLedger(
     resolvePersistentFilePath(process.env.CASHBACK_STATE_PATH, "baseguard-cashback.json", dataDir)
   );
@@ -2832,6 +2842,43 @@ ${entries}
       schemaVersion: "1.0.0",
       generatedAt: new Date().toISOString(),
       ...funnelTracker.getSummary(),
+    });
+  });
+
+  app.get("/api/v1/admin/reconciliation", (req: Request, res: Response) => {
+    const rapidExpected = (process.env.RAPIDAPI_PROXY_SECRET || "").trim();
+    const adminExpected = (config.adminApiKey || process.env.ADMIN_API_KEY || "").trim();
+    const providedRapid = String(req.header("x-rapidapi-proxy-secret") || "").trim();
+    const authHeader = String(req.header("authorization") || "").trim();
+    const bearerToken = authHeader.toLowerCase().startsWith("bearer ")
+      ? authHeader.slice(7).trim()
+      : "";
+    const providedAdmin = String(
+      req.header("x-admin-key") || req.header("x-admin-secret") || bearerToken || ""
+    ).trim();
+
+    const safeEq = (a: string, b: string) => {
+      if (!a || !b) return false;
+      const bufA = Buffer.from(a, "utf8");
+      const bufB = Buffer.from(b, "utf8");
+      return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+    };
+
+    const authorized =
+      safeEq(providedRapid, rapidExpected) ||
+      safeEq(providedAdmin, adminExpected) ||
+      safeEq(providedAdmin, rapidExpected);
+
+    if (!authorized) {
+      res.status(401).json({ error: "UNAUTHORIZED" });
+      return;
+    }
+
+    res.setHeader("Cache-Control", "no-store");
+    res.status(200).json({
+      schemaVersion: "1.0.0",
+      generatedAt: new Date().toISOString(),
+      ...paymentLedger.getReconciliationReport(),
     });
   });
 
@@ -6861,6 +6908,7 @@ ${entries}
     creditStore,
     cashbackLedger,
     sharedRedeemedTxStore,
+    paymentLedger,
     telegramStore,
   };
 }

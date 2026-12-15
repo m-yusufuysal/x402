@@ -96,10 +96,10 @@ export class TelegramStateStore {
         this.redeemedTxHashes.add(norm);
         if (
           this.sharedRedeemedTxStore &&
-          norm.startsWith("0x") &&
+          (norm.startsWith("0x") || norm.startsWith("stars:")) &&
           !this.sharedRedeemedTxStore.isRedeemed(norm)
         ) {
-          this.sharedRedeemedTxStore.markRedeemed(norm, "telegram-pro", "legacy");
+          this.sharedRedeemedTxStore.seedLegacyRedeemed(norm, "telegram-pro", "legacy");
         }
       }
       this.totalScans = Number(parsed.totalScans || 0);
@@ -179,14 +179,56 @@ export class TelegramStateStore {
     txHash: string,
     days: number,
     username?: string,
-    useSharedTxLedger = true
+    useSharedTxLedger = true,
+    paymentDetails?: {
+      rail?: "base_usdc" | "telegram_stars";
+      amountMicroUsd?: number;
+    }
   ): { ok: boolean; expiresAt: string } {
     const norm = txHash.trim().toLowerCase();
-    if (this.redeemedTxHashes.has(norm) || (useSharedTxLedger && this.sharedRedeemedTxStore?.isRedeemed(norm))) {
+    const rail =
+      paymentDetails?.rail ?? (norm.startsWith("stars:") ? "telegram_stars" : "base_usdc");
+    const amountMicroUsd =
+      paymentDetails?.amountMicroUsd ??
+      (days >= 30 ? PRO_MONTHLY_MICRO_USD : PRO_WEEKLY_MICRO_USD);
+    if (
+      this.redeemedTxHashes.has(norm) ||
+      (useSharedTxLedger && this.sharedRedeemedTxStore?.isRedeemed(norm, rail))
+    ) {
       return { ok: false, expiresAt: "" };
     }
     if (useSharedTxLedger && this.sharedRedeemedTxStore) {
-      const claimed = this.sharedRedeemedTxStore.markRedeemed(norm, "telegram-pro", `tg:${chatId}`);
+      const assetAccount =
+        rail === "telegram_stars" ? "asset:telegram_stars" : "asset:base_usdc";
+      const claimed = this.sharedRedeemedTxStore.markRedeemed(
+        norm,
+        "telegram-pro",
+        `tg:${chatId}`,
+        {
+          rail,
+          amountMicroUsd,
+          entries: [
+            {
+              account: assetAccount,
+              direction: "DEBIT",
+              amountMicroUsd,
+              note: `Telegram Pro (${days}d) via ${rail} (${norm})`,
+            },
+            {
+              account: "revenue:telegram_pro",
+              direction: "CREDIT",
+              amountMicroUsd,
+              note: `Telegram Pro subscription for chat ${chatId}`,
+            },
+          ],
+          metadata: {
+            chatId,
+            chatType,
+            days,
+            rail,
+          },
+        }
+      );
       if (!claimed) {
         return { ok: false, expiresAt: "" };
       }
@@ -873,7 +915,10 @@ export function registerTelegramBot(
           });
           return;
         }
-        const act = store.activatePro(chatId, chatType, txHash, days, username, true);
+        const act = store.activatePro(chatId, chatType, txHash, days, username, true, {
+          rail: "base_usdc",
+          amountMicroUsd: check.depositedMicroUsd,
+        });
         if (!act.ok) {
           await sendTgApi(botToken, "sendMessage", {
             chat_id: chatId,
@@ -1086,7 +1131,11 @@ export function registerTelegramBot(
         `stars:${sp.telegram_payment_charge_id}`,
         days,
         update.message.from?.username,
-        false
+        true,
+        {
+          rail: "telegram_stars",
+          amountMicroUsd: days >= 30 ? PRO_MONTHLY_MICRO_USD : PRO_WEEKLY_MICRO_USD,
+        }
       );
       if (!act.ok) {
         return;

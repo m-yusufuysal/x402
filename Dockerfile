@@ -3,13 +3,16 @@ FROM node:20-alpine AS builder
 
 WORKDIR /app
 
+# Native build toolchain for better-sqlite3 compilation on Alpine
+RUN apk add --no-cache python3 make g++
+
 COPY package.json package-lock.json* ./
 RUN npm ci || npm install
 
 COPY tsconfig.json ./
 COPY src ./src
 
-RUN npm run build
+RUN npm run build && npm prune --omit=dev
 
 # -----------------------------------------------------------------------------
 # Production runtime stage
@@ -19,13 +22,12 @@ FROM node:20-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 
-# Create non-root user and writable data directory for telemetry logs
+# Create non-root user and writable data directory for telemetry logs & SQLite ledger
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup \
     && mkdir -p /app/data && chown -R appuser:appgroup /app
 
 COPY package.json package-lock.json* ./
-RUN (npm ci --omit=dev || npm install --omit=dev) && npm cache clean --force
-
+COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY public ./public
 

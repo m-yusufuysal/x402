@@ -8,6 +8,7 @@ import {
   getAgentAllowlistSnippets,
 } from "./api-catalog.js";
 import { backupCorruptJsonFile, type SharedRedeemedTxStore } from "./storage.js";
+import type { LedgerEntryInput } from "./payment-ledger.js";
 
 const BASE_USDC_ADDRESS = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const TRANSFER_TOPIC =
@@ -166,7 +167,7 @@ export class PrepaidCreditStore {
           const norm = h.trim().toLowerCase();
           this.redeemedTxHashes.add(norm);
           if (this.sharedRedeemedTxStore && !this.sharedRedeemedTxStore.isRedeemed(norm)) {
-            this.sharedRedeemedTxStore.markRedeemed(norm, "credits", "legacy");
+            this.sharedRedeemedTxStore.seedLegacyRedeemed(norm, "credits", "legacy");
           }
         }
       }
@@ -184,8 +185,12 @@ export class PrepaidCreditStore {
       const tmp = `${this.persistPath}.tmp`;
       writeFileSync(tmp, JSON.stringify(state, null, 2), "utf8");
       renameSync(tmp, this.persistPath);
-    } catch {
-      // Non-fatal in ephemeral containers
+    } catch (err) {
+      console.error(
+        `[CRITICAL][PrepaidCreditStore] Failed to persist credit state to ${this.persistPath}:`,
+        err
+      );
+      throw err;
     }
   }
 
@@ -208,6 +213,41 @@ export class PrepaidCreditStore {
   } {
     const txLower = input.txHash.trim().toLowerCase();
     const { creditedMicroUsd, bonusPercent } = computeCreditBonusMicroUsd(input.depositedMicroUsd);
+    const bonusMicroUsd = Math.max(0, creditedMicroUsd - input.depositedMicroUsd);
+    const buildTopupEntries = (beneficiaryHash: string): LedgerEntryInput[] => {
+      const entries: LedgerEntryInput[] = [
+        {
+          account: "asset:base_usdc",
+          direction: "DEBIT",
+          amountMicroUsd: input.depositedMicroUsd,
+          note: `Base USDC deposit (${txLower})`,
+        },
+        {
+          account: "liability:prepaid_credits",
+          direction: "CREDIT",
+          amountMicroUsd: input.depositedMicroUsd,
+          note: `Prepaid credits issued to ${beneficiaryHash}`,
+        },
+      ];
+      if (bonusMicroUsd > 0) {
+        entries.push(
+          {
+            account: "expense:promo_bonus",
+            direction: "DEBIT",
+            amountMicroUsd: bonusMicroUsd,
+            note: `${bonusPercent}% volume topup bonus (${txLower})`,
+          },
+          {
+            account: "liability:prepaid_credits",
+            direction: "CREDIT",
+            amountMicroUsd: bonusMicroUsd,
+            note: `Promo bonus credits issued to ${beneficiaryHash}`,
+          }
+        );
+      }
+      return entries;
+    };
+
     this.redeemedTxHashes.add(txLower);
 
     if (input.existingApiKey) {
@@ -216,7 +256,17 @@ export class PrepaidCreditStore {
       if (acct) {
         acct.balanceMicroUsd += creditedMicroUsd;
         acct.totalDepositedMicroUsd += input.depositedMicroUsd;
-        this.sharedRedeemedTxStore?.markRedeemed(txLower, "credits", existingHash);
+        this.sharedRedeemedTxStore?.markRedeemed(txLower, "credits", existingHash, {
+          rail: "base_usdc",
+          amountMicroUsd: input.depositedMicroUsd,
+          entries: buildTopupEntries(existingHash),
+          metadata: {
+            bonusPercent,
+            bonusMicroUsd,
+            creditedMicroUsd,
+            isNewKey: false,
+          },
+        });
         this.save();
         return {
           apiKey: input.existingApiKey,
@@ -242,7 +292,17 @@ export class PrepaidCreditStore {
       lastUsedAt: null,
     };
     this.accounts.set(keyHash, acct);
-    this.sharedRedeemedTxStore?.markRedeemed(txLower, "credits", keyHash);
+    this.sharedRedeemedTxStore?.markRedeemed(txLower, "credits", keyHash, {
+      rail: "base_usdc",
+      amountMicroUsd: input.depositedMicroUsd,
+      entries: buildTopupEntries(keyHash),
+      metadata: {
+        bonusPercent,
+        bonusMicroUsd,
+        creditedMicroUsd,
+        isNewKey: true,
+      },
+    });
     this.save();
     return {
       apiKey: rawKey,
