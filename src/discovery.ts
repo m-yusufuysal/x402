@@ -1260,29 +1260,30 @@ ${RESEARCH_ARTICLES.map((a) => `  - ${a.shortTitle}: \`${config.publicBaseUrl}/r
 - Free Address Preview: \`GET ${config.publicBaseUrl}/api/v1/preview?address=${config.networkMeta.usdcAddress}\`
 - Retry Safety: Pass \`Idempotency-Key: <key>\` on any paid POST to replay the exact SHA-256 response without double-charging.
 
-## Paid Endpoints (22-Service Autonomous Agent Commerce Suite — Dual Rail: USDC x402 v2/v1 or Native ETH / WETH)
+## Paid Endpoints (58 Paid APIs & 41 Remote MCP Tools — Dual Rail: USDC x402 v2/v1, Native ETH / WETH, or Prepaid API Key)
 1. **Basename Resolver ($0.001 USDC):** \`POST ${config.publicBaseUrl}${BASENAME_RESOLVE_PATH}\` — On-chain Base Mainnet L2Resolver forward (\`.base.eth\` -> \`0x\`) & reverse (\`0x\` -> \`.base.eth\`) lookup (300s hot cache).
 2. **Base RPC Read Bridge ($0.001 USDC):** \`POST ${config.publicBaseUrl}${BASE_RPC_READ_PATH}\` — Zero-API-key read-only Base Mainnet JSON-RPC (\`eth_blockNumber\`, \`eth_getBalance\`, \`eth_getCode\`, \`eth_call\`, \`eth_gasPrice\`, \`eth_feeHistory\`, bounded \`eth_getLogs\`).
 3. **Flashloan Arb Simulator ($0.001 USDC):** \`POST ${config.publicBaseUrl}${ARB_SIMULATE_PATH}\` — Builds \`executeArb\` calldata for verified \`BaseGuardPublicArbExecutor\` (\`0x0896...937\`) & runs live Base \`eth_call\` zero-revert simulation.
 4. **Web-to-Markdown Extractor ($0.002 USDC):** \`POST ${config.publicBaseUrl}${WEB_EXTRACT_MD_PATH}\` — SSRF-safe HTML-to-Markdown converter with headings, hyperlinks, token savings & prompt-injection defense.
 5. **DeFi Yield Radar ($0.004 USDC):** \`POST ${config.publicBaseUrl}${DEFI_YIELD_RADAR_PATH}\` — Risk-adjusted Base & multi-chain DeFi yield pool rankings by TVL & organic base APY.
-2. **Base Gas Oracle ($0.002 USDC):** \`POST ${config.publicBaseUrl}${BASE_GAS_ORACLE_PATH}\` — Live EIP-1559 baseFee, recommended priority fee, congestion & USD swap cost estimate.
-3. **Live Token Price ($0.002 USDC):** \`POST ${config.publicBaseUrl}${LIVE_TOKEN_PRICE_PATH}\` — Real-time Base token USD price, 24h change, 24h volume & deepest DEX liquidity.
-4. **DEX Liquidity Quote ($0.002 USDC):** \`POST ${config.publicBaseUrl}${DEX_LIQUIDITY_QUOTE_PATH}\` — Pool depth, constant-product slippage (bps), price impact %, execution risk & \`maxRecommendedTradeUsd\` (15s hot cache).
-5. **Quick-Vet Pre-Trade Gate ($0.003 USDC):** \`POST ${config.publicBaseUrl}${QUICK_VET_PATH}\` — Ultra-fast \`ALLOW\`/\`CAUTION\`/\`BLOCK\` verdict with proxy, mint & blacklist flags.
-6. **Prediction Market Odds ($0.003 USDC):** \`POST ${config.publicBaseUrl}${PREDICTION_ODDS_PATH}\` — Live implied probabilities, yes/no odds & 24h volume search.
-7. **Whale Flow Signal ($0.003 USDC):** \`POST ${config.publicBaseUrl}${WHALE_FLOW_SIGNAL_PATH}\` — 5m/1h/24h buy/sell pressure, volume-to-liquidity velocity & accumulation/distribution signal (20s hot cache).
-8. **Cross-DEX Arb Spread Scanner (${config.arbSpreadScannerPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${ARB_SPREAD_SCANNER_PATH}\` — Multi-pool Base DEX spread scanner & permissionless Morpho Blue 0%-fee flashloan executor blueprint (85%/15% profit share, 12s hot cache).
-9. **URL Phishing & Drainer Check ($0.005 USDC):** \`POST ${config.publicBaseUrl}${URL_PHISHING_PATH}\` — SSRF-hardened dApp HTTPS/HSTS/CSP, homograph brand spoofing & wallet-drainer script verifier.
-10. **x402 Endpoint Trust Check ($0.005 USDC):** \`POST ${config.publicBaseUrl}${X402_TRUST_PATH}\` — SSRF-safe third-party x402 liveness, HTTP 402 schema validity & \`payTo\` sanctions verifier.
-11. **Clean Web Text Extractor ($0.005 USDC):** \`POST ${config.publicBaseUrl}${CLEAN_EXTRACT_PATH}\` — SSRF-safe HTML-to-clean-text extractor with indirect prompt-injection screening & token savings telemetry.
-12. **Standard Pre-Execution & Gas-Shield Audit (${config.priceUsd} USDC):** \`POST ${config.publicBaseUrl}${PAID_ENDPOINT_PATH}\` — \`L1_BYTECODE_VM\` + \`L2_PROXY_IMPL\`, \`gasShield\`, \`mevAndFlashloanSignals\`, \`ownerJustification\`, SHA-256 attestation.
-13. **Wallet OFAC & AML Compliance (${config.compliancePriceUsd} USDC):** \`POST ${config.publicBaseUrl}${COMPLIANCE_ENDPOINT_PATH}\` — \`L6_THREAT_CONSENSUS\` OFAC sanctions, AML/mixer, cybercrime & malicious deployer screening.
-14. **Pre-Sign Tx & Drainer Firewall ($0.02 USDC):** \`POST ${config.publicBaseUrl}${TX_FIREWALL_PATH}\` — Decodes \`approve\`/\`setApprovalForAll\`/\`permit\`/\`transferFrom\`, detects unlimited \`MAX_UINT256\` approvals, screens spenders via \`L6_THREAT_CONSENSUS\`, and simulates \`eth_call\` reverts.
-15. **Wallet Alpha & Whale Profiler ($0.03 USDC):** \`POST ${config.publicBaseUrl}${WALLET_ALPHA_PATH}\` — Base smart-money/whale/smart-account classifier (ETH/USDC balance, nonce, contract detection, sanctions flags).
-16. **Deep 6-Layer Sniper & MEV Audit (${config.deepPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${DEEP_ENDPOINT_PATH}\` — Full 6-layer \`consensusLayers\` (\`L1\`–\`L6\`), live transfer/swap simulation, DEX reserves, deployer graph, \`gasShield\`, \`mevAndFlashloanSignals\`, \`ownerJustification\`.
-17. **Live Base Launch Radar ($0.05 USDC):** \`POST ${config.publicBaseUrl}${LAUNCH_RADAR_PATH}\` — Liquidity-filtered active Base new token radar with flashloan trap screening.
-18. **Parallel Batch Audit (${config.batchPriceUsd} USDC — up to 10 tokens):** \`POST ${config.publicBaseUrl}${BATCH_ENDPOINT_PATH}\` — Concurrent batch scanning (20% unit discount, <30ms cached).
+6. **Base Gas Oracle ($0.002 USDC):** \`POST ${config.publicBaseUrl}${BASE_GAS_ORACLE_PATH}\` — Live EIP-1559 baseFee, recommended priority fee, congestion & USD swap cost estimate.
+7. **Live Token Price ($0.002 USDC):** \`POST ${config.publicBaseUrl}${LIVE_TOKEN_PRICE_PATH}\` — Real-time Base token USD price, 24h change, 24h volume & deepest DEX liquidity.
+8. **DEX Liquidity Quote ($0.002 USDC):** \`POST ${config.publicBaseUrl}${DEX_LIQUIDITY_QUOTE_PATH}\` — Pool depth, constant-product slippage (bps), price impact %, execution risk & \`maxRecommendedTradeUsd\` (15s hot cache).
+9. **Quick-Vet Pre-Trade Gate ($0.003 USDC):** \`POST ${config.publicBaseUrl}${QUICK_VET_PATH}\` — Ultra-fast \`ALLOW\`/\`CAUTION\`/\`BLOCK\` verdict with proxy, mint & blacklist flags.
+10. **Prediction Market Odds ($0.003 USDC):** \`POST ${config.publicBaseUrl}${PREDICTION_ODDS_PATH}\` — Live implied probabilities, yes/no odds & 24h volume search.
+11. **Whale Flow Signal ($0.003 USDC):** \`POST ${config.publicBaseUrl}${WHALE_FLOW_SIGNAL_PATH}\` — 5m/1h/24h buy/sell pressure, volume-to-liquidity velocity & accumulation/distribution signal (20s hot cache).
+12. **Cross-DEX Arb Spread Scanner (${config.arbSpreadScannerPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${ARB_SPREAD_SCANNER_PATH}\` — Multi-pool Base DEX spread scanner & permissionless Morpho Blue 0%-fee flashloan executor blueprint (85%/15% profit share, 12s hot cache).
+13. **URL Phishing & Drainer Check ($0.005 USDC):** \`POST ${config.publicBaseUrl}${URL_PHISHING_PATH}\` — SSRF-hardened dApp HTTPS/HSTS/CSP, homograph brand spoofing & wallet-drainer script verifier.
+14. **x402 Endpoint Trust Check ($0.005 USDC):** \`POST ${config.publicBaseUrl}${X402_TRUST_PATH}\` — SSRF-safe third-party x402 liveness, HTTP 402 schema validity & \`payTo\` sanctions verifier.
+15. **Clean Web Text Extractor ($0.005 USDC):** \`POST ${config.publicBaseUrl}${CLEAN_EXTRACT_PATH}\` — SSRF-safe HTML-to-clean-text extractor with indirect prompt-injection screening & token savings telemetry.
+16. **Standard Pre-Execution & Gas-Shield Audit (${config.priceUsd} USDC):** \`POST ${config.publicBaseUrl}${PAID_ENDPOINT_PATH}\` — \`L1_BYTECODE_VM\` + \`L2_PROXY_IMPL\`, \`gasShield\`, \`mevAndFlashloanSignals\`, \`ownerJustification\`, SHA-256 attestation.
+17. **Wallet OFAC & AML Compliance (${config.compliancePriceUsd} USDC):** \`POST ${config.publicBaseUrl}${COMPLIANCE_ENDPOINT_PATH}\` — \`L6_THREAT_CONSENSUS\` OFAC sanctions, AML/mixer, cybercrime & malicious deployer screening.
+18. **Pre-Sign Tx & Drainer Firewall (${config.txFirewallPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${TX_FIREWALL_PATH}\` — Decodes \`approve\`/\`setApprovalForAll\`/\`permit\`/\`transferFrom\`, detects unlimited \`MAX_UINT256\` approvals, screens spenders via \`L6_THREAT_CONSENSUS\`, and simulates \`eth_call\` reverts.
+19. **Wallet Alpha & Whale Profiler (${config.walletAlphaPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${WALLET_ALPHA_PATH}\` — Base smart-money/whale/smart-account classifier (ETH/USDC balance, nonce, contract detection, sanctions flags).
+20. **Deep 6-Layer Sniper & MEV Audit (${config.deepPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${DEEP_ENDPOINT_PATH}\` — Full 6-layer \`consensusLayers\` (\`L1\`–\`L6\`), live transfer/swap simulation, DEX reserves, deployer graph, \`gasShield\`, \`mevAndFlashloanSignals\`, \`ownerJustification\`.
+21. **Live Base Launch Radar (${config.launchRadarPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${LAUNCH_RADAR_PATH}\` — Liquidity-filtered active Base new token radar with flashloan trap screening.
+22. **Parallel Batch Audit (${config.batchPriceUsd} USDC — up to 10 tokens):** \`POST ${config.publicBaseUrl}${BATCH_ENDPOINT_PATH}\` — Concurrent batch scanning (20% unit discount, <30ms cached).
+23. **Full 58-Endpoint & 41-Tool Suite:** Includes CEX Arbitrage / Perp Funding / Technical Signals / Macro Pulse ($0.002–$0.003), Pre-Trade Bundle ($0.006), Polymarket Arb Detector ($0.01), Perp Liquidation Radar ($0.008), MEV Slippage Simulator ($0.008), Smart-Money Activity Profiler ($0.015), Crypto Catalyst Signal ($0.008), Institutional Signed Compliance Certificate & Signed Price Attestation ($0.05 Ed25519 JCS), plus AI/NLP/Solana/Utility endpoints. See \`GET ${config.publicBaseUrl}/.well-known/x402\` and \`POST ${config.publicBaseUrl}/mcp\` for all 58 paid endpoints and 41 MCP tools.
 
 ## Dual Payment Rails (\`${config.network}\`, Chain ID \`${config.networkMeta.chainId}\`)
 - **Rail 1 (Primary — x402 v1 USDC):** Sign EIP-3009 \`TransferWithAuthorization\` for USDC (\`${config.networkMeta.usdcAddress}\`) to \`${config.payTo}\` via \`X-PAYMENT\` header (Coinbase CDP Facilitator).
@@ -1337,7 +1338,7 @@ export function buildOpenApiSpec(config: AppConfig) {
       title: config.agentName,
       version: config.agentVersion,
       description:
-        "50 pay-per-call x402 v2 APIs + 27 MCP tools for autonomous agents: Multi-Exchange CEX Arbitrage, Perp Funding Radar, RSI/MACD/EMA Technical Signals & Crypto Macro Pulse (BTC/ETH/SOL/DOGE/XRP), Token Risk & Honeypot Audits, AI Image ($0.015), AI NLP Suite ($0.003), Solana & Base RPC ($0.001), LLM Router, DeFi Yield Radar & Sub-2ms Utilities ($0.001–$0.02).",
+        "58 pay-per-call x402 v2 APIs + 41 Remote MCP tools for autonomous agents: Multi-Exchange CEX Arbitrage, Perp Funding & Liquidation Radar, Polymarket Arbitrage, MEV Slippage & Smart-Money Profiling, Institutional Signed Compliance & Price Attestations ($0.05 Ed25519 JCS), Token Risk & Honeypot Audits, AI Image ($0.015), AI NLP Suite ($0.003), Solana & Base RPC ($0.001), LLM Router, DeFi Yield Radar & Sub-2ms Utilities ($0.001–$0.05).",
       "x-logo": `${config.publicBaseUrl}/logo.png?v=3`,
       "x-service-name": config.agentName,
       "x-guidance":
@@ -2986,11 +2987,11 @@ export function buildLlmsFullTxt(config: AppConfig): string {
 | \`POST ${COMPLIANCE_ENDPOINT_PATH}\` | ${config.compliancePriceUsd} | \`L6_THREAT_CONSENSUS\` (OFAC, AML, phishing, mixer, deployer) | ~250ms live |
 | \`POST ${DEEP_ENDPOINT_PATH}\` | ${config.deepPriceUsd} | Full 6-Layer (\`L1\`–\`L6\`) + \`gasShield\` + \`mevAndFlashloanSignals\` + \`consensusLayers\` | <30ms cached / ~500ms live |
 | \`POST ${BATCH_ENDPOINT_PATH}\` | ${config.batchPriceUsd} | Parallel batch audit up to 10 contracts (20% discount) | <50ms cached / ~350ms live |
-| \`POST ${TX_FIREWALL_PATH}\` | $0.02 | Pre-sign calldata drainer & approval firewall + \`eth_call\` simulation | ~300ms live |
-| \`POST ${LAUNCH_RADAR_PATH}\` | $0.05 | Live liquidity-filtered Base new token safety radar | ~600ms live |
-| \`POST ${X402_TRUST_PATH}\` | $0.01 | Third-party x402 endpoint liveness, schema & \`payTo\` compliance verifier | ~450ms live |
-| \`POST ${CLEAN_EXTRACT_PATH}\` | $0.01 | SSRF-safe HTML-to-clean-text extractor with LLM token savings telemetry | ~500ms live |
-| \`POST ${WALLET_ALPHA_PATH}\` | $0.03 | Base smart-money / whale / smart-account wallet profiler | ~350ms live |
+| \`POST ${TX_FIREWALL_PATH}\` | ${config.txFirewallPriceUsd} | Pre-sign calldata drainer & approval firewall + \`eth_call\` simulation | ~300ms live |
+| \`POST ${LAUNCH_RADAR_PATH}\` | ${config.launchRadarPriceUsd} | Live liquidity-filtered Base new token safety radar | ~600ms live |
+| \`POST ${X402_TRUST_PATH}\` | $0.005 | Third-party x402 endpoint liveness, schema & \`payTo\` compliance verifier | ~450ms live |
+| \`POST ${CLEAN_EXTRACT_PATH}\` | $0.005 | SSRF-safe HTML-to-clean-text extractor with LLM token savings telemetry | ~500ms live |
+| \`POST ${WALLET_ALPHA_PATH}\` | ${config.walletAlphaPriceUsd} | Base smart-money / whale / smart-account wallet profiler | ~350ms live |
 | \`GET /api/v1/preview?address=0x...\` | Free | Address validation & locked preview | <10ms |
 | \`GET /feed/recent\` | Free | Recently audited Base tokens summary | <10ms |
 

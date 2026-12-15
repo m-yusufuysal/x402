@@ -202,6 +202,7 @@ export interface MevSlippageSimulatorResult {
   executionAdvice: ExecutionAdvice;
   cacheHit: boolean;
   staleServed: boolean;
+  dataAgeMs: number;
   latencyMs: number;
   timestamp: string;
 }
@@ -224,12 +225,17 @@ export interface SmartMoneyPnlResult {
   txCount: number;
   isContract: boolean;
   smartMoneyScore: number;
+  activityHeuristicScore: number;
+  /** @deprecated Heuristic activity index; not realized trade win rate. Prefer `activityHeuristicIndex`. */
   estimatedWinRatePct: number;
+  activityHeuristicIndex: number;
+  methodologyNote: string;
   archetype: WalletArchetype;
   copyTradeSignal: CopyTradeSignal;
   riskFlags: string[];
   cacheHit: boolean;
   staleServed: boolean;
+  dataAgeMs: number;
   latencyMs: number;
   timestamp: string;
 }
@@ -262,6 +268,7 @@ export interface CryptoCatalystSignalResult {
   catalysts: CryptoCatalystItem[];
   cacheHit: boolean;
   staleServed: boolean;
+  dataAgeMs: number;
   latencyMs: number;
   timestamp: string;
 }
@@ -330,6 +337,7 @@ export interface SignedPriceAttestationResult extends SignedPriceAttestationCore
 
 interface SwrCacheEntry<T = unknown> {
   value: T;
+  fetchedAt: number;
   freshUntil: number;
   staleUntil: number;
 }
@@ -345,6 +353,7 @@ function p2CacheSet(key: string, value: unknown, freshMs: number, staleMs: numbe
   const now = Date.now();
   p2Cache.set(key, {
     value,
+    fetchedAt: now,
     freshUntil: now + freshMs,
     staleUntil: now + Math.max(freshMs, staleMs),
   });
@@ -361,17 +370,22 @@ async function p2SwrFetch<T>(
   freshMs: number,
   staleMs: number,
   bypassCache = false
-): Promise<{ data: T; cacheHit: boolean; staleServed: boolean }> {
+): Promise<{ data: T; cacheHit: boolean; staleServed: boolean; dataAgeMs: number }> {
   if (bypassCache) {
     const fresh = await fetcher();
-    return { data: fresh, cacheHit: false, staleServed: false };
+    return { data: fresh, cacheHit: false, staleServed: false, dataAgeMs: 0 };
   }
 
   const now = Date.now();
   const entry = p2Cache.get(key) as SwrCacheEntry<T> | undefined;
 
   if (entry && now <= entry.freshUntil) {
-    return { data: entry.value, cacheHit: true, staleServed: false };
+    return {
+      data: entry.value,
+      cacheHit: true,
+      staleServed: false,
+      dataAgeMs: Math.max(0, now - entry.fetchedAt),
+    };
   }
 
   const startLiveRefresh = (): Promise<T> => {
@@ -394,16 +408,26 @@ async function p2SwrFetch<T>(
     if (!p2InFlight.has(key)) {
       startLiveRefresh().catch(() => undefined);
     }
-    return { data: entry.value, cacheHit: true, staleServed: true };
+    return {
+      data: entry.value,
+      cacheHit: true,
+      staleServed: true,
+      dataAgeMs: Math.max(0, now - entry.fetchedAt),
+    };
   }
 
   const inFlight = (p2InFlight.get(key) as Promise<T> | undefined) ?? startLiveRefresh();
   try {
     const fresh = await inFlight;
-    return { data: fresh, cacheHit: false, staleServed: false };
+    return { data: fresh, cacheHit: false, staleServed: false, dataAgeMs: 0 };
   } catch (err) {
     if (entry) {
-      return { data: entry.value, cacheHit: true, staleServed: true };
+      return {
+        data: entry.value,
+        cacheHit: true,
+        staleServed: true,
+        dataAgeMs: Math.max(0, Date.now() - entry.fetchedAt),
+      };
     }
     throw err;
   }
@@ -463,7 +487,7 @@ export async function runMevSlippageSimulator(
     input.chain === "base" ? input.tokenAddress.toLowerCase() : input.tokenAddress;
   const cacheKey = `mev-pool:${input.chain}:${normalizedAddr}`;
 
-  const { data: pool, cacheHit, staleServed } = await p2SwrFetch<PoolSnapshot>(
+  const { data: pool, cacheHit, staleServed, dataAgeMs } = await p2SwrFetch<PoolSnapshot>(
     cacheKey,
     async () => {
       let res: Response;
@@ -626,6 +650,7 @@ export async function runMevSlippageSimulator(
     executionAdvice,
     cacheHit,
     staleServed,
+    dataAgeMs,
     latencyMs: Date.now() - t0,
     timestamp: new Date().toISOString(),
   };
@@ -689,7 +714,7 @@ export async function runSmartMoneyPnl(
     input.chain === "base" ? getAddress(input.wallet.toLowerCase()) : input.wallet;
   const cacheKey = `smart-money:${input.chain}:${normalizedWallet.toLowerCase()}`;
 
-  const { data: telemetry, cacheHit, staleServed } = await p2SwrFetch<WalletTelemetry>(
+  const { data: telemetry, cacheHit, staleServed, dataAgeMs } = await p2SwrFetch<WalletTelemetry>(
     cacheKey,
     async () => {
       try {
@@ -825,12 +850,17 @@ export async function runSmartMoneyPnl(
     txCount,
     isContract,
     smartMoneyScore,
+    activityHeuristicScore: smartMoneyScore,
     estimatedWinRatePct,
+    activityHeuristicIndex: estimatedWinRatePct,
+    methodologyNote:
+      "Heuristic on-chain activity profile (balance, tx cadence, contract type); not realized trade PnL.",
     archetype,
     copyTradeSignal,
     riskFlags,
     cacheHit,
     staleServed,
+    dataAgeMs,
     latencyMs: Date.now() - t0,
     timestamp: new Date().toISOString(),
   };
@@ -1074,7 +1104,7 @@ export async function runCryptoCatalystSignal(
   const fetchFn = options?.fetchImpl ?? fetch;
   const bypassCache = options?.bypassCache ?? Boolean(options?.fetchImpl);
 
-  const { data: allCatalysts, cacheHit, staleServed } = await p2SwrFetch<CryptoCatalystItem[]>(
+  const { data: allCatalysts, cacheHit, staleServed, dataAgeMs } = await p2SwrFetch<CryptoCatalystItem[]>(
     "crypto-catalysts:rss:v1",
     async () => {
       const feedResults = await Promise.all(
@@ -1159,6 +1189,7 @@ export async function runCryptoCatalystSignal(
     catalysts: limited,
     cacheHit,
     staleServed,
+    dataAgeMs,
     latencyMs: Date.now() - t0,
     timestamp: new Date().toISOString(),
   };

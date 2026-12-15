@@ -127,17 +127,23 @@ export class IdempotencyStore {
     return createHash("sha256").update(canonical).digest("hex");
   }
 
-  private compositeKey(normalizedPath: string, key: string): string {
-    return `${normalizedPath}::${key}`;
+  static buildScopeKey(callerIdentity: string, method: string, normalizedPath: string): string {
+    const safeCaller = callerIdentity.trim().toLowerCase() || "unknown";
+    const safeMethod = method.trim().toUpperCase() || "POST";
+    return `${safeCaller}:${safeMethod}:${normalizedPath}`;
+  }
+
+  private compositeKey(scopeKey: string, key: string): string {
+    return `${scopeKey}::${key}`;
   }
 
   lookup(
-    normalizedPath: string,
+    scopeKey: string,
     key: string,
     bodyHash: string,
     nowMs: number = Date.now()
   ): IdempotencyLookupResult {
-    const composite = this.compositeKey(normalizedPath, key);
+    const composite = this.compositeKey(scopeKey, key);
     const existing = this.entries.get(composite);
     if (existing) {
       if (nowMs >= existing.expiresAt) {
@@ -165,12 +171,12 @@ export class IdempotencyStore {
   }
 
   acquireInFlight(
-    normalizedPath: string,
+    scopeKey: string,
     key: string,
     bodyHash: string,
     nowMs: number = Date.now()
   ): void {
-    const composite = this.compositeKey(normalizedPath, key);
+    const composite = this.compositeKey(scopeKey, key);
     if (!this.inFlight.has(composite) && this.inFlight.size >= this.maxEntries) {
       const oldest = this.inFlight.keys().next().value;
       if (oldest !== undefined) {
@@ -180,20 +186,20 @@ export class IdempotencyStore {
     this.inFlight.set(composite, { bodyHash, startedAt: nowMs });
   }
 
-  releaseInFlight(normalizedPath: string, key: string): void {
-    const composite = this.compositeKey(normalizedPath, key);
+  releaseInFlight(scopeKey: string, key: string): void {
+    const composite = this.compositeKey(scopeKey, key);
     this.inFlight.delete(composite);
   }
 
   save(
-    normalizedPath: string,
+    scopeKey: string,
     key: string,
     bodyHash: string,
     statusCode: number,
     responseBody: unknown,
     nowMs: number = Date.now()
   ): void {
-    const composite = this.compositeKey(normalizedPath, key);
+    const composite = this.compositeKey(scopeKey, key);
     this.inFlight.delete(composite);
     if (this.entries.has(composite)) {
       this.entries.delete(composite);

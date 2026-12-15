@@ -198,8 +198,16 @@ export class CashbackLedger {
     }
   }
 
-  recordReferral(referrerWallet: string, spentMicroUsdc: number): CashbackAccount {
-    const key = referrerWallet.toLowerCase();
+  recordReferral(
+    referrerWallet: string,
+    spentMicroUsdc: number,
+    payerWallet?: string | null
+  ): CashbackAccount | null {
+    const key = referrerWallet.trim().toLowerCase();
+    if (!key) return null;
+    if (payerWallet && payerWallet.trim().toLowerCase() === key) {
+      return null; // Anti-self-referral guard
+    }
     let acct = this.accounts.get(key);
     if (!acct) {
       if (this.accounts.size >= this.maxWallets) {

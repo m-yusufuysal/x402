@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { verifyMessage, type Hex } from "viem";
+import type { SharedRedeemedTxStore } from "./storage.js";
 
 const BASE_USDC_ADDRESS = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const TRANSFER_TOPIC =
@@ -84,9 +85,11 @@ export class PrepaidCreditStore {
   private readonly accounts = new Map<string, ApiKeyAccount>();
   private readonly redeemedTxHashes = new Set<string>();
   private readonly persistPath: string | null;
+  private readonly sharedRedeemedTxStore: SharedRedeemedTxStore | null;
 
-  constructor(persistPath?: string) {
+  constructor(persistPath?: string, sharedRedeemedTxStore?: SharedRedeemedTxStore) {
     this.persistPath = persistPath ?? null;
+    this.sharedRedeemedTxStore = sharedRedeemedTxStore ?? null;
     this.load();
   }
 
@@ -104,7 +107,13 @@ export class PrepaidCreditStore {
       }
       if (Array.isArray(parsed.redeemedTxHashes)) {
         for (const h of parsed.redeemedTxHashes) {
-          if (typeof h === "string") this.redeemedTxHashes.add(h.toLowerCase());
+          if (typeof h === "string") {
+            const norm = h.trim().toLowerCase();
+            this.redeemedTxHashes.add(norm);
+            if (this.sharedRedeemedTxStore && !this.sharedRedeemedTxStore.isRedeemed(norm)) {
+              this.sharedRedeemedTxStore.markRedeemed(norm, "credits", "legacy");
+            }
+          }
         }
       }
     } catch {
@@ -129,7 +138,8 @@ export class PrepaidCreditStore {
   }
 
   isTxRedeemed(txHash: string): boolean {
-    return this.redeemedTxHashes.has(txHash.toLowerCase());
+    const norm = txHash.trim().toLowerCase();
+    return this.redeemedTxHashes.has(norm) || Boolean(this.sharedRedeemedTxStore?.isRedeemed(norm));
   }
 
   redeemDeposit(input: {
@@ -144,7 +154,7 @@ export class PrepaidCreditStore {
     balanceMicroUsd: number;
     isNewKey: boolean;
   } {
-    const txLower = input.txHash.toLowerCase();
+    const txLower = input.txHash.trim().toLowerCase();
     const { creditedMicroUsd, bonusPercent } = computeCreditBonusMicroUsd(input.depositedMicroUsd);
     this.redeemedTxHashes.add(txLower);
 
@@ -154,6 +164,7 @@ export class PrepaidCreditStore {
       if (acct) {
         acct.balanceMicroUsd += creditedMicroUsd;
         acct.totalDepositedMicroUsd += input.depositedMicroUsd;
+        this.sharedRedeemedTxStore?.markRedeemed(txLower, "credits", existingHash);
         this.save();
         return {
           apiKey: input.existingApiKey,
@@ -179,6 +190,7 @@ export class PrepaidCreditStore {
       lastUsedAt: null,
     };
     this.accounts.set(keyHash, acct);
+    this.sharedRedeemedTxStore?.markRedeemed(txLower, "credits", keyHash);
     this.save();
     return {
       apiKey: rawKey,
@@ -279,6 +291,7 @@ export async function verifyPayerOwnershipSignature(input: {
   payer: string;
   txHash: string;
   signature: string;
+  existingApiKey?: string;
   message?: string;
 }): Promise<{ ok: true } | { ok: false; code: string; message: string }> {
   const sig = input.signature.trim();
@@ -290,33 +303,68 @@ export async function verifyPayerOwnershipSignature(input: {
     };
   }
   const txLower = input.txHash.trim().toLowerCase();
-  const signedMessage =
+  const targetBinding = input.existingApiKey ? hashApiKey(input.existingApiKey) : "new";
+
+  const customMessage =
     typeof input.message === "string" && input.message.trim().length > 0
       ? input.message.trim()
-      : `BaseGuard prepaid credit topup: ${txLower}`;
+      : null;
 
-  if (!signedMessage.toLowerCase().includes(txLower)) {
-    return {
-      ok: false,
-      code: "SIGNATURE_TX_MISMATCH",
-      message: `Signed message must include the deposit txHash (${txLower}).`,
-    };
-  }
-
-  try {
-    const valid = await verifyMessage({
-      address: input.payer as Hex,
-      message: signedMessage,
-      signature: sig as Hex,
-    });
-    if (!valid) {
+  if (customMessage) {
+    if (!customMessage.toLowerCase().includes(txLower)) {
       return {
         ok: false,
-        code: "INVALID_PAYER_SIGNATURE",
-        message: "EIP-191 signature does not match the on-chain USDC deposit payer wallet.",
+        code: "SIGNATURE_TX_MISMATCH",
+        message: `Signed message must include the deposit txHash (${txLower}).`,
       };
     }
-    return { ok: true };
+    if (input.existingApiKey && !customMessage.toLowerCase().includes(targetBinding.toLowerCase())) {
+      return {
+        ok: false,
+        code: "SIGNATURE_TARGET_MISMATCH",
+        message: `Signed message must bind existingApiKey SHA-256 hash (${targetBinding}).`,
+      };
+    }
+    if (!input.existingApiKey) {
+      const boundToOtherTarget = new RegExp(`${txLower}:(?!new(?:\\s|$))\\S+`, "i").test(customMessage);
+      if (boundToOtherTarget) {
+        return {
+          ok: false,
+          code: "SIGNATURE_TARGET_MISMATCH",
+          message:
+            'Signed message is bound to an existing API key target and cannot be used to create a new key.',
+        };
+      }
+    }
+  }
+
+  const candidateMessages = customMessage
+    ? [customMessage]
+    : input.existingApiKey
+      ? [`BaseGuard Credit Topup: ${txLower}:${targetBinding}`]
+      : [
+          `BaseGuard Credit Topup: ${txLower}:${targetBinding}`,
+          `BaseGuard Credit Topup: ${txLower}`,
+          `BaseGuard prepaid credit topup: ${txLower}`,
+        ];
+
+  try {
+    for (const candidate of candidateMessages) {
+      const valid = await verifyMessage({
+        address: input.payer as Hex,
+        message: candidate,
+        signature: sig as Hex,
+      });
+      if (valid) {
+        return { ok: true };
+      }
+    }
+    return {
+      ok: false,
+      code: "INVALID_PAYER_SIGNATURE",
+      message:
+        "EIP-191 signature does not match the on-chain USDC deposit payer wallet or target key binding.",
+    };
   } catch {
     return {
       ok: false,

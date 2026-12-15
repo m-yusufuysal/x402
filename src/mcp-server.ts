@@ -72,7 +72,7 @@ export function createMcpOracleServer(options: McpOracleOptions = {}) {
 
   const server = new McpServer({
     name: "x402-token-risk-oracle",
-    version: "1.9.0",
+    version: "2.5.0",
   });
 
   // Tool 1: Free health & pricing discovery

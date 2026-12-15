@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { dirname, join } from "node:path";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
+import { verifyTypedData, type Hex } from "viem";
 import { paymentMiddleware } from "x402-express";
 import { createAttestationSigner } from "./attestation.js";
 import { OracleCache, RecentFeedStore } from "./cache.js";
@@ -9,6 +10,7 @@ import {
   BASEGUARD_CREDIT_PLANS,
   PrepaidCreditStore,
   computeCreditBonusMicroUsd,
+  hashApiKey,
   parseUsdToMicroUsd,
   verifyBaseUsdcDepositTx,
   verifyPayerOwnershipSignature,
@@ -61,7 +63,7 @@ import {
   runSmartMoneyPnl,
 } from "./p2-enterprise-services.js";
 import { registerWebhookEngine, type WebhookStore } from "./webhooks.js";
-import { resolvePersistentFilePath } from "./storage.js";
+import { SharedRedeemedTxStore, resolvePersistentFilePath } from "./storage.js";
 import {
   LLM_CHAT_DESCRIPTION,
   LLM_CHAT_INPUT_SCHEMA,
@@ -159,7 +161,7 @@ import {
   registerBuyerRetentionEngine,
   type LoyaltyTier,
 } from "./buyer-retention.js";
-import { registerTelegramBot } from "./telegram-bot.js";
+import { registerTelegramBot, type TelegramStateStore } from "./telegram-bot.js";
 import type { AppConfig } from "./config.js";
 import {
   buildAgentCard,
@@ -358,6 +360,84 @@ import {
   renderTrustHtml,
 } from "./web.js";
 
+const EIP3009_TRANSFER_WITH_AUTH_TYPES = {
+  TransferWithAuthorization: [
+    { name: "from", type: "address" },
+    { name: "to", type: "address" },
+    { name: "value", type: "uint256" },
+    { name: "validAfter", type: "uint256" },
+    { name: "validBefore", type: "uint256" },
+    { name: "nonce", type: "bytes32" },
+  ],
+} as const;
+
+async function verifyXPaymentHeaderPayer(
+  headerValue: string | undefined,
+  config: AppConfig
+): Promise<string | null> {
+  if (!headerValue) return null;
+  try {
+    const decoded = JSON.parse(Buffer.from(headerValue, "base64").toString("utf8")) as {
+      payload?: {
+        signature?: string;
+        authorization?: {
+          from?: string;
+          to?: string;
+          value?: string | number;
+          validAfter?: string | number;
+          validBefore?: string | number;
+          nonce?: string;
+        };
+      };
+    };
+    const sig = decoded?.payload?.signature;
+    const auth = decoded?.payload?.authorization;
+    if (
+      !sig ||
+      typeof sig !== "string" ||
+      !/^0x[a-fA-F0-9]{130}$/.test(sig) ||
+      !auth ||
+      typeof auth.from !== "string" ||
+      !/^0x[a-fA-F0-9]{40}$/.test(auth.from) ||
+      typeof auth.to !== "string" ||
+      auth.to.toLowerCase() !== config.payTo.toLowerCase() ||
+      typeof auth.nonce !== "string" ||
+      !/^0x[a-fA-F0-9]{64}$/.test(auth.nonce)
+    ) {
+      return null;
+    }
+    const value = BigInt(auth.value ?? -1);
+    const validAfter = BigInt(auth.validAfter ?? -1);
+    const validBefore = BigInt(auth.validBefore ?? -1);
+    if (value < 0n || validAfter < 0n || validBefore < 0n) {
+      return null;
+    }
+    const valid = await verifyTypedData({
+      address: auth.from as Hex,
+      domain: {
+        name: config.networkMeta.usdcEip712Name,
+        version: config.networkMeta.usdcEip712Version,
+        chainId: BigInt(config.networkMeta.chainId),
+        verifyingContract: config.networkMeta.usdcAddress as Hex,
+      },
+      types: EIP3009_TRANSFER_WITH_AUTH_TYPES,
+      primaryType: "TransferWithAuthorization",
+      message: {
+        from: auth.from as Hex,
+        to: auth.to as Hex,
+        value,
+        validAfter,
+        validBefore,
+        nonce: auth.nonce as Hex,
+      },
+      signature: sig as Hex,
+    });
+    return valid ? auth.from.toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
 export interface CreateAppOptions {
   config: AppConfig;
   inspector?: ChainInspector;
@@ -370,6 +450,7 @@ export interface CreateAppOptions {
     paid?: Partial<RateLimitConfig>;
   };
   idempotencyStore?: IdempotencyStore;
+  sharedRedeemedTxStore?: SharedRedeemedTxStore;
   dnsLookup?: DnsLookupFn;
   outboundFetch?: typeof fetch;
 }
@@ -381,6 +462,8 @@ export function createApp(options: CreateAppOptions): {
   webhookStore: WebhookStore;
   creditStore: PrepaidCreditStore;
   cashbackLedger: CashbackLedger;
+  sharedRedeemedTxStore: SharedRedeemedTxStore;
+  telegramStore: TelegramStateStore;
 } {
   const { config } = options;
   const inspector =
@@ -470,16 +553,23 @@ export function createApp(options: CreateAppOptions): {
     [SIGNED_PRICE_ATTESTATION_PATH]: SIGNED_PRICE_ATTESTATION_ATOMIC_USDC,
     ...Object.fromEntries(UTILITY_AI_SPECS.map((s) => [s.path, s.priceAtomicUsdc])),
   };
+  const totalPaidEndpointCount = Object.keys(paidMicroUsdcMap).length;
   const paidGetPaths = new Set(UTILITY_AI_SPECS.filter((s) => s.method === "GET").map((s) => s.path));
   const isPaidRouteMatch = (methodUpper: string, normalizedPath: string): boolean =>
     (methodUpper === "POST" || (methodUpper === "GET" && paidGetPaths.has(normalizedPath))) &&
     normalizedPath in paidMicroUsdcMap;
   const utilityAiSpecByPath = new Map(UTILITY_AI_SPECS.map((s) => [s.path, s]));
+  const sharedRedeemedTxStore =
+    options.sharedRedeemedTxStore ??
+    new SharedRedeemedTxStore(
+      resolvePersistentFilePath(process.env.REDEEMED_TX_STATE_PATH, "baseguard-redeemed-txs.json", dataDir)
+    );
   const cashbackLedger = new CashbackLedger(
     resolvePersistentFilePath(process.env.CASHBACK_STATE_PATH, "baseguard-cashback.json", dataDir)
   );
   const creditStore = new PrepaidCreditStore(
-    resolvePersistentFilePath(process.env.CREDITS_STATE_PATH, "baseguard-credits.json", dataDir)
+    resolvePersistentFilePath(process.env.CREDITS_STATE_PATH, "baseguard-credits.json", dataDir),
+    sharedRedeemedTxStore
   );
 
   // Buyer Retention, In-Band Cross-Sell, Loyalty & Universal Bot Alias Normalizer
@@ -666,8 +756,27 @@ export function createApp(options: CreateAppOptions): {
             req.body && typeof req.body === "object" && typeof (req.body as { referrerWallet?: unknown }).referrerWallet === "string"
               ? (req.body as { referrerWallet: string }).referrerWallet.trim()
               : "";
-          if (/^0x[a-fA-F0-9]{40}$/.test(rawRef)) {
-            cashbackLedger.recordReferral(rawRef, paidAmountMicroUsdc);
+          const settledPayer =
+            settlement?.payer ??
+            headerPayer ??
+            (typeof res.locals.payer === "string" ? res.locals.payer : null);
+          const paymentRailHeader = String(
+            res.getHeader("X-PAYMENT-RAIL") || res.locals.paymentRail || ""
+          );
+          const isPrepaidRail = paymentRailHeader === "PREPAID_API_KEY";
+          const isRapidApiRail = paymentRailHeader === "rapidapi-subscription";
+          const isIdempotencyReplay = String(res.getHeader("X-Idempotency-Replayed") || "") === "true";
+          const isSelfReferral = Boolean(
+            settledPayer && rawRef && settledPayer.toLowerCase() === rawRef.toLowerCase()
+          );
+          if (
+            /^0x[a-fA-F0-9]{40}$/.test(rawRef) &&
+            !isSelfReferral &&
+            !isPrepaidRail &&
+            !isRapidApiRail &&
+            !isIdempotencyReplay
+          ) {
+            cashbackLedger.recordReferral(rawRef, paidAmountMicroUsdc, settledPayer);
           }
         }
       } else if (req.path !== "/api/v1/metrics") {
@@ -2166,6 +2275,8 @@ ${entries}
       version: config.agentVersion,
       protocol: "x402",
       network: config.network,
+      paidEndpointCount: totalPaidEndpointCount,
+      mcpToolCount: 41,
       paidEndpoint: {
         method: "POST",
         path: PAID_ENDPOINT_PATH,
@@ -2481,9 +2592,20 @@ ${entries}
   });
 
   app.get("/api/v1/metrics", (req: Request, res: Response) => {
-    if (config.adminApiKey) {
-      const auth = req.header("Authorization");
-      if (auth !== `Bearer ${config.adminApiKey}`) {
+    if (!config.adminApiKey) {
+      if (process.env.NODE_ENV === "production") {
+        res.status(503).json({
+          error: "ADMIN_API_KEY_NOT_CONFIGURED",
+          message: "Metrics endpoint is disabled in production until ADMIN_API_KEY is configured.",
+        });
+        return;
+      }
+    } else {
+      const auth = req.header("Authorization") ?? "";
+      const expected = `Bearer ${config.adminApiKey}`;
+      const a = Buffer.from(auth, "utf8");
+      const b = Buffer.from(expected, "utf8");
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
         res.status(401).json({ error: "UNAUTHORIZED", message: "Valid Bearer ADMIN_API_KEY required" });
         return;
       }
@@ -2505,7 +2627,6 @@ ${entries}
 
   // Free signed ERC-8004 Agent Reputation & Operational Readiness Card (arXiv:2605.00073)
   const questRegistry = new AgentQuestRegistry();
-  const totalPaidEndpointCount = Object.keys(paidMicroUsdcMap).length;
 
   const extractApiKeyFromReq = (req: Request): string | null => {
     const xKey = req.header("X-API-Key")?.trim();
@@ -2521,7 +2642,7 @@ ${entries}
   const buildCreditPlansPayload = () => ({
     schemaVersion: "1.0.0",
     mode: "PREPAID_API_KEY",
-    description: `For Python/JS/curl developers and autonomous agents: send USDC on Base Mainnet to payTo, submit the txHash (with optional EIP-191 payer signature) to POST /api/v1/credits/topup, and receive an instant bg_live_... API key usable on all ${totalPaidEndpointCount} BaseGuard paid endpoints with automatic Silver (5%), Gold (10%), and Whale (15%) loyalty rebates.`,
+    description: `For Python/JS/curl developers and autonomous agents: send USDC on Base Mainnet to payTo, submit the txHash with a mandatory EIP-191 payer signature to POST /api/v1/credits/topup, and receive an instant bg_live_... API key usable on all ${totalPaidEndpointCount} BaseGuard paid endpoints with automatic Silver (5%), Gold (10%), and Whale (15%) loyalty rebates.`,
     paidEndpointCount: totalPaidEndpointCount,
     network: config.networkMeta.caip2,
     asset: "USDC",
@@ -2576,7 +2697,7 @@ ${entries}
         approxMicroCalls: Math.floor(creditedMicroUsd / 2_000),
         depositInstructions: {
           step1: `Transfer ${rawAmount.toFixed(2)} USDC (${config.networkMeta.usdcAddress}) on ${config.networkMeta.caip2} to ${config.payTo}.`,
-          step2: `Optionally sign "BaseGuard prepaid credit topup: <txHash>" with your payer wallet (EIP-191 personal_sign) to prevent front-running.`,
+          step2: `Sign "BaseGuard Credit Topup: <lowercase_txHash>:new" (or ":<sha256_of_existingApiKey>") with your on-chain USDC payer wallet (EIP-191 personal_sign).`,
           step3: `POST ${config.publicBaseUrl}/api/v1/credits/topup with { "txHash": "0x...", "signature": "0x..." } to receive your instant bg_live_... API key.`,
         },
       },
@@ -2595,8 +2716,7 @@ ${entries}
       typeof body.existingApiKey === "string" && body.existingApiKey.trim().startsWith("bg_live_")
         ? body.existingApiKey.trim()
         : undefined;
-    const hasSignatureField = body.signature !== undefined;
-    const signature = typeof body.signature === "string" ? body.signature.trim() : undefined;
+    const signature = typeof body.signature === "string" ? body.signature.trim() : "";
     const signedMessage = typeof body.message === "string" && body.message.trim() ? body.message.trim() : undefined;
 
     if (!txHash) {
@@ -2606,34 +2726,56 @@ ${entries}
       });
       return;
     }
-    if (creditStore.isTxRedeemed(txHash)) {
+    if (!signature) {
+      res.status(400).json({
+        error: "SIGNATURE_REQUIRED",
+        message:
+          'Mandatory EIP-191 payer signature missing. Sign "BaseGuard Credit Topup: <lowercase_txHash>:new" (or ":<sha256_existingApiKey>") with the on-chain USDC payer wallet.',
+      });
+      return;
+    }
+
+    const txLock = sharedRedeemedTxStore.tryAcquireTxLock(txHash);
+    if (!txLock.ok) {
       res.status(409).json({
-        error: "TX_ALREADY_REDEEMED",
-        message: "This transaction hash has already been credited.",
+        error: txLock.reason === "IN_PROGRESS" ? "TX_ALREADY_IN_PROGRESS" : "TX_ALREADY_REDEEMED",
+        message:
+          txLock.reason === "IN_PROGRESS"
+            ? "This transaction hash is currently being verified; retry shortly."
+            : "This transaction hash has already been redeemed.",
       });
       return;
     }
 
-    const verification = await verifyBaseUsdcDepositTx({
-      txHash,
-      payTo: config.payTo,
-      fetchImpl: options.outboundFetch,
-    });
-    if (!verification.ok) {
-      res.status(402).json({
-        error: verification.code,
-        message: verification.message,
+    try {
+      if (creditStore.isTxRedeemed(txHash)) {
+        res.status(409).json({
+          error: "TX_ALREADY_REDEEMED",
+          message: "This transaction hash has already been credited.",
+        });
+        return;
+      }
+
+      const verification = await verifyBaseUsdcDepositTx({
+        txHash,
         payTo: config.payTo,
-        network: config.networkMeta.caip2,
+        fetchImpl: options.outboundFetch,
       });
-      return;
-    }
+      if (!verification.ok) {
+        res.status(402).json({
+          error: verification.code,
+          message: verification.message,
+          payTo: config.payTo,
+          network: config.networkMeta.caip2,
+        });
+        return;
+      }
 
-    if (hasSignatureField) {
       const sigCheck = await verifyPayerOwnershipSignature({
         payer: verification.payer,
         txHash,
-        signature: signature ?? "",
+        signature,
+        existingApiKey,
         message: signedMessage,
       });
       if (!sigCheck.ok) {
@@ -2644,26 +2786,28 @@ ${entries}
         });
         return;
       }
-    }
 
-    const issued = creditStore.redeemDeposit({
-      txHash,
-      depositedMicroUsd: verification.depositedMicroUsd,
-      existingApiKey,
-    });
-    res.status(201).json({
-      ok: true,
-      apiKey: issued.apiKey,
-      isNewKey: issued.isNewKey,
-      signatureVerified: Boolean(signature),
-      depositedUsd: (verification.depositedMicroUsd / 1_000_000).toFixed(6),
-      bonusPercent: issued.bonusPercent,
-      creditedUsd: (issued.creditedMicroUsd / 1_000_000).toFixed(6),
-      balanceUsd: (issued.balanceMicroUsd / 1_000_000).toFixed(6),
-      payer: verification.payer,
-      blockNumber: verification.blockNumber,
-      usage: `Pass header "X-API-Key: ${issued.apiKey}" on any POST /api/v1/* endpoint.`,
-    });
+      const issued = creditStore.redeemDeposit({
+        txHash,
+        depositedMicroUsd: verification.depositedMicroUsd,
+        existingApiKey,
+      });
+      res.status(201).json({
+        ok: true,
+        apiKey: issued.apiKey,
+        isNewKey: issued.isNewKey,
+        signatureVerified: true,
+        depositedUsd: (verification.depositedMicroUsd / 1_000_000).toFixed(6),
+        bonusPercent: issued.bonusPercent,
+        creditedUsd: (issued.creditedMicroUsd / 1_000_000).toFixed(6),
+        balanceUsd: (issued.balanceMicroUsd / 1_000_000).toFixed(6),
+        payer: verification.payer,
+        blockNumber: verification.blockNumber,
+        usage: `Pass header "X-API-Key: ${issued.apiKey}" on any POST /api/v1/* endpoint.`,
+      });
+    } finally {
+      sharedRedeemedTxStore.releaseTxLock(txHash);
+    }
   });
 
   app.post("/api/v1/credits/claim-referral", async (req: Request, res: Response) => {
@@ -3509,8 +3653,9 @@ ${entries}
       }
     }
 
-    // Idempotency-Key Replay Protection across all 9 paid x402 endpoints:
-    // Short-circuits BEFORE x402 / ETH settlement so retries are NEVER double-charged.
+    // Payer-Bound Idempotency-Key Replay Protection across all paid x402 endpoints:
+    // Scoped by caller/payer identity (${payerOrKeyOrIp}:${method}:${path}:${idempotencyKey}) so an
+    // unauthenticated caller or different payer can NEVER replay another payer's settled response for free.
     const rawIdempotencyKey = req.header("Idempotency-Key");
     if (rawIdempotencyKey !== undefined) {
       const validKey = IdempotencyStore.validateKey(rawIdempotencyKey);
@@ -3521,8 +3666,25 @@ ${entries}
         });
         return;
       }
+      const idemApiKey = extractApiKeyFromReq(req);
+      const idemPaymentSig = req.header("PAYMENT-SIGNATURE") || req.header("X-PAYMENT");
+      const idemWalletPayer = idemPaymentSig
+        ? await verifyXPaymentHeaderPayer(idemPaymentSig, config)
+        : null;
+      const idemEthTx = req.header("X-PAYMENT-ETH-TX")?.trim();
+      const idemCfIp = req.header("cf-ray") ? req.header("cf-connecting-ip")?.trim() : undefined;
+      const idemClientIp = idemCfIp || req.ip || req.socket.remoteAddress || "unknown";
+      const idemCallerIdentity = idemApiKey
+        ? `apikey:${hashApiKey(idemApiKey)}`
+        : idemWalletPayer
+          ? `wallet:${idemWalletPayer.toLowerCase()}`
+          : idemEthTx
+            ? `ethtx:${idemEthTx.toLowerCase()}`
+            : `ip:${idemClientIp}`;
+      const idemScope = IdempotencyStore.buildScopeKey(idemCallerIdentity, req.method, normalizedPath);
+
       const bodyHash = IdempotencyStore.computeBodyHash(req.body);
-      const lookup = idempotencyStore.lookup(normalizedPath, validKey, bodyHash);
+      const lookup = idempotencyStore.lookup(idemScope, validKey, bodyHash);
       if (lookup.status === "CONFLICT") {
         res.status(409).json({
           error: "IDEMPOTENCY_KEY_CONFLICT",
@@ -3550,13 +3712,16 @@ ${entries}
         return;
       }
 
-      // On MISS: lock in-flight if carrying a payment header to block concurrent double-charge races,
-      // and commit to IdempotencyStore ONLY on res.on("finish") with 2xx AFTER x402/ETH settlement succeeds.
+      // On MISS: lock in-flight if carrying a payment header/key to block concurrent double-charge races,
+      // and commit to IdempotencyStore ONLY on res.on("finish") with 2xx AFTER settlement succeeds.
       const hasPaymentAttempt = Boolean(
-        req.header("X-PAYMENT") || req.header("PAYMENT-SIGNATURE") || req.header("X-PAYMENT-ETH-TX")
+        req.header("X-PAYMENT") ||
+          req.header("PAYMENT-SIGNATURE") ||
+          req.header("X-PAYMENT-ETH-TX") ||
+          idemApiKey
       );
       if (hasPaymentAttempt) {
-        idempotencyStore.acquireInFlight(normalizedPath, validKey, bodyHash);
+        idempotencyStore.acquireInFlight(idemScope, validKey, bodyHash);
       }
 
       let captured2xxBody: unknown = undefined;
@@ -3573,14 +3738,14 @@ ${entries}
 
       res.on("finish", () => {
         if (res.statusCode >= 200 && res.statusCode < 300 && captured2xxBody !== undefined) {
-          idempotencyStore.save(normalizedPath, validKey, bodyHash, captured2xxStatus, captured2xxBody);
+          idempotencyStore.save(idemScope, validKey, bodyHash, captured2xxStatus, captured2xxBody);
         } else if (hasPaymentAttempt) {
-          idempotencyStore.releaseInFlight(normalizedPath, validKey);
+          idempotencyStore.releaseInFlight(idemScope, validKey);
         }
       });
       res.on("close", () => {
         if (!res.writableEnded && hasPaymentAttempt) {
-          idempotencyStore.releaseInFlight(normalizedPath, validKey);
+          idempotencyStore.releaseInFlight(idemScope, validKey);
         }
       });
     }
@@ -3627,6 +3792,7 @@ ${entries}
         return;
       }
 
+      res.locals.paymentRail = "PREPAID_API_KEY";
       const origKeyJson = res.json.bind(res);
       res.json = ((body: unknown) => {
         if (res.statusCode >= 200 && res.statusCode < 300) {
@@ -5990,7 +6156,12 @@ ${entries}
   );
 
   // Telegram Scanner, CEX Arb & Pro Subscription Bot webhook (/telegram/webhook)
-  registerTelegramBot(app, { dataDir });
+  const { store: telegramStore } = registerTelegramBot(app, {
+    dataDir,
+    sharedRedeemedTxStore,
+    outboundFetch: options.outboundFetch,
+    payTo: config.payTo,
+  });
 
   // JSON parse / Paid-on-Proof 503 / unexpected error handler
   app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
@@ -6015,5 +6186,14 @@ ${entries}
     });
   });
 
-  return { app, metrics, cache, webhookStore, creditStore, cashbackLedger };
+  return {
+    app,
+    metrics,
+    cache,
+    webhookStore,
+    creditStore,
+    cashbackLedger,
+    sharedRedeemedTxStore,
+    telegramStore,
+  };
 }

@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Express, Request, Response } from "express";
-import { resolvePersistentFilePath } from "./storage.js";
+import { resolvePersistentFilePath, type SharedRedeemedTxStore } from "./storage.js";
 import {
   runCexArbScanner,
   runCryptoMacroPulse,
@@ -70,14 +70,16 @@ interface TgUpdate {
   };
 }
 
-class TelegramStateStore {
+export class TelegramStateStore {
   private subscribers = new Map<number, TgSubscriber>();
   private redeemedTxHashes = new Set<string>();
   private totalScans = 0;
   private readonly persistPath: string;
+  private readonly sharedRedeemedTxStore: SharedRedeemedTxStore | null;
 
-  constructor(persistPath: string) {
+  constructor(persistPath: string, sharedRedeemedTxStore?: SharedRedeemedTxStore) {
     this.persistPath = persistPath;
+    this.sharedRedeemedTxStore = sharedRedeemedTxStore ?? null;
     this.load();
   }
 
@@ -89,7 +91,15 @@ class TelegramStateStore {
         this.subscribers.set(Number(k), v);
       }
       for (const h of parsed.redeemedTxHashes || []) {
-        this.redeemedTxHashes.add(h.toLowerCase());
+        const norm = h.trim().toLowerCase();
+        this.redeemedTxHashes.add(norm);
+        if (
+          this.sharedRedeemedTxStore &&
+          norm.startsWith("0x") &&
+          !this.sharedRedeemedTxStore.isRedeemed(norm)
+        ) {
+          this.sharedRedeemedTxStore.markRedeemed(norm, "telegram-pro", "legacy");
+        }
       }
       this.totalScans = Number(parsed.totalScans || 0);
     } catch {
@@ -162,10 +172,23 @@ class TelegramStateStore {
     return Boolean(sub && sub.proUntilMs > Date.now());
   }
 
-  activatePro(chatId: number, chatType: string, txHash: string, days: number, username?: string): { ok: boolean; expiresAt: string } {
-    const norm = txHash.toLowerCase();
-    if (this.redeemedTxHashes.has(norm)) {
+  activatePro(
+    chatId: number,
+    chatType: string,
+    txHash: string,
+    days: number,
+    username?: string,
+    useSharedTxLedger = true
+  ): { ok: boolean; expiresAt: string } {
+    const norm = txHash.trim().toLowerCase();
+    if (this.redeemedTxHashes.has(norm) || (useSharedTxLedger && this.sharedRedeemedTxStore?.isRedeemed(norm))) {
       return { ok: false, expiresAt: "" };
+    }
+    if (useSharedTxLedger && this.sharedRedeemedTxStore) {
+      const claimed = this.sharedRedeemedTxStore.markRedeemed(norm, "telegram-pro", `tg:${chatId}`);
+      if (!claimed) {
+        return { ok: false, expiresAt: "" };
+      }
     }
     const sub = this.touch(chatId, chatType, username);
     const base = Math.max(Date.now(), sub.proUntilMs);
@@ -216,9 +239,14 @@ function fmtUsd(n: number | null | undefined): string {
   return `$${n.toPrecision(4)}`;
 }
 
-async function tgApi(token: string, method: string, body: Record<string, unknown>): Promise<void> {
+async function tgApi(
+  token: string,
+  method: string,
+  body: Record<string, unknown>,
+  fetchImpl: typeof fetch = fetch
+): Promise<void> {
   try {
-    await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+    await fetchImpl(`https://api.telegram.org/bot${token}/${method}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -236,7 +264,7 @@ const MAIN_KEYBOARD = {
       { text: "🔥 Funding Yield (APR)", callback_data: "cmd:funding" },
     ],
     [
-      { text: "📊 Buy / Sell Signals", callback_data: "cmd:signals" },
+      { text: "📊 Technical Signals (1H)", callback_data: "cmd:signals" },
       { text: "🎯 Polymarket Odds", callback_data: "cmd:polymarket" },
     ],
     [
@@ -449,8 +477,8 @@ async function buildFundingMessage(): Promise<string> {
 async function buildSignalsMessage(symbolArg?: string): Promise<string> {
   const syms = symbolArg ? [symbolArg.toUpperCase()] : ["BTC", "ETH", "SOL"];
   const lines = [
-    "📊 <b>1-Hour Buy / Sell Signals</b>",
-    "<i>Auto-calculated from RSI(14), EMA20/50, MACD &amp; Bollinger Bands.</i>\n",
+    "📊 <b>Technical Signals (1H)</b>",
+    "<i>Auto-calculated from RSI(14), EMA20/50, MACD &amp; Bollinger Bands (informational only, not financial advice).</i>\n",
   ];
   for (const s of syms) {
     try {
@@ -463,10 +491,15 @@ async function buildSignalsMessage(symbolArg?: string): Promise<string> {
         indicators?: { rsi14?: number };
         levels?: { support20?: number; resistance20?: number };
       };
-      const sigStr = sig.signal || "HOLD";
-      const icon = sigStr.includes("BUY") ? "🟢" : sigStr.includes("SELL") ? "🔴" : "🟡";
+      const rawSig = (sig.signal || "HOLD").toUpperCase();
+      const biasLabel = rawSig.includes("BUY")
+        ? "BULLISH"
+        : rawSig.includes("SELL")
+          ? "BEARISH"
+          : "NEUTRAL";
+      const icon = biasLabel === "BULLISH" ? "🟢" : biasLabel === "BEARISH" ? "🔴" : "🟡";
       lines.push(
-        `${icon} <b>${sig.symbol || s}</b> (${fmtUsd(sig.priceUsd)}) → <b>${sigStr}</b> (${sig.confidence ?? 0}% conf.)\n` +
+        `${icon} <b>${sig.symbol || s}</b> (${fmtUsd(sig.priceUsd)}) → <b>${biasLabel}</b> (${sig.confidence ?? 0}% conf.)\n` +
           `   RSI: <code>${sig.indicators?.rsi14 ?? "?"}</code> | Floor: ${fmtUsd(sig.levels?.support20)} | Ceiling: ${fmtUsd(sig.levels?.resistance20)}`
       );
     } catch {
@@ -577,7 +610,15 @@ function buildProMessage(isPro: boolean): string {
   );
 }
 
-export function registerTelegramBot(app: Express, options?: { dataDir?: string }): void {
+export function registerTelegramBot(
+  app: Express,
+  options?: {
+    dataDir?: string;
+    sharedRedeemedTxStore?: SharedRedeemedTxStore;
+    outboundFetch?: typeof fetch;
+    payTo?: string;
+  }
+): { store: TelegramStateStore } {
   const token = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
   const webhookSecret = (process.env.TELEGRAM_WEBHOOK_SECRET || "").trim();
   const statePath = resolvePersistentFilePath(
@@ -585,7 +626,29 @@ export function registerTelegramBot(app: Express, options?: { dataDir?: string }
     "baseguard-telegram-state.json",
     options?.dataDir
   );
-  const store = new TelegramStateStore(statePath);
+  const sharedRedeemedTxStore = options?.sharedRedeemedTxStore;
+  const store = new TelegramStateStore(statePath, sharedRedeemedTxStore);
+  const effectivePayTo = (options?.payTo || PAY_TO_BASE).trim();
+  const tgFetch = options?.outboundFetch ?? fetch;
+  const sendTgApi = (botToken: string, method: string, body: Record<string, unknown>) =>
+    tgApi(botToken, method, body, tgFetch);
+
+  const isTelegramAdmin = (chatId: number, username?: string): boolean => {
+    const rawIds = (process.env.TELEGRAM_ADMIN_CHAT_IDS || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const rawUsers = (process.env.TELEGRAM_ADMIN_USERNAMES || "")
+      .split(",")
+      .map((s) => s.trim().replace(/^@/, "").toLowerCase())
+      .filter(Boolean);
+    if (rawIds.length === 0 && rawUsers.length === 0) {
+      return false;
+    }
+    if (rawIds.includes(String(chatId))) return true;
+    if (username && rawUsers.includes(username.trim().replace(/^@/, "").toLowerCase())) return true;
+    return false;
+  };
 
   async function dispatchCommand(
     botToken: string,
@@ -599,10 +662,18 @@ export function registerTelegramBot(app: Express, options?: { dataDir?: string }
     const isGroup = chatType !== "private";
     const lower = text.toLowerCase();
 
-    // Admin stats
+    // Admin stats (gated behind TELEGRAM_ADMIN_CHAT_IDS / TELEGRAM_ADMIN_USERNAMES)
     if (lower === "/stats" || lower.startsWith(`/stats@${BOT_USERNAME.toLowerCase()}`)) {
+      if (!isTelegramAdmin(chatId, username)) {
+        await sendTgApi(botToken, "sendMessage", {
+          chat_id: chatId,
+          parse_mode: "HTML",
+          text: `🔒 <b>Admin only.</b> BaseGuard Radar Bot is online.`,
+        });
+        return;
+      }
       const s = store.getStats();
-      await tgApi(botToken, "sendMessage", {
+      await sendTgApi(botToken, "sendMessage", {
         chat_id: chatId,
         parse_mode: "HTML",
         text: `📈 <b>BaseGuard Bot Stats</b>\nChats: <b>${s.totalChats}</b> | Groups: <b>${s.groups}</b> | Pro Active: <b>${s.proActive}</b> | Total Queries: <b>${s.totalScans}</b>`,
@@ -613,7 +684,7 @@ export function registerTelegramBot(app: Express, options?: { dataDir?: string }
     // /start or /help
     if (lower.startsWith("/start") || lower.startsWith("/help")) {
       store.touch(chatId, chatType, username);
-      await tgApi(botToken, "sendMessage", {
+      await sendTgApi(botToken, "sendMessage", {
         chat_id: chatId,
         parse_mode: "HTML",
         reply_markup: MAIN_KEYBOARD,
@@ -622,7 +693,7 @@ export function registerTelegramBot(app: Express, options?: { dataDir?: string }
           `Tap any button below — no commands needed:\n\n` +
           `⚡ <b>Live Arbitrage</b> — Spot price gaps across exchanges\n` +
           `🔥 <b>Funding Yield</b> — Highest perp funding APRs right now\n` +
-          `📊 <b>Buy / Sell Signals</b> — 1H RSI, EMA &amp; MACD signals\n` +
+          `📊 <b>Technical Signals (1H)</b> — 1H RSI, EMA &amp; MACD indicators\n` +
           `🎯 <b>Polymarket Odds</b> — Real-time prediction market odds\n` +
           `🚀 <b>Trending New Coins</b> — High-volume Solana &amp; Base pairs\n` +
           `🛡 <b>Scan a Token</b> — Paste any <code>0x...</code> or Solana address to check for rugs/honeypots\n` +
@@ -634,7 +705,7 @@ export function registerTelegramBot(app: Express, options?: { dataDir?: string }
 
     // /scan_help
     if (lower === "/scan_help") {
-      await tgApi(botToken, "sendMessage", {
+      await sendTgApi(botToken, "sendMessage", {
         chat_id: chatId,
         parse_mode: "HTML",
         reply_markup: SCAN_HELP_KEYBOARD,
@@ -651,7 +722,7 @@ export function registerTelegramBot(app: Express, options?: { dataDir?: string }
 
     // /copy_wallet
     if (lower === "/copy_wallet") {
-      await tgApi(botToken, "sendMessage", {
+      await sendTgApi(botToken, "sendMessage", {
         chat_id: chatId,
         parse_mode: "HTML",
         text:
@@ -666,7 +737,7 @@ export function registerTelegramBot(app: Express, options?: { dataDir?: string }
 
     // /verify_help
     if (lower === "/verify_help") {
-      await tgApi(botToken, "sendMessage", {
+      await sendTgApi(botToken, "sendMessage", {
         chat_id: chatId,
         parse_mode: "HTML",
         reply_markup: PRO_KEYBOARD,
@@ -687,7 +758,7 @@ export function registerTelegramBot(app: Express, options?: { dataDir?: string }
       const isMonthly = lower === "/buy_stars_30";
       const days = isMonthly ? 30 : 7;
       const stars = isMonthly ? PRO_MONTHLY_STARS : PRO_WEEKLY_STARS;
-      await tgApi(botToken, "sendInvoice", {
+      await sendTgApi(botToken, "sendInvoice", {
         chat_id: chatId,
         title: isMonthly ? "BaseGuard Pro — 30 Days" : "BaseGuard Pro — 7-Day Trial",
         description: `Unlimited private scans, live CEX arbitrage, funding APR, Polymarket odds, and 24/7 automatic push alerts for ${days} days.`,
@@ -701,7 +772,7 @@ export function registerTelegramBot(app: Express, options?: { dataDir?: string }
 
     // /pro
     if (lower.startsWith("/pro")) {
-      await tgApi(botToken, "sendMessage", {
+      await sendTgApi(botToken, "sendMessage", {
         chat_id: chatId,
         parse_mode: "HTML",
         reply_markup: PRO_KEYBOARD,
@@ -714,50 +785,72 @@ export function registerTelegramBot(app: Express, options?: { dataDir?: string }
     if (lower.startsWith("/verify")) {
       const txHash = text.split(/\s+/)[1] || "";
       if (!txHash) {
-        await tgApi(botToken, "sendMessage", {
+        await sendTgApi(botToken, "sendMessage", {
           chat_id: chatId,
           parse_mode: "HTML",
           text: `Usage: <code>/verify 0xYOUR_BASE_USDC_TX_HASH</code>`,
         });
         return;
       }
-      const check = await verifyBaseUsdcDepositTx({ txHash, payTo: PAY_TO_BASE });
-      if (!check.ok) {
-        await tgApi(botToken, "sendMessage", {
+      if (sharedRedeemedTxStore) {
+        const lock = sharedRedeemedTxStore.tryAcquireTxLock(txHash);
+        if (!lock.ok) {
+          await sendTgApi(botToken, "sendMessage", {
+            chat_id: chatId,
+            parse_mode: "HTML",
+            text:
+              lock.reason === "IN_PROGRESS"
+                ? `⏳ This transaction hash is currently being verified; retry shortly.`
+                : `⚠️ This transaction hash was already redeemed.`,
+          });
+          return;
+        }
+      }
+      try {
+        const check = await verifyBaseUsdcDepositTx({
+          txHash,
+          payTo: effectivePayTo,
+          fetchImpl: options?.outboundFetch,
+        });
+        if (!check.ok) {
+          await sendTgApi(botToken, "sendMessage", {
+            chat_id: chatId,
+            parse_mode: "HTML",
+            text: `❌ <b>Verification Failed:</b> ${escapeHtml(check.message)}`,
+          });
+          return;
+        }
+        const days =
+          check.depositedMicroUsd >= PRO_MONTHLY_MICRO_USD
+            ? 30
+            : check.depositedMicroUsd >= PRO_WEEKLY_MICRO_USD
+              ? 7
+              : 0;
+        if (days === 0) {
+          await sendTgApi(botToken, "sendMessage", {
+            chat_id: chatId,
+            parse_mode: "HTML",
+            text: `⚠️ Received <b>$${(check.depositedMicroUsd / 1e6).toFixed(2)} USDC</b> — minimum is <b>$15 USDC</b> (7-day Pro) or <b>$49 USDC</b> (30-day Pro).`,
+          });
+          return;
+        }
+        const act = store.activatePro(chatId, chatType, txHash, days, username, true);
+        if (!act.ok) {
+          await sendTgApi(botToken, "sendMessage", {
+            chat_id: chatId,
+            parse_mode: "HTML",
+            text: `⚠️ This transaction hash was already redeemed.`,
+          });
+          return;
+        }
+        await sendTgApi(botToken, "sendMessage", {
           chat_id: chatId,
           parse_mode: "HTML",
-          text: `❌ <b>Verification Failed:</b> ${escapeHtml(check.message)}`,
+          text: `🎉 <b>BaseGuard Pro Activated (${days} Days)!</b>\nExpires: <b>${act.expiresAt}</b>\n✅ Unlimited scans unlocked\n✅ 24/7 Real-Time Arbitrage &amp; Funding Alerts enabled!`,
         });
-        return;
+      } finally {
+        sharedRedeemedTxStore?.releaseTxLock(txHash);
       }
-      const days =
-        check.depositedMicroUsd >= PRO_MONTHLY_MICRO_USD
-          ? 30
-          : check.depositedMicroUsd >= PRO_WEEKLY_MICRO_USD
-            ? 7
-            : 0;
-      if (days === 0) {
-        await tgApi(botToken, "sendMessage", {
-          chat_id: chatId,
-          parse_mode: "HTML",
-          text: `⚠️ Received <b>$${(check.depositedMicroUsd / 1e6).toFixed(2)} USDC</b> — minimum is <b>$15 USDC</b> (7-day Pro) or <b>$49 USDC</b> (30-day Pro).`,
-        });
-        return;
-      }
-      const act = store.activatePro(chatId, chatType, txHash, days, username);
-      if (!act.ok) {
-        await tgApi(botToken, "sendMessage", {
-          chat_id: chatId,
-          parse_mode: "HTML",
-          text: `⚠️ This transaction hash was already redeemed.`,
-        });
-        return;
-      }
-      await tgApi(botToken, "sendMessage", {
-        chat_id: chatId,
-        parse_mode: "HTML",
-        text: `🎉 <b>BaseGuard Pro Activated (${days} Days)!</b>\nExpires: <b>${act.expiresAt}</b>\n✅ Unlimited scans unlocked\n✅ 24/7 Real-Time Arbitrage &amp; Funding Alerts enabled!`,
-      });
       return;
     }
 
@@ -765,14 +858,14 @@ export function registerTelegramBot(app: Express, options?: { dataDir?: string }
     if (lower.startsWith("/alerts")) {
       const res = store.toggleAlerts(chatId, chatType, username);
       if (!res.isPro) {
-        await tgApi(botToken, "sendMessage", {
+        await sendTgApi(botToken, "sendMessage", {
           chat_id: chatId,
           parse_mode: "HTML",
           text: `🔔 <b>24/7 Real-Time Push Alerts are a Pro feature.</b>\n\n` + buildProMessage(false),
         });
         return;
       }
-      await tgApi(botToken, "sendMessage", {
+      await sendTgApi(botToken, "sendMessage", {
         chat_id: chatId,
         parse_mode: "HTML",
         text: res.enabled
@@ -792,7 +885,7 @@ export function registerTelegramBot(app: Express, options?: { dataDir?: string }
 
     const quota = store.recordQuery(chatId, chatType, username);
     if (!quota.allowed) {
-      await tgApi(botToken, "sendMessage", {
+      await sendTgApi(botToken, "sendMessage", {
         chat_id: chatId,
         parse_mode: "HTML",
         reply_markup: PRO_KEYBOARD,
@@ -856,7 +949,7 @@ export function registerTelegramBot(app: Express, options?: { dataDir?: string }
         !isGroup && !isProUser
           ? `\n\n<i>Free checks used today: ${quota.sub.dailyCount}/${FREE_DAILY_DM_LIMIT} · Tap 💎 Auto-Alerts for unlimited</i>`
           : "";
-      await tgApi(botToken, "sendMessage", {
+      await sendTgApi(botToken, "sendMessage", {
         chat_id: chatId,
         parse_mode: "HTML",
         disable_web_page_preview: true,
@@ -874,7 +967,13 @@ export function registerTelegramBot(app: Express, options?: { dataDir?: string }
       return;
     }
     const expectedSecret = (process.env.TELEGRAM_WEBHOOK_SECRET || webhookSecret).trim();
-    if (expectedSecret) {
+    const isTestEnv = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
+    if (!expectedSecret) {
+      if (!isTestEnv) {
+        res.status(503).json({ error: "TELEGRAM_WEBHOOK_SECRET_NOT_CONFIGURED" });
+        return;
+      }
+    } else {
       const provided = String(req.header("x-telegram-bot-api-secret-token") || "");
       const a = Buffer.from(provided);
       const b = Buffer.from(expectedSecret);
@@ -889,28 +988,70 @@ export function registerTelegramBot(app: Express, options?: { dataDir?: string }
 
     const update = (req.body || {}) as TgUpdate;
 
-    // 1) Approve Telegram Stars (XTR) pre-checkout immediately
+    // 1) Validate & approve Telegram Stars (XTR) pre-checkout
     if (update.pre_checkout_query) {
-      void tgApi(activeToken, "answerPreCheckoutQuery", {
-        pre_checkout_query_id: update.pre_checkout_query.id,
-        ok: true,
+      const pq = update.pre_checkout_query;
+      const payloadMatch =
+        typeof pq.invoice_payload === "string"
+          ? pq.invoice_payload.match(/^pro_(7|30)_(-?\d+)_/)
+          : null;
+      const days = payloadMatch ? Number(payloadMatch[1]) : 0;
+      const minStars = days === 30 ? PRO_MONTHLY_STARS : PRO_WEEKLY_STARS;
+      const validPreCheckout =
+        pq.currency === "XTR" &&
+        payloadMatch !== null &&
+        typeof pq.total_amount === "number" &&
+        Number.isFinite(pq.total_amount) &&
+        pq.total_amount >= minStars;
+      void sendTgApi(activeToken, "answerPreCheckoutQuery", {
+        pre_checkout_query_id: pq.id,
+        ok: validPreCheckout,
+        ...(validPreCheckout ? {} : { error_message: "Invalid or tampered payment invoice." }),
       });
       return;
     }
 
-    // 2) Activate Pro automatically on successful Telegram Stars payment
+    // 2) Activate Pro automatically on strictly verified Telegram Stars (XTR) payment
     if (update.message?.successful_payment) {
       const sp = update.message.successful_payment;
-      const days = sp.invoice_payload.startsWith("pro_30_") ? 30 : 7;
       const chat = update.message.chat;
+      if (
+        !chat ||
+        typeof chat.id !== "number" ||
+        !Number.isInteger(chat.id) ||
+        sp.currency !== "XTR" ||
+        typeof sp.invoice_payload !== "string" ||
+        typeof sp.telegram_payment_charge_id !== "string" ||
+        sp.telegram_payment_charge_id.trim().length === 0
+      ) {
+        return;
+      }
+      const payloadRegex = new RegExp(`^pro_(7|30)_${chat.id}_`);
+      const payloadMatch = sp.invoice_payload.match(payloadRegex);
+      if (!payloadMatch) {
+        return;
+      }
+      const days = Number(payloadMatch[1]);
+      const requiredStars = days === 30 ? PRO_MONTHLY_STARS : PRO_WEEKLY_STARS;
+      if (
+        typeof sp.total_amount !== "number" ||
+        !Number.isFinite(sp.total_amount) ||
+        sp.total_amount < requiredStars
+      ) {
+        return;
+      }
       const act = store.activatePro(
         chat.id,
         chat.type,
         `stars:${sp.telegram_payment_charge_id}`,
         days,
-        update.message.from?.username
+        update.message.from?.username,
+        false
       );
-      void tgApi(activeToken, "sendMessage", {
+      if (!act.ok) {
+        return;
+      }
+      void sendTgApi(activeToken, "sendMessage", {
         chat_id: chat.id,
         parse_mode: "HTML",
         reply_markup: MAIN_KEYBOARD,
@@ -927,7 +1068,7 @@ export function registerTelegramBot(app: Express, options?: { dataDir?: string }
     const cbMsg = update.callback_query?.message;
     if (update.callback_query && cbData && cbMsg) {
       const cmd = cbData.replace(/^cmd:/, "/");
-      void tgApi(activeToken, "answerCallbackQuery", { callback_query_id: update.callback_query.id });
+      void sendTgApi(activeToken, "answerCallbackQuery", { callback_query_id: update.callback_query.id });
       void dispatchCommand(
         activeToken,
         cbMsg.chat.id,
@@ -967,7 +1108,7 @@ export function registerTelegramBot(app: Express, options?: { dataDir?: string }
         else if (slot === 1) html = await buildFundingMessage();
         else if (slot === 2) html = await buildLaunchesMessage("solana");
         else html = await buildPolymarketMessage("Bitcoin");
-        await tgApi(token, "sendMessage", {
+        await sendTgApi(token, "sendMessage", {
           chat_id: channel,
           parse_mode: "HTML",
           disable_web_page_preview: true,
@@ -1010,7 +1151,7 @@ export function registerTelegramBot(app: Express, options?: { dataDir?: string }
             `<b>${top.symbol}</b> (${top.venue}): <b>${top.fundingRatePct.toFixed(4)}%</b> | APR: <b>${top.annualizedAprPct.toFixed(1)}%</b>\n` +
             `Strategy: <code>${top.strategy}</code> | Squeeze Risk: <code>${top.squeezeRisk}</code>`;
           for (const r of recipients) {
-            await tgApi(token, "sendMessage", { chat_id: r.chatId, parse_mode: "HTML", text: msg });
+            await sendTgApi(token, "sendMessage", { chat_id: r.chatId, parse_mode: "HTML", text: msg });
           }
         }
       } catch {
@@ -1019,4 +1160,6 @@ export function registerTelegramBot(app: Express, options?: { dataDir?: string }
     }, 10 * 60 * 1000);
     interval.unref?.();
   }
+
+  return { store };
 }

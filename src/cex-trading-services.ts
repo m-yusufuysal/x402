@@ -114,6 +114,7 @@ const SWR_DEFAULT_STALE_MS = 120_000;
 
 interface SwrCacheEntry<T = unknown> {
   value: T;
+  fetchedAt: number;
   freshUntil: number;
   staleUntil: number;
 }
@@ -129,6 +130,7 @@ function cexCacheSet(key: string, value: unknown, freshMs = SWR_DEFAULT_FRESH_MS
   const now = Date.now();
   cexCache.set(key, {
     value,
+    fetchedAt: now,
     freshUntil: now + freshMs,
     staleUntil: now + Math.max(freshMs, staleMs),
   });
@@ -144,13 +146,18 @@ export async function swrFetch<T>(
   fetcher: () => Promise<T>,
   freshMs = SWR_DEFAULT_FRESH_MS,
   staleMs = SWR_DEFAULT_STALE_MS
-): Promise<{ data: T; cacheHit: boolean; staleServed: boolean }> {
+): Promise<{ data: T; cacheHit: boolean; staleServed: boolean; dataAgeMs: number }> {
   const now = Date.now();
   const entry = cexCache.get(key) as SwrCacheEntry<T> | undefined;
 
   // 1) Fresh hit — instant return
   if (entry && now <= entry.freshUntil) {
-    return { data: entry.value, cacheHit: true, staleServed: false };
+    return {
+      data: entry.value,
+      cacheHit: true,
+      staleServed: false,
+      dataAgeMs: Math.max(0, now - entry.fetchedAt),
+    };
   }
 
   const startLiveRefresh = (): Promise<T> => {
@@ -175,7 +182,12 @@ export async function swrFetch<T>(
       // Attach no-op rejection handler to prevent unhandledRejection while still letting foreground waiters observe failure
       startLiveRefresh().catch(() => undefined);
     }
-    return { data: entry.value, cacheHit: true, staleServed: true };
+    return {
+      data: entry.value,
+      cacheHit: true,
+      staleServed: true,
+      dataAgeMs: Math.max(0, now - entry.fetchedAt),
+    };
   }
 
   // 3) Cache miss or past max stale window — fetch live (coalescing concurrent requests)
@@ -184,11 +196,16 @@ export async function swrFetch<T>(
 
   try {
     const fresh = await inFlight;
-    return { data: fresh, cacheHit: false, staleServed: false };
+    return { data: fresh, cacheHit: false, staleServed: false, dataAgeMs: 0 };
   } catch (err) {
     // Stale-if-error last-resort fallback if an older cached value exists
     if (entry) {
-      return { data: entry.value, cacheHit: true, staleServed: true };
+      return {
+        data: entry.value,
+        cacheHit: true,
+        staleServed: true,
+        dataAgeMs: Math.max(0, Date.now() - entry.fetchedAt),
+      };
     }
     throw err;
   }
@@ -359,10 +376,10 @@ export async function runCexArbScanner(
   };
   if (bypassCache) {
     const data = await compute();
-    return { ...data, cacheHit: false, staleServed: false, latencyMs: Date.now() - t0 };
+    return { ...data, cacheHit: false, staleServed: false, dataAgeMs: 0, latencyMs: Date.now() - t0 };
   }
-  const { data, cacheHit, staleServed } = await swrFetch(cacheKey, compute);
-  return { ...data, cacheHit, staleServed, latencyMs: Date.now() - t0 };
+  const { data, cacheHit, staleServed, dataAgeMs } = await swrFetch(cacheKey, compute);
+  return { ...data, cacheHit, staleServed, dataAgeMs, latencyMs: Date.now() - t0 };
 }
 
 // =============================================================================
@@ -372,7 +389,7 @@ export async function runPerpFundingRadar(input: z.infer<typeof PerpFundingRadar
   const t0 = Date.now();
   const symbols = Array.from(new Set(input.symbols.map(normalizeSymbol).filter(Boolean))).slice(0, 12);
   const cacheKey = `perp-funding:${symbols.join(",")}`;
-  const { data, cacheHit, staleServed } = await swrFetch(cacheKey, async () => {
+  const { data, cacheHit, staleServed, dataAgeMs } = await swrFetch(cacheKey, async () => {
     const results = await Promise.all(
       symbols.map(async (sym) => {
         try {
@@ -440,7 +457,7 @@ export async function runPerpFundingRadar(input: z.infer<typeof PerpFundingRadar
       timestamp: new Date().toISOString(),
     };
   });
-  return { ...data, cacheHit, staleServed, latencyMs: Date.now() - t0 };
+  return { ...data, cacheHit, staleServed, dataAgeMs, latencyMs: Date.now() - t0 };
 }
 
 // =============================================================================
@@ -486,7 +503,7 @@ export async function runMarketTechnicalSignals(input: z.infer<typeof MarketTech
   const sym = normalizeSymbol(input.symbol) || "BTC";
   const tf = input.timeframe;
   const cacheKey = `tech:${sym}:${tf}`;
-  const { data, cacheHit, staleServed } = await swrFetch(cacheKey, async () => {
+  const { data, cacheHit, staleServed, dataAgeMs } = await swrFetch(cacheKey, async () => {
     const res = await fetch(
       `https://www.okx.com/api/v5/market/candles?instId=${encodeURIComponent(sym)}-USDT&bar=${encodeURIComponent(tf)}&limit=100`,
       { signal: AbortSignal.timeout(5_000) }
@@ -593,7 +610,7 @@ export async function runMarketTechnicalSignals(input: z.infer<typeof MarketTech
       timestamp: new Date().toISOString(),
     };
   });
-  return { ...data, cacheHit, staleServed, latencyMs: Date.now() - t0 };
+  return { ...data, cacheHit, staleServed, dataAgeMs, latencyMs: Date.now() - t0 };
 }
 
 // =============================================================================
@@ -602,7 +619,7 @@ export async function runMarketTechnicalSignals(input: z.infer<typeof MarketTech
 export async function runCryptoMacroPulse() {
   const t0 = Date.now();
   const cacheKey = "crypto-macro-pulse";
-  const { data, cacheHit, staleServed } = await swrFetch(cacheKey, async () => {
+  const { data, cacheHit, staleServed, dataAgeMs } = await swrFetch(cacheKey, async () => {
     const majorsList = ["BTC", "ETH", "SOL", "DOGE", "XRP"];
     const [fngRes, ...majorQuotes] = await Promise.all([
       fetch("https://api.alternative.me/fng/?limit=1", { signal: AbortSignal.timeout(4_500) })
@@ -662,5 +679,5 @@ export async function runCryptoMacroPulse() {
       timestamp: new Date().toISOString(),
     };
   });
-  return { ...data, cacheHit, staleServed, latencyMs: Date.now() - t0 };
+  return { ...data, cacheHit, staleServed, dataAgeMs, latencyMs: Date.now() - t0 };
 }

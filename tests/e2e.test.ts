@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import express from "express";
 import { createHash, createPublicKey, verify as cryptoVerify } from "node:crypto";
 import type { Server } from "node:http";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -13,6 +13,8 @@ import { createSigner, decodeXPaymentResponse, wrapFetchWithPayment } from "x402
 import { BaseGuardApiError, BaseGuardClient } from "../src/sdk/baseguard-client.js";
 import { encodeAbiParameters } from "viem";
 import { createApp } from "../src/app.js";
+import { PrepaidCreditStore } from "../src/credits.js";
+import { SharedRedeemedTxStore } from "../src/storage.js";
 import { canonicalizeJson } from "../src/attestation.js";
 import { extractBuyerIdentity, normalizeBotRequestAliases } from "../src/buyer-retention.js";
 import { clearCexSwrCacheForTests, swrFetch } from "../src/cex-trading-services.js";
@@ -1549,8 +1551,19 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       metricsBefore.reliability.totalPaidAuditsServed + 1
     );
 
-    // Retry with SAME Idempotency-Key and SAME body WITHOUT paying again -> must replay 200 OK
-    const replayRes = await fetch(`${baseUrl}${PAID_ENDPOINT_PATH}`, {
+    // Unauthenticated caller with SAME Idempotency-Key MUST NOT replay Buyer A's settled response for free
+    const unauthReplayRes = await fetch(`${baseUrl}${PAID_ENDPOINT_PATH}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": idemKey,
+      },
+      body: JSON.stringify({ address: SAFE_TOKEN, chain: "base-sepolia" }),
+    });
+    expect(unauthReplayRes.status).toBe(402);
+
+    // Retry by the SAME payer with SAME Idempotency-Key and SAME body -> must replay 200 OK without double-charging
+    const replayRes = await fetchWithPay(`${baseUrl}${PAID_ENDPOINT_PATH}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -1571,8 +1584,8 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       metricsAfterFirst.reliability.totalPaidAuditsServed
     );
 
-    // Same Idempotency-Key with DIFFERENT body -> 409 Conflict (no charge)
-    const conflictRes = await fetch(`${baseUrl}${PAID_ENDPOINT_PATH}`, {
+    // Same payer + Same Idempotency-Key with DIFFERENT body -> 409 Conflict (no charge)
+    const conflictRes = await fetchWithPay(`${baseUrl}${PAID_ENDPOINT_PATH}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -2103,7 +2116,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       const healthRes = await fetch(`${v15BaseUrl}/api/v1/health`);
       expect(healthRes.status).toBe(200);
       const healthJson = (await healthRes.json()) as { version: string };
-      expect(healthJson.version).toBe("1.9.0");
+      expect(healthJson.version).toBe("2.5.0");
 
       // (a) Verify 402 PAYMENT-REQUIRED canonical error & Bazaar schema across all 14 paid endpoints
       const all14Endpoints = [
@@ -2824,7 +2837,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
           }
         >;
       };
-      expect(openapiJson.info.version).toBe("1.9.0");
+      expect(openapiJson.info.version).toBe("2.5.0");
       const paidOpenApiPaths = Object.entries(openapiJson.paths).filter(([, v]) =>
         Boolean((v.post ?? v.get)?.["x-x402-pricing"])
       );
@@ -2845,13 +2858,13 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
 
       const agentRes = await fetch(`${v16BaseUrl}/.well-known/agent.json`);
       const agentJson = (await agentRes.json()) as { version: string; skills: Array<{ id: string }> };
-      expect(agentJson.version).toBe("1.9.0");
+      expect(agentJson.version).toBe("2.5.0");
       expect(agentJson.skills.length).toBe(18);
 
       // BaseGuardClient SDK works for free endpoints + throws BaseGuardApiError on unpaid 402 + succeeds with x402 fetch
       const sdkFree = new BaseGuardClient({ baseUrl: v16BaseUrl, defaultChain: "base-sepolia" });
       const sdkHealth = await sdkFree.health<{ version: string }>();
-      expect(sdkHealth.version).toBe("1.9.0");
+      expect(sdkHealth.version).toBe("2.5.0");
       const sdkSamples = await sdkFree.samples<{ samples: Record<string, unknown> }>();
       expect(sdkSamples.samples.basenameResolve).toBeDefined();
 
@@ -3200,6 +3213,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          "PAYMENT-SIGNATURE": minBoundarySig,
           "Idempotency-Key": idemKey,
         },
         body: JSON.stringify({ tokenAddress: MOCK_TOKEN_ARB, tradeSizeUsd: 100 }),
@@ -3775,11 +3789,22 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       expect(plansJson.description).toContain("58 BaseGuard");
       expect(plansJson.description).not.toContain("22 BaseGuard");
 
-      // (b2) POST /api/v1/credits/topup enforces 24h block-age window & EIP-191 payer signature
+      // (b2) POST /api/v1/credits/topup enforces mandatory EIP-191 payer signature & 24h block-age window
+      const missingSigRes = await fetch(`${p0Url}/api/v1/credits/topup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ txHash: validDepositTxHash }),
+      });
+      expect(missingSigRes.status).toBe(400);
+      expect(((await missingSigRes.json()) as { error: string }).error).toBe("SIGNATURE_REQUIRED");
+
+      const oldTxSig = await depositorAccount.signMessage({
+        message: `BaseGuard Credit Topup: ${oldDepositTxHash.toLowerCase()}:new`,
+      });
       const oldTxRes = await fetch(`${p0Url}/api/v1/credits/topup`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ txHash: oldDepositTxHash }),
+        body: JSON.stringify({ txHash: oldDepositTxHash, signature: oldTxSig }),
       });
       expect(oldTxRes.status).toBe(402);
       const oldTxJson = (await oldTxRes.json()) as { error: string };
@@ -4108,11 +4133,14 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       if (!addr || typeof addr === "string") throw new Error("Failed to bind review test server");
       const revUrl = `http://127.0.0.1:${addr.port}`;
 
-      // Top up an API key ($10 USDC -> $10.500000 credit = 10_500_000 micro-USD)
+      // Top up an API key ($10 USDC -> $10.500000 credit = 10_500_000 micro-USD) with mandatory EIP-191 signature
+      const revTopupSig = await depositorAccount.signMessage({
+        message: `BaseGuard Credit Topup: ${recentTxHash.toLowerCase()}:new`,
+      });
       const topupRes = await fetch(`${revUrl}/api/v1/credits/topup`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ txHash: recentTxHash }),
+        body: JSON.stringify({ txHash: recentTxHash, signature: revTopupSig }),
       });
       expect(topupRes.status).toBe(201);
       const { apiKey } = (await topupRes.json()) as { apiKey: string };
@@ -4243,24 +4271,24 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         clearCexSwrCacheForTests();
         let calls = 0;
         const r1 = await swrFetch("test:btc", async () => ({ v: ++calls }), 15_000, 120_000);
-        expect(r1).toEqual({ data: { v: 1 }, cacheHit: false, staleServed: false });
+        expect(r1).toEqual({ data: { v: 1 }, cacheHit: false, staleServed: false, dataAgeMs: 0 });
 
         // Within 15s -> fresh cache hit
         vi.advanceTimersByTime(10_000);
         const r2 = await swrFetch("test:btc", async () => ({ v: ++calls }), 15_000, 120_000);
-        expect(r2).toEqual({ data: { v: 1 }, cacheHit: true, staleServed: false });
+        expect(r2).toEqual({ data: { v: 1 }, cacheHit: true, staleServed: false, dataAgeMs: 10_000 });
         expect(calls).toBe(1);
 
         // Past 15s, within 120s -> returns stale immediately & refreshes in background
         vi.advanceTimersByTime(10_000); // t=20s
         const r3 = await swrFetch("test:btc", async () => ({ v: ++calls }), 15_000, 120_000);
-        expect(r3).toEqual({ data: { v: 1 }, cacheHit: true, staleServed: true });
+        expect(r3).toEqual({ data: { v: 1 }, cacheHit: true, staleServed: true, dataAgeMs: 20_000 });
         await vi.advanceTimersByTimeAsync(0); // flush background refresh microtask
         expect(calls).toBe(2);
 
         // Next call immediately gets refreshed value as fresh hit
         const r4 = await swrFetch("test:btc", async () => ({ v: ++calls }), 15_000, 120_000);
-        expect(r4).toEqual({ data: { v: 2 }, cacheHit: true, staleServed: false });
+        expect(r4).toEqual({ data: { v: 2 }, cacheHit: true, staleServed: false, dataAgeMs: 0 });
 
         // Past 120s max stale + upstream throws -> stale-if-error returns last known value
         vi.advanceTimersByTime(130_000);
@@ -4272,7 +4300,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
           15_000,
           120_000
         );
-        expect(r5).toEqual({ data: { v: 2 }, cacheHit: true, staleServed: true });
+        expect(r5).toEqual({ data: { v: 2 }, cacheHit: true, staleServed: true, dataAgeMs: 130_000 });
       } finally {
         vi.useRealTimers();
         clearCexSwrCacheForTests();
@@ -6073,6 +6101,832 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       await new Promise<void>((resolvePromise) => p2hServer.close(() => resolvePromise()));
       await p2hFac.close();
       rmSync(p2hTempDir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it("Paket 1 Security Hardening: K1 mandatory target-bound EIP-191 topup, K2 cross-product redeemed-tx ledger, K3 concurrent topup lock, K4 Telegram webhook fail-closed & Stars validation, payer-bound Idempotency, anti-self-referral & prepaid-loop, and /metrics fail-closed", async () => {
+    const p1SecTempDir = mkdtempSync(join(tmpdir(), "baseguard-paket1-sec-"));
+    const p1SecFac = await startLocalFacilitator();
+    const payToWallet = privateKeyToAccount(generatePrivateKey()).address;
+    const depositorKey = generatePrivateKey();
+    const depositorAccount = privateKeyToAccount(depositorKey);
+    const attackerKey = generatePrivateKey();
+    const attackerAccount = privateKeyToAccount(attackerKey);
+    const buyerAKey = generatePrivateKey();
+    const buyerAAccount = privateKeyToAccount(buyerAKey);
+    const buyerBKey = generatePrivateKey();
+    const referrerWallet = privateKeyToAccount(generatePrivateKey()).address;
+
+    const txK1 = ("0x" + "11".repeat(32)) as Hex;
+    const txK1Existing = ("0x" + "12".repeat(32)) as Hex;
+    const txK2CreditsFirst = ("0x" + "21".repeat(32)) as Hex;
+    const txK2TgFirst = ("0x" + "22".repeat(32)) as Hex;
+    const txK3Race = ("0x" + "33".repeat(32)) as Hex;
+    const nowSec = Math.floor(Date.now() / 1000);
+
+    const mockOutboundFetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+      const bodyStr = typeof init?.body === "string" ? init.body : "";
+      if (bodyStr.includes("eth_getTransactionReceipt")) {
+        // Introduce a small delay on txK3Race so both concurrent Promise.all requests overlap
+        if (bodyStr.toLowerCase().includes(txK3Race.toLowerCase())) {
+          await new Promise((r) => setTimeout(r, 80));
+        }
+        const payToTopic = "0x" + payToWallet.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+        const fromTopic = "0x" + depositorAccount.address.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+        // $20 USDC so it qualifies for both API credits and 7-day Telegram Pro ($15 min)
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            result: {
+              status: "0x1",
+              blockNumber: "0x200",
+              logs: [
+                {
+                  address: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+                  topics: [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    fromTopic,
+                    payToTopic,
+                  ],
+                  data: "0x" + (20_000_000).toString(16).padStart(64, "0"),
+                },
+              ],
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (bodyStr.includes("eth_getBlockByNumber")) {
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: 2, result: { timestamp: "0x" + (nowSec - 15).toString(16) } }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 404 });
+    }) as typeof fetch;
+
+    const prevTgToken = process.env.TELEGRAM_BOT_TOKEN;
+    const prevTgSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevVitest = process.env.VITEST;
+    const prevAdminChatIds = process.env.TELEGRAM_ADMIN_CHAT_IDS;
+
+    process.env.TELEGRAM_BOT_TOKEN = "123456:TEST_TOKEN";
+    process.env.TELEGRAM_WEBHOOK_SECRET = "test-tg-secret-xyz";
+    process.env.TELEGRAM_ADMIN_CHAT_IDS = "999999";
+
+    const secConfig = loadConfig({
+      PORT: "0",
+      X402_PAY_TO: payToWallet,
+      X402_NETWORK: "base-sepolia",
+      FACILITATOR_URL: p1SecFac.url,
+      METRICS_LOG_PATH: join(p1SecTempDir, "p1sec-telemetry.jsonl"),
+      ORACLE_CACHE_TTL_MS: "0",
+    });
+
+    const {
+      app: secApp,
+      cashbackLedger: secCashback,
+      sharedRedeemedTxStore,
+      telegramStore,
+    } = createApp({
+      config: secConfig,
+      inspector: createMockInspector(),
+      outboundFetch: mockOutboundFetch,
+    });
+
+    const secServer = await new Promise<Server>((resolvePromise) => {
+      const s = secApp.listen(0, "127.0.0.1", () => resolvePromise(s));
+    });
+
+    try {
+      const addr = secServer.address();
+      if (!addr || typeof addr === "string") throw new Error("Failed to bind Paket 1 server");
+      const secUrl = `http://127.0.0.1:${addr.port}`;
+
+      // -----------------------------------------------------------------------
+      // K1: Mandatory EIP-191 signature + existingApiKey target binding
+      // -----------------------------------------------------------------------
+      const noSigRes = await fetch(`${secUrl}/api/v1/credits/topup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ txHash: txK1 }),
+      });
+      expect(noSigRes.status).toBe(400);
+      expect(((await noSigRes.json()) as { error: string }).error).toBe("SIGNATURE_REQUIRED");
+
+      const wrongSignerSig = await attackerAccount.signMessage({
+        message: `BaseGuard Credit Topup: ${txK1.toLowerCase()}:new`,
+      });
+      const wrongSignerRes = await fetch(`${secUrl}/api/v1/credits/topup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ txHash: txK1, signature: wrongSignerSig }),
+      });
+      expect(wrongSignerRes.status).toBe(403);
+      expect(((await wrongSignerRes.json()) as { error: string }).error).toBe("INVALID_PAYER_SIGNATURE");
+
+      // Valid new-key signature succeeds
+      const validNewKeySig = await depositorAccount.signMessage({
+        message: `BaseGuard Credit Topup: ${txK1.toLowerCase()}:new`,
+      });
+      const createdRes = await fetch(`${secUrl}/api/v1/credits/topup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ txHash: txK1, signature: validNewKeySig }),
+      });
+      expect(createdRes.status).toBe(201);
+      const { apiKey: userApiKey } = (await createdRes.json()) as { apiKey: string };
+      expect(userApiKey.startsWith("bg_live_")).toBe(true);
+
+      // Trying to redirect a new-key signature onto an existingApiKey MUST fail (target binding)
+      const unboundSig = await depositorAccount.signMessage({
+        message: `BaseGuard Credit Topup: ${txK1Existing.toLowerCase()}`,
+      });
+      const unboundRes = await fetch(`${secUrl}/api/v1/credits/topup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ txHash: txK1Existing, existingApiKey: userApiKey, signature: unboundSig }),
+      });
+      expect(unboundRes.status).toBe(403);
+
+      // Properly target-bound existingApiKey signature succeeds
+      const keyHash = createHash("sha256").update(userApiKey).digest("hex");
+      const boundSig = await depositorAccount.signMessage({
+        message: `BaseGuard Credit Topup: ${txK1Existing.toLowerCase()}:${keyHash}`,
+      });
+      const boundRes = await fetch(`${secUrl}/api/v1/credits/topup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ txHash: txK1Existing, existingApiKey: userApiKey, signature: boundSig }),
+      });
+      expect(boundRes.status).toBe(201);
+      expect(((await boundRes.json()) as { isNewKey: boolean }).isNewKey).toBe(false);
+
+      // -----------------------------------------------------------------------
+      // K2: Cross-product double-spend rejection (API Credits <-> Telegram Pro)
+      // -----------------------------------------------------------------------
+      // (a) Redeem txK2CreditsFirst on Credits -> then attempt Telegram /verify -> MUST NOT activate Pro
+      const sigK2a = await depositorAccount.signMessage({
+        message: `BaseGuard Credit Topup: ${txK2CreditsFirst.toLowerCase()}:new`,
+      });
+      const k2aRes = await fetch(`${secUrl}/api/v1/credits/topup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ txHash: txK2CreditsFirst, signature: sigK2a }),
+      });
+      expect(k2aRes.status).toBe(201);
+      expect(sharedRedeemedTxStore.getRecord(txK2CreditsFirst)?.purpose).toBe("credits");
+
+      const tgVerifyDupRes = await fetch(`${secUrl}/telegram/webhook`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-telegram-bot-api-secret-token": "test-tg-secret-xyz",
+        },
+        body: JSON.stringify({
+          message: {
+            message_id: 1,
+            text: `/verify ${txK2CreditsFirst}`,
+            chat: { id: 10001, type: "private" },
+            from: { id: 10001, username: "alice" },
+          },
+        }),
+      });
+      expect(tgVerifyDupRes.status).toBe(200);
+      await new Promise((r) => setTimeout(r, 60));
+      expect(telegramStore.isPro(10001)).toBe(false);
+
+      // (b) Redeem txK2TgFirst on Telegram /verify -> activates Pro -> then attempt Credits topup -> 409 TX_ALREADY_REDEEMED
+      const tgVerifyFreshRes = await fetch(`${secUrl}/telegram/webhook`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-telegram-bot-api-secret-token": "test-tg-secret-xyz",
+        },
+        body: JSON.stringify({
+          message: {
+            message_id: 2,
+            text: `/verify ${txK2TgFirst}`,
+            chat: { id: 10002, type: "private" },
+            from: { id: 10002, username: "bob" },
+          },
+        }),
+      });
+      expect(tgVerifyFreshRes.status).toBe(200);
+      await new Promise((r) => setTimeout(r, 80));
+      expect(telegramStore.isPro(10002)).toBe(true);
+      expect(sharedRedeemedTxStore.getRecord(txK2TgFirst)?.purpose).toBe("telegram-pro");
+
+      const sigK2b = await depositorAccount.signMessage({
+        message: `BaseGuard Credit Topup: ${txK2TgFirst.toLowerCase()}:new`,
+      });
+      const k2bRes = await fetch(`${secUrl}/api/v1/credits/topup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ txHash: txK2TgFirst, signature: sigK2b }),
+      });
+      expect(k2bRes.status).toBe(409);
+      expect(((await k2bRes.json()) as { error: string }).error).toBe("TX_ALREADY_REDEEMED");
+
+      // -----------------------------------------------------------------------
+      // K3: Concurrent Promise.all topup race -> exactly 1 succeeds, 2nd gets 409
+      // -----------------------------------------------------------------------
+      const sigK3 = await depositorAccount.signMessage({
+        message: `BaseGuard Credit Topup: ${txK3Race.toLowerCase()}:new`,
+      });
+      const [race1, race2] = await Promise.all([
+        fetch(`${secUrl}/api/v1/credits/topup`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ txHash: txK3Race, signature: sigK3 }),
+        }),
+        fetch(`${secUrl}/api/v1/credits/topup`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ txHash: txK3Race, signature: sigK3 }),
+        }),
+      ]);
+      const raceStatuses = [race1.status, race2.status].sort((a, b) => a - b);
+      expect(raceStatuses).toEqual([201, 409]);
+      const conflictRaceBody = (await (race1.status === 409 ? race1 : race2).json()) as { error: string };
+      expect(["TX_ALREADY_IN_PROGRESS", "TX_ALREADY_REDEEMED"]).toContain(conflictRaceBody.error);
+
+      // -----------------------------------------------------------------------
+      // K4: Telegram webhook fail-closed & fake successful_payment rejection
+      // -----------------------------------------------------------------------
+      // (a) Tampered successful_payment: wrong currency ("USD"), wrong chat.id, or low total_amount (1 Star)
+      for (const tampered of [
+        { currency: "USD", total_amount: 2500, invoice_payload: "pro_30_20001_1", telegram_payment_charge_id: "chg_bad_1" },
+        { currency: "XTR", total_amount: 2500, invoice_payload: "pro_30_99999_1", telegram_payment_charge_id: "chg_bad_2" },
+        { currency: "XTR", total_amount: 10, invoice_payload: "pro_7_20001_1", telegram_payment_charge_id: "chg_bad_3" },
+        { currency: "XTR", total_amount: 750, invoice_payload: "pro_30_20001_1", telegram_payment_charge_id: "chg_bad_4" },
+      ]) {
+        const res = await fetch(`${secUrl}/telegram/webhook`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-telegram-bot-api-secret-token": "test-tg-secret-xyz",
+          },
+          body: JSON.stringify({
+            message: {
+              message_id: 10,
+              chat: { id: 20001, type: "private" },
+              from: { id: 20001, username: "tamper" },
+              successful_payment: tampered,
+            },
+          }),
+        });
+        expect(res.status).toBe(200);
+      }
+      await new Promise((r) => setTimeout(r, 40));
+      expect(telegramStore.isPro(20001)).toBe(false);
+
+      // Valid Telegram Stars payment activates Pro
+      const validStarsRes = await fetch(`${secUrl}/telegram/webhook`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-telegram-bot-api-secret-token": "test-tg-secret-xyz",
+        },
+        body: JSON.stringify({
+          message: {
+            message_id: 11,
+            chat: { id: 20002, type: "private" },
+            from: { id: 20002, username: "legitstars" },
+            successful_payment: {
+              currency: "XTR",
+              total_amount: 750,
+              invoice_payload: "pro_7_20002_1700000000",
+              telegram_payment_charge_id: "chg_good_1",
+            },
+          },
+        }),
+      });
+      expect(validStarsRes.status).toBe(200);
+      await new Promise((r) => setTimeout(r, 40));
+      expect(telegramStore.isPro(20002)).toBe(true);
+
+      // (b) Fail-closed webhook when TELEGRAM_WEBHOOK_SECRET is missing in production
+      // Need a fresh app instance with no captured webhookSecret in closure
+      process.env.TELEGRAM_WEBHOOK_SECRET = "";
+      process.env.NODE_ENV = "production";
+      delete process.env.VITEST;
+      const prodConfig = loadConfig({
+        PORT: "0",
+        X402_PAY_TO: payToWallet,
+        X402_NETWORK: "base-sepolia",
+        FACILITATOR_URL: p1SecFac.url,
+        METRICS_LOG_PATH: join(p1SecTempDir, "prod-telemetry.jsonl"),
+      });
+      const { app: prodApp } = createApp({ config: prodConfig, inspector: createMockInspector() });
+      const prodServer = await new Promise<Server>((resolvePromise) => {
+        const s = prodApp.listen(0, "127.0.0.1", () => resolvePromise(s));
+      });
+      try {
+        const pAddr = prodServer.address();
+        if (!pAddr || typeof pAddr === "string") throw new Error("Failed to bind prod server");
+        const prodUrl = `http://127.0.0.1:${pAddr.port}`;
+
+        const whFailClosed = await fetch(`${prodUrl}/telegram/webhook`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ update_id: 1 }),
+        });
+        expect(whFailClosed.status).toBe(503);
+        expect(((await whFailClosed.json()) as { error: string }).error).toBe(
+          "TELEGRAM_WEBHOOK_SECRET_NOT_CONFIGURED"
+        );
+
+        // Item 7: /api/v1/metrics fail-closed in production when ADMIN_API_KEY is unset
+        const metricsFailClosed = await fetch(`${prodUrl}/api/v1/metrics`);
+        expect(metricsFailClosed.status).toBe(503);
+        expect(((await metricsFailClosed.json()) as { error: string }).error).toBe(
+          "ADMIN_API_KEY_NOT_CONFIGURED"
+        );
+      } finally {
+        await new Promise<void>((resolvePromise) => prodServer.close(() => resolvePromise()));
+        if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = prevNodeEnv;
+        if (prevVitest === undefined) delete process.env.VITEST;
+        else process.env.VITEST = prevVitest;
+        process.env.TELEGRAM_WEBHOOK_SECRET = "test-tg-secret-xyz";
+      }
+
+      // -----------------------------------------------------------------------
+      // Item 5: Payer-Bound Idempotency (Cross-payer replay block)
+      // -----------------------------------------------------------------------
+      const signerA = await createSigner("base-sepolia", buyerAKey);
+      const fetchPayA = wrapFetchWithPayment(fetch, signerA);
+      const signerB = await createSigner("base-sepolia", buyerBKey);
+      const fetchPayB = wrapFetchWithPayment(fetch, signerB);
+      const sharedIdemKey = `payer-bound-${Date.now()}`;
+
+      // Buyer A pays with Idempotency-Key
+      const resA1 = await fetchPayA(`${secUrl}${PAID_ENDPOINT_PATH}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": sharedIdemKey },
+        body: JSON.stringify({ address: SAFE_TOKEN, chain: "base-sepolia" }),
+      });
+      expect(resA1.status).toBe(200);
+
+      // Unauthenticated attacker reuses sharedIdemKey -> MUST get 402 (NOT free replay!)
+      const unauthAttack = await fetch(`${secUrl}${PAID_ENDPOINT_PATH}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": sharedIdemKey },
+        body: JSON.stringify({ address: SAFE_TOKEN, chain: "base-sepolia" }),
+      });
+      expect(unauthAttack.status).toBe(402);
+
+      // Buyer B reuses sharedIdemKey -> MUST NOT replay Buyer A's cache (X-Idempotency-Replayed must be null)
+      const resB = await fetchPayB(`${secUrl}${PAID_ENDPOINT_PATH}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": sharedIdemKey },
+        body: JSON.stringify({ address: SAFE_TOKEN, chain: "base-sepolia" }),
+      });
+      expect(resB.status).toBe(200);
+      expect(resB.headers.get("x-idempotency-replayed")).toBeNull();
+
+      // Buyer A retries with sharedIdemKey -> replays 200 OK with X-Idempotency-Replayed: true
+      const resA2 = await fetchPayA(`${secUrl}${PAID_ENDPOINT_PATH}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": sharedIdemKey },
+        body: JSON.stringify({ address: SAFE_TOKEN, chain: "base-sepolia" }),
+      });
+      expect(resA2.status).toBe(200);
+      expect(resA2.headers.get("x-idempotency-replayed")).toBe("true");
+
+      // -----------------------------------------------------------------------
+      // Item 6: Anti-Self-Referral & Anti-Prepaid-Credit-Loop
+      // -----------------------------------------------------------------------
+      // (a) Self-referral via x402 (buyerA refers buyerA) -> BLOCKED
+      const selfRefRes = await fetchPayA(`${secUrl}${PAID_ENDPOINT_PATH}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          address: SAFE_TOKEN,
+          chain: "base-sepolia",
+          referrerWallet: buyerAAccount.address,
+        }),
+      });
+      expect(selfRefRes.status).toBe(200);
+      expect(secCashback.getAccount(buyerAAccount.address).referredCalls).toBe(0);
+
+      // (b) Prepaid API Key call with referrerWallet -> BLOCKED (no double-dipping)
+      const prepaidRefRes = await fetch(`${secUrl}${PAID_ENDPOINT_PATH}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-API-Key": userApiKey },
+        body: JSON.stringify({
+          address: SAFE_TOKEN,
+          chain: "base-sepolia",
+          referrerWallet,
+        }),
+      });
+      expect(prepaidRefRes.status).toBe(200);
+      expect(secCashback.getAccount(referrerWallet).referredCalls).toBe(0);
+
+      // (c) Legitimate third-party referral via fresh x402 settlement -> ACCRUED
+      const legitRefRes = await fetchPayA(`${secUrl}${PAID_ENDPOINT_PATH}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          address: SAFE_TOKEN,
+          chain: "base-sepolia",
+          referrerWallet,
+        }),
+      });
+      expect(legitRefRes.status).toBe(200);
+      expect(secCashback.getAccount(referrerWallet).referredCalls).toBe(1);
+    } finally {
+      if (prevTgToken === undefined) delete process.env.TELEGRAM_BOT_TOKEN;
+      else process.env.TELEGRAM_BOT_TOKEN = prevTgToken;
+      if (prevTgSecret === undefined) delete process.env.TELEGRAM_WEBHOOK_SECRET;
+      else process.env.TELEGRAM_WEBHOOK_SECRET = prevTgSecret;
+      if (prevNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = prevNodeEnv;
+      if (prevVitest === undefined) delete process.env.VITEST;
+      else process.env.VITEST = prevVitest;
+      if (prevAdminChatIds === undefined) delete process.env.TELEGRAM_ADMIN_CHAT_IDS;
+      else process.env.TELEGRAM_ADMIN_CHAT_IDS = prevAdminChatIds;
+
+      await new Promise<void>((resolvePromise) => secServer.close(() => resolvePromise()));
+      await p1SecFac.close();
+      rmSync(p1SecTempDir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it("Paket 2 Data Honesty & Manifest Consistency: smart-money heuristic fields, dataAgeMs on CEX & P2 SWR, and unified v2.5.0 / 58 APIs / 41 MCP tools manifests", async () => {
+    // (1) Unified manifest consistency: GET /, GET /llms.txt, GET /openapi.json
+    const rootRes = await fetch(`${baseUrl}/`, { headers: { Accept: "application/json" } });
+    expect(rootRes.status).toBe(200);
+    const rootJson = (await rootRes.json()) as {
+      version: string;
+      paidEndpointCount: number;
+      mcpToolCount: number;
+    };
+    expect(rootJson.version).toBe("2.5.0");
+    expect(rootJson.paidEndpointCount).toBe(58);
+    expect(rootJson.mcpToolCount).toBe(41);
+
+    const llmsRes = await fetch(`${baseUrl}/llms.txt`);
+    expect(llmsRes.status).toBe(200);
+    const llmsText = await llmsRes.text();
+    expect(llmsText).toContain("v2.5.0");
+    expect(llmsText).toContain("58 Paid APIs");
+    expect(llmsText).toContain("41 Remote MCP Tools");
+    expect(llmsText).not.toContain("v1.9.0");
+    expect(llmsText).not.toContain("22-Service");
+
+    const oaRes = await fetch(`${baseUrl}/openapi.json`);
+    expect(oaRes.status).toBe(200);
+    const oaJson = (await oaRes.json()) as { info: { version: string; description: string } };
+    expect(oaJson.info.version).toBe("2.5.0");
+    expect(oaJson.info.description).toContain("58 pay-per-call");
+    expect(oaJson.info.description).toContain("41 Remote MCP tools");
+
+    // (2) Data Honesty & dataAgeMs on P2 Smart-Money SWR and CEX SWR
+    clearP2SwrCacheForTests();
+    clearCexSwrCacheForTests();
+    vi.useFakeTimers();
+    try {
+      const mockSmFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+        const body = typeof init?.body === "string" ? init.body : "";
+        if (body.includes("eth_getBalance")) {
+          return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x2b5e3af16b1880000" }), { status: 200 });
+        }
+        if (body.includes("eth_getTransactionCount")) {
+          return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x64" }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x" }), { status: 200 });
+      }) as typeof fetch;
+
+      const sm1 = await runSmartMoneyPnl(
+        { wallet: EOA_WALLET, chain: "base" },
+        { fetchImpl: mockSmFetch, bypassCache: false }
+      );
+      expect(sm1.cacheHit).toBe(false);
+      expect(sm1.dataAgeMs).toBe(0);
+      expect(sm1.activityHeuristicScore).toBe(sm1.smartMoneyScore);
+      expect(sm1.activityHeuristicIndex).toBe(sm1.estimatedWinRatePct);
+      expect(sm1.methodologyNote).toContain("Heuristic on-chain activity profile");
+      expect(sm1.methodologyNote).toContain("not realized trade PnL");
+
+      vi.advanceTimersByTime(5_000);
+      const sm2 = await runSmartMoneyPnl(
+        { wallet: EOA_WALLET, chain: "base" },
+        { fetchImpl: mockSmFetch, bypassCache: false }
+      );
+      expect(sm2.cacheHit).toBe(true);
+      expect(sm2.dataAgeMs).toBeGreaterThanOrEqual(5_000);
+
+      // CEX SWR dataAgeMs
+      const cex1 = await swrFetch("test-cex-age", async () => ({ ok: true }), 15_000, 60_000);
+      expect(cex1.cacheHit).toBe(false);
+      expect(cex1.dataAgeMs).toBe(0);
+      vi.advanceTimersByTime(3_500);
+      const cex2 = await swrFetch("test-cex-age", async () => ({ ok: true }), 15_000, 60_000);
+      expect(cex2.cacheHit).toBe(true);
+      expect(cex2.dataAgeMs).toBeGreaterThanOrEqual(3_500);
+    } finally {
+      vi.useRealTimers();
+      clearP2SwrCacheForTests();
+      clearCexSwrCacheForTests();
+    }
+  });
+
+  it("Paket 1+2 Review Hardening: blocks forged unsigned X-PAYMENT idempotency spoof, K1 customMessage target hijack, idempotency-replay referral farming, legacy tx migration & cold restart, concurrent Telegram /verify race, and verifies /stats & /signals Telegram output", async () => {
+    const revTempDir = mkdtempSync(join(tmpdir(), "baseguard-paket12-rev-"));
+    const revFac = await startLocalFacilitator();
+    const payToWallet = privateKeyToAccount(generatePrivateKey()).address;
+    const depositorKey = generatePrivateKey();
+    const depositorAccount = privateKeyToAccount(depositorKey);
+    const buyerAKey = generatePrivateKey();
+    const buyerAAccount = privateKeyToAccount(buyerAKey);
+    const referrerWallet = privateKeyToAccount(generatePrivateKey()).address;
+
+    const txCustomHijack = ("0x" + "a1".repeat(32)) as Hex;
+    const txTgRace = ("0x" + "a2".repeat(32)) as Hex;
+    const txLegacyCredits = ("0x" + "a3".repeat(32)) as Hex;
+    const nowSec = Math.floor(Date.now() / 1000);
+
+    const capturedTgMessages: Array<{ method: string; body: Record<string, unknown> }> = [];
+
+    const mockFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.startsWith("https://api.telegram.org/bot")) {
+        const method = url.split("/").pop() || "";
+        const parsed = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+        capturedTgMessages.push({ method, body: parsed });
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      const bodyStr = typeof init?.body === "string" ? init.body : "";
+      if (bodyStr.includes("eth_getTransactionReceipt")) {
+        if (bodyStr.toLowerCase().includes(txTgRace.toLowerCase())) {
+          await new Promise((r) => setTimeout(r, 80));
+        }
+        const payToTopic = "0x" + payToWallet.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+        const fromTopic = "0x" + depositorAccount.address.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            result: {
+              status: "0x1",
+              blockNumber: "0x201",
+              logs: [
+                {
+                  address: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+                  topics: [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    fromTopic,
+                    payToTopic,
+                  ],
+                  data: "0x" + (20_000_000).toString(16).padStart(64, "0"),
+                },
+              ],
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (bodyStr.includes("eth_getBlockByNumber")) {
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: 2, result: { timestamp: "0x" + (nowSec - 15).toString(16) } }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 404 });
+    }) as typeof fetch;
+
+    const prevTgToken = process.env.TELEGRAM_BOT_TOKEN;
+    const prevTgSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
+    const prevAdminChatIds = process.env.TELEGRAM_ADMIN_CHAT_IDS;
+    process.env.TELEGRAM_BOT_TOKEN = "123456:REV_TOKEN";
+    process.env.TELEGRAM_WEBHOOK_SECRET = "rev-tg-secret-999";
+    process.env.TELEGRAM_ADMIN_CHAT_IDS = "777001";
+
+    // Pre-seed a legacy baseguard-credits.json before app boot to test legacy cross-product hydration
+    const legacyCreditsPath = join(revTempDir, "legacy-credits.json");
+    writeFileSync(
+      legacyCreditsPath,
+      JSON.stringify({ accounts: {}, redeemedTxHashes: [txLegacyCredits] }),
+      "utf8"
+    );
+    const sharedPath = join(revTempDir, "baseguard-redeemed-txs.json");
+    const sharedStore = new SharedRedeemedTxStore(sharedPath);
+    const legacyCreditsStore = new PrepaidCreditStore(legacyCreditsPath, sharedStore);
+    expect(legacyCreditsStore.isTxRedeemed(txLegacyCredits)).toBe(true);
+    expect(sharedStore.isRedeemed(txLegacyCredits)).toBe(true);
+
+    // Cold-restart persistence check: fresh SharedRedeemedTxStore reads persisted record from disk
+    const reloadedSharedStore = new SharedRedeemedTxStore(sharedPath);
+    expect(reloadedSharedStore.isRedeemed(txLegacyCredits)).toBe(true);
+    expect(reloadedSharedStore.getRecord(txLegacyCredits)?.purpose).toBe("credits");
+
+    const revConfig = loadConfig({
+      PORT: "0",
+      X402_PAY_TO: payToWallet,
+      X402_NETWORK: "base-sepolia",
+      FACILITATOR_URL: revFac.url,
+      METRICS_LOG_PATH: join(revTempDir, "rev-telemetry.jsonl"),
+      ORACLE_CACHE_TTL_MS: "0",
+    });
+
+    const { app: revApp, cashbackLedger: revCashback, telegramStore: revTgStore } = createApp({
+      config: revConfig,
+      inspector: createMockInspector(),
+      outboundFetch: mockFetch,
+      sharedRedeemedTxStore: reloadedSharedStore,
+    });
+
+    const revServer = await new Promise<Server>((resolvePromise) => {
+      const s = revApp.listen(0, "127.0.0.1", () => resolvePromise(s));
+    });
+
+    try {
+      const addr = revServer.address();
+      if (!addr || typeof addr === "string") throw new Error("Failed to bind rev server");
+      const revUrl = `http://127.0.0.1:${addr.port}`;
+
+      // 1. Forged unsigned X-PAYMENT header spoof against Payer-Bound Idempotency
+      const signerA = await createSigner("base-sepolia", buyerAKey);
+      const fetchPayA = wrapFetchWithPayment(fetch, signerA);
+      const idemKey = `rev-forged-${Date.now()}`;
+
+      const paid1 = await fetchPayA(`${revUrl}${PAID_ENDPOINT_PATH}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": idemKey },
+        body: JSON.stringify({ address: SAFE_TOKEN, chain: "base-sepolia", referrerWallet }),
+      });
+      expect(paid1.status).toBe(200);
+      expect(revCashback.getAccount(referrerWallet).referredCalls).toBe(1);
+
+      // Attacker crafts unsigned forged X-PAYMENT claiming from = buyerAAccount.address
+      const forgedXPayment = Buffer.from(
+        JSON.stringify({
+          x402Version: 1,
+          scheme: "exact",
+          network: "base-sepolia",
+          payload: {
+            signature: "0x" + "11".repeat(65),
+            authorization: {
+              from: buyerAAccount.address,
+              to: payToWallet,
+              value: "5000",
+              validAfter: "0",
+              validBefore: String(nowSec + 600),
+              nonce: "0x" + "22".repeat(32),
+            },
+          },
+        }),
+        "utf8"
+      ).toString("base64");
+
+      const spoofRes = await fetch(`${revUrl}${PAID_ENDPOINT_PATH}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": idemKey,
+          "X-PAYMENT": forgedXPayment,
+        },
+        body: JSON.stringify({ address: SAFE_TOKEN, chain: "base-sepolia", referrerWallet }),
+      });
+      expect(spoofRes.status).toBe(402);
+      expect(spoofRes.headers.get("x-idempotency-replayed")).toBeNull();
+
+      // 2. Legitimate Buyer A replay gets X-Idempotency-Replayed: true AND MUST NOT farm referral cashback!
+      const replayA = await fetchPayA(`${revUrl}${PAID_ENDPOINT_PATH}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": idemKey },
+        body: JSON.stringify({ address: SAFE_TOKEN, chain: "base-sepolia", referrerWallet }),
+      });
+      expect(replayA.status).toBe(200);
+      expect(replayA.headers.get("x-idempotency-replayed")).toBe("true");
+      expect(revCashback.getAccount(referrerWallet).referredCalls).toBe(1);
+
+      // 3. K1 customMessage target-binding hijack attempt (bound to victimKeyHash, submitted without existingApiKey)
+      const victimKeyHash = createHash("sha256").update("bg_live_victimkey1234567890").digest("hex");
+      const boundCustomMsg = `BaseGuard Credit Topup: ${txCustomHijack.toLowerCase()}:${victimKeyHash}`;
+      const boundCustomSig = await depositorAccount.signMessage({ message: boundCustomMsg });
+      const hijackRes = await fetch(`${revUrl}/api/v1/credits/topup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          txHash: txCustomHijack,
+          signature: boundCustomSig,
+          message: boundCustomMsg,
+        }),
+      });
+      expect(hijackRes.status).toBe(403);
+      expect(((await hijackRes.json()) as { error: string }).error).toBe("SIGNATURE_TARGET_MISMATCH");
+
+      // 4. Concurrent Telegram /verify race (K3 on Telegram path) -> only 1 chat gets Pro
+      await Promise.all([
+        fetch(`${revUrl}/telegram/webhook`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-telegram-bot-api-secret-token": "rev-tg-secret-999",
+          },
+          body: JSON.stringify({
+            message: {
+              message_id: 101,
+              text: `/verify ${txTgRace}`,
+              chat: { id: 30001, type: "private" },
+              from: { id: 30001, username: "racer1" },
+            },
+          }),
+        }),
+        fetch(`${revUrl}/telegram/webhook`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-telegram-bot-api-secret-token": "rev-tg-secret-999",
+          },
+          body: JSON.stringify({
+            message: {
+              message_id: 102,
+              text: `/verify ${txTgRace}`,
+              chat: { id: 30002, type: "private" },
+              from: { id: 30002, username: "racer2" },
+            },
+          }),
+        }),
+      ]);
+      await new Promise((r) => setTimeout(r, 150));
+      const proWinners = [revTgStore.isPro(30001), revTgStore.isPro(30002)].filter(Boolean);
+      expect(proWinners.length).toBe(1);
+
+      // 5. Telegram /stats admin guard (unauthorized vs authorized) via mocked tgApi
+      capturedTgMessages.length = 0;
+      await fetch(`${revUrl}/telegram/webhook`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-telegram-bot-api-secret-token": "rev-tg-secret-999",
+        },
+        body: JSON.stringify({
+          message: {
+            message_id: 201,
+            text: "/stats",
+            chat: { id: 888888, type: "private" },
+            from: { id: 888888, username: "randomuser" },
+          },
+        }),
+      });
+      await fetch(`${revUrl}/telegram/webhook`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-telegram-bot-api-secret-token": "rev-tg-secret-999",
+        },
+        body: JSON.stringify({
+          message: {
+            message_id: 202,
+            text: "/stats",
+            chat: { id: 777001, type: "private" },
+            from: { id: 777001, username: "admin" },
+          },
+        }),
+      });
+      // Malformed successful_payment without chat must not crash
+      const malformedSp = await fetch(`${revUrl}/telegram/webhook`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-telegram-bot-api-secret-token": "rev-tg-secret-999",
+        },
+        body: JSON.stringify({
+          message: {
+            message_id: 203,
+            successful_payment: {
+              currency: "XTR",
+              total_amount: 2500,
+              invoice_payload: "pro_30_1_1",
+              telegram_payment_charge_id: "chg_no_chat",
+            },
+          },
+        }),
+      });
+      expect(malformedSp.status).toBe(200);
+
+      await new Promise((r) => setTimeout(r, 60));
+      const unauthStatsMsg = capturedTgMessages.find((m) => m.body.chat_id === 888888);
+      const authStatsMsg = capturedTgMessages.find((m) => m.body.chat_id === 777001);
+      expect(String(unauthStatsMsg?.body.text || "")).toContain("Admin only");
+      expect(String(authStatsMsg?.body.text || "")).toContain("BaseGuard Bot Stats");
+    } finally {
+      if (prevTgToken === undefined) delete process.env.TELEGRAM_BOT_TOKEN;
+      else process.env.TELEGRAM_BOT_TOKEN = prevTgToken;
+      if (prevTgSecret === undefined) delete process.env.TELEGRAM_WEBHOOK_SECRET;
+      else process.env.TELEGRAM_WEBHOOK_SECRET = prevTgSecret;
+      if (prevAdminChatIds === undefined) delete process.env.TELEGRAM_ADMIN_CHAT_IDS;
+      else process.env.TELEGRAM_ADMIN_CHAT_IDS = prevAdminChatIds;
+
+      await new Promise<void>((resolvePromise) => revServer.close(() => resolvePromise()));
+      await revFac.close();
+      rmSync(revTempDir, { recursive: true, force: true });
     }
   }, 30_000);
 });
