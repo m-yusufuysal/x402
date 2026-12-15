@@ -3,6 +3,7 @@ import type { FacilitatorConfig, Network } from "x402/types";
 import type { Address } from "viem";
 import { getAddress } from "viem";
 import { z } from "zod";
+import { CATALOG_VERSION } from "./catalog.js";
 
 const SupportedBaseNetworkSchema = z.enum(["base-sepolia", "base"]);
 export type SupportedBaseNetwork = z.infer<typeof SupportedBaseNetworkSchema>;
@@ -178,7 +179,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsedCacheTtl = Number(env.ORACLE_CACHE_TTL_MS ?? 15_000);
   const cacheTtlMs = Number.isFinite(parsedCacheTtl) && parsedCacheTtl >= 0 ? parsedCacheTtl : 15_000;
   const agentName = env.AGENT_NAME?.trim() || "BaseGuard Token Risk Oracle";
-  const agentVersion = env.AGENT_VERSION?.trim() || "2.5.0";
+  const agentVersion = env.AGENT_VERSION?.trim() || CATALOG_VERSION;
 
   const rawAgentId = env.ERC8004_AGENT_ID?.trim();
   const erc8004AgentId = rawAgentId ? Number(rawAgentId) : undefined;

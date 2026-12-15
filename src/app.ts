@@ -5,6 +5,13 @@ import { verifyTypedData, type Hex } from "viem";
 import { paymentMiddleware } from "x402-express";
 import { createAttestationSigner } from "./attestation.js";
 import { OracleCache, RecentFeedStore } from "./cache.js";
+import {
+  CATALOG_PAID_ENDPOINT_COUNT,
+  CATALOG_PRICE_RANGE,
+  CATALOG_PROTOCOL,
+  CATALOG_REMOTE_MCP_TOOL_COUNT,
+  CATALOG_VERSION,
+} from "./catalog.js";
 import { RAVEN_LOGO_PNG } from "./logo-data.js";
 import {
   BASEGUARD_CREDIT_PLANS,
@@ -1787,7 +1794,7 @@ ${entries}
             },
             {
               name: "tx_firewall",
-              description: `USE BEFORE signing any Base transaction calldata ($0.02 USDC via x402 POST ${config.publicBaseUrl}${TX_FIREWALL_PATH}). Blocks approve(MAX_UINT256)/setApprovalForAll drainers and simulates eth_call reverts. Example: {"to":"${config.networkMeta.usdcAddress}","data":"0x095ea7b3..."}.`,
+              description: `USE BEFORE signing any Base transaction calldata (${config.txFirewallPriceUsd} USDC via x402 POST ${config.publicBaseUrl}${TX_FIREWALL_PATH}). Blocks approve(MAX_UINT256)/setApprovalForAll drainers and simulates eth_call reverts. Example: {"to":"${config.networkMeta.usdcAddress}","data":"0x095ea7b3..."}.`,
               inputSchema: {
                 type: "object",
                 required: ["to", "data"],
@@ -1809,7 +1816,7 @@ ${entries}
             },
             {
               name: "launch_radar",
-              description: `USE WHEN discovering newly launched Base DEX token pairs filtered by minimum USD pool liquidity ($0.05 USDC via x402, Paid-on-Proof: HTTP 503 charges $0). Returns {tokens: [{address, symbol, priceUsd, liquidityUsd, volume24hUsd, pairCreatedAt, riskFlags}], count, timestamp}. Boundaries: for Solana new pairs use solana_newpairs_alpha; to deep-audit a specific discovered token use deep_honeypot_audit.`,
+              description: `USE WHEN discovering newly launched Base DEX token pairs filtered by minimum USD pool liquidity (${config.launchRadarPriceUsd} USDC via x402, Paid-on-Proof: HTTP 503 charges $0). Returns {tokens: [{address, symbol, priceUsd, liquidityUsd, volume24hUsd, pairCreatedAt, riskFlags}], count, timestamp}. Boundaries: for Solana new pairs use solana_newpairs_alpha; to deep-audit a specific discovered token use deep_honeypot_audit.`,
               inputSchema: {
                 type: "object",
                 properties: {
@@ -1847,7 +1854,7 @@ ${entries}
             },
             {
               name: "wallet_alpha_profile",
-              description: `USE BEFORE copy-trading or classifying a Base wallet ($0.03 USDC via x402 POST ${config.publicBaseUrl}${WALLET_ALPHA_PATH}). Returns whale/smart-account/fresh/illicit tier, ETH & USDC balances, and nonce. Example: {"address":"${config.payTo}","chain":"${config.network}"}.`,
+              description: `USE BEFORE copy-trading or classifying a Base wallet (${config.walletAlphaPriceUsd} USDC via x402 POST ${config.publicBaseUrl}${WALLET_ALPHA_PATH}). Returns whale/smart-account/fresh/illicit tier, ETH & USDC balances, and nonce. Example: {"address":"${config.payTo}","chain":"${config.network}"}.`,
               inputSchema: {
                 type: "object",
                 required: ["address"],
@@ -2512,8 +2519,8 @@ ${entries}
           result: {
             protocolVersion,
             capabilities: { tools: { listChanged: false }, resources: {}, prompts: {}, logging: {} },
-            serverInfo: { name: "baseguard-x402-oracle", title: "BaseGuard x402 Oracle", version: config.agentVersion },
-            instructions: "Call get_oracle_status first (free). Paid tools settle via x402 USDC on Base or Solana.",
+            serverInfo: { name: "baseguard-x402-oracle", title: "BaseGuard x402 Oracle", version: CATALOG_VERSION },
+            instructions: `Call get_oracle_status first (free). Paid tools settle via ${CATALOG_PROTOCOL} USDC on Base Mainnet (eip155:8453); audits & data cover Base, EVM & Solana.`,
           },
         },
       };
@@ -2597,11 +2604,12 @@ ${entries}
     res.setHeader("Vary", "Accept");
     res.json({
       service: config.agentName,
-      version: config.agentVersion,
-      protocol: "x402",
+      version: CATALOG_VERSION,
+      protocol: CATALOG_PROTOCOL,
       network: config.network,
-      paidEndpointCount: totalPaidEndpointCount,
-      mcpToolCount: 42,
+      paidEndpointCount: totalPaidEndpointCount || CATALOG_PAID_ENDPOINT_COUNT,
+      mcpToolCount: CATALOG_REMOTE_MCP_TOOL_COUNT,
+      priceRange: CATALOG_PRICE_RANGE,
       paidEndpoint: {
         method: "POST",
         path: PAID_ENDPOINT_PATH,
@@ -2672,7 +2680,7 @@ ${entries}
       baseUrl: config.publicBaseUrl,
       authHeaders: {
         prepaidApiKey: "X-API-Key: bg_live_...",
-        x402v2: "PAYMENT-SIGNATURE: <base64 Base or Solana USDC signature>",
+        x402v2: "PAYMENT-SIGNATURE: <base64 Base Mainnet USDC EIP-3009 signature>",
       },
       creditPlansUrl: `${config.publicBaseUrl}/api/v1/credits/plans`,
       tools: [

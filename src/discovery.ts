@@ -1,3 +1,11 @@
+import {
+  CANONICAL_ENDPOINT_PRICES,
+  CATALOG_PAID_ENDPOINT_COUNT,
+  CATALOG_PRICE_RANGE,
+  CATALOG_PROTOCOL,
+  CATALOG_REMOTE_MCP_TOOL_COUNT,
+  CATALOG_VERSION,
+} from "./catalog.js";
 import type { AppConfig } from "./config.js";
 import { GEO_GUIDES } from "./guides.js";
 import {
@@ -1271,7 +1279,7 @@ export function buildLlmsTxt(config: AppConfig): string {
 
 > Institutional Pre-Execution Risk & Gas-Shield Engine on Base (Chain ID ${config.networkMeta.chainId}).
 > Powered by the **BaseGuard 6-Layer Proprietary Consensus Engine** (\`L1_BYTECODE_VM\`, \`L2_PROXY_IMPL\`, \`L3_EVM_SIMULATION\`, \`L4_MEV_LIQUIDITY\`, \`L5_DEPLOYER_GRAPH\`, \`L6_THREAT_CONSENSUS\`).
-> Dual-rail settlement: Primary **x402 v1 (USDC EIP-3009)** + Secondary **Native ETH / WETH (\`X-PAYMENT-ETH-TX\`)**. Zero API keys.
+> Dual-rail settlement on Base: Primary **${CATALOG_PROTOCOL} (Base USDC EIP-3009)** + Secondary **Native ETH / WETH (\`X-PAYMENT-ETH-TX\`)**. Audits & data cover Base, EVM & Solana. Zero API keys.
 
 ## Why Trading, Sniper, MEV & Arbitrage Bots Use BaseGuard
 - **Gas-Shield & MEV Protection**: Every \`token-risk-audit\` and \`deep-honeypot-audit\` returns deterministic \`gasShield\` (\`revertProbability\`, \`estimatedSavedGasUsd\`, \`blockFailedExecution\`) and \`mevAndFlashloanSignals\` (\`thinLiquidityTrap\`, \`poolImbalanceRisk\`, \`sandwichSlippageRisk\`, \`delegateCallRisk\`, \`callbackReentrancyRisk\`, \`flashloanManipulationRisk\`).
@@ -1294,7 +1302,7 @@ ${RESEARCH_ARTICLES.map((a) => `  - ${a.shortTitle}: \`${config.publicBaseUrl}/r
 - Free Address Preview: \`GET ${config.publicBaseUrl}/api/v1/preview?address=${config.networkMeta.usdcAddress}\`
 - Retry Safety: Pass \`Idempotency-Key: <key>\` on any paid POST to replay the exact SHA-256 response without double-charging.
 
-## Paid Endpoints (59 Paid APIs & 42 Remote MCP Tools — Dual Rail: USDC x402 v2/v1, Native ETH / WETH, or Prepaid API Key)
+## Paid Endpoints (${CATALOG_PAID_ENDPOINT_COUNT} Paid APIs & ${CATALOG_REMOTE_MCP_TOOL_COUNT} Remote MCP Tools — ${CATALOG_PRICE_RANGE} via ${CATALOG_PROTOCOL} Base USDC, Native ETH / WETH, or Prepaid API Key)
 1. **Basename Resolver ($0.001 USDC):** \`POST ${config.publicBaseUrl}${BASENAME_RESOLVE_PATH}\` — On-chain Base Mainnet L2Resolver forward (\`.base.eth\` -> \`0x\`) & reverse (\`0x\` -> \`.base.eth\`) lookup (300s hot cache).
 2. **Base RPC Read Bridge ($0.001 USDC):** \`POST ${config.publicBaseUrl}${BASE_RPC_READ_PATH}\` — Zero-API-key read-only Base Mainnet JSON-RPC (\`eth_blockNumber\`, \`eth_getBalance\`, \`eth_getCode\`, \`eth_call\`, \`eth_gasPrice\`, \`eth_feeHistory\`, bounded \`eth_getLogs\`).
 3. **Flashloan Arb Simulator ($0.001 USDC):** \`POST ${config.publicBaseUrl}${ARB_SIMULATE_PATH}\` — Builds \`executeArb\` calldata for verified \`BaseGuardPublicArbExecutor\` (\`0x0896...937\`) & runs live Base \`eth_call\` zero-revert simulation.
@@ -1317,10 +1325,10 @@ ${RESEARCH_ARTICLES.map((a) => `  - ${a.shortTitle}: \`${config.publicBaseUrl}/r
 20. **Deep 6-Layer Sniper & MEV Audit (${config.deepPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${DEEP_ENDPOINT_PATH}\` — Full 6-layer \`consensusLayers\` (\`L1\`–\`L6\`), live transfer/swap simulation, DEX reserves, deployer graph, \`gasShield\`, \`mevAndFlashloanSignals\`, \`ownerJustification\`.
 21. **Live Base Launch Radar (${config.launchRadarPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${LAUNCH_RADAR_PATH}\` — Liquidity-filtered active Base new token radar with flashloan trap screening.
 22. **Parallel Batch Audit (${config.batchPriceUsd} USDC — up to 10 tokens):** \`POST ${config.publicBaseUrl}${BATCH_ENDPOINT_PATH}\` — Concurrent batch scanning (20% unit discount, <30ms cached).
-23. **Full 59-Endpoint & 42-Tool Suite:** Includes CEX Arbitrage / Perp Funding / Technical Signals / Macro Pulse ($0.002–$0.003), Pre-Trade Bundle ($0.006), Polymarket Arb Detector ($0.01), Perp Liquidation Radar ($0.008), MEV Slippage Simulator ($0.008), Smart-Money Activity Profiler ($0.015), Crypto Catalyst Signal ($0.008), Institutional Signed Compliance Certificate & Signed Price Attestation ($0.05 Ed25519 JCS), Self-Serve MCP & x402 Security Evaluator ($0.25 Ed25519), plus AI/NLP/Solana/Utility endpoints. See \`GET ${config.publicBaseUrl}/.well-known/x402\` and \`POST ${config.publicBaseUrl}/mcp\` for all 59 paid endpoints and 42 MCP tools.
+23. **Full ${CATALOG_PAID_ENDPOINT_COUNT}-Endpoint & ${CATALOG_REMOTE_MCP_TOOL_COUNT}-Tool Suite:** Includes CEX Arbitrage / Perp Funding / Technical Signals / Macro Pulse ($0.002–$0.003), Pre-Trade Bundle ($0.006), Polymarket Arb Detector ($0.01), Perp Liquidation Radar ($0.008), MEV Slippage Simulator ($0.008), Smart-Money Activity Profiler ($0.015), Crypto Catalyst Signal ($0.008), Institutional Signed Compliance Certificate & Signed Price Attestation ($0.05 Ed25519 JCS), Self-Serve MCP & x402 Security Evaluator ($0.25 Ed25519), plus AI/NLP/Solana/Utility endpoints. See \`GET ${config.publicBaseUrl}/.well-known/x402\` and \`POST ${config.publicBaseUrl}/mcp\` for all ${CATALOG_PAID_ENDPOINT_COUNT} paid endpoints and ${CATALOG_REMOTE_MCP_TOOL_COUNT} MCP tools.
 
 ## Dual Payment Rails (\`${config.network}\`, Chain ID \`${config.networkMeta.chainId}\`)
-- **Rail 1 (Primary — x402 v1 USDC):** Sign EIP-3009 \`TransferWithAuthorization\` for USDC (\`${config.networkMeta.usdcAddress}\`) to \`${config.payTo}\` via \`X-PAYMENT\` header (Coinbase CDP Facilitator).
+- **Rail 1 (Primary — ${CATALOG_PROTOCOL} Base USDC):** Sign EIP-3009 \`TransferWithAuthorization\` for USDC (\`${config.networkMeta.usdcAddress}\`) to \`${config.payTo}\` via \`PAYMENT-SIGNATURE\` / \`X-PAYMENT\` header (Coinbase CDP Facilitator).
 - **Rail 2 (Secondary — Native ETH / WETH):** For MEV/sniper bots holding only ETH or WETH (\`0x4200000000000000000000000000000000000006\`), transfer the USD-equivalent ETH or WETH to \`${config.payTo}\` on Base and pass the confirmed tx hash in the \`X-PAYMENT-ETH-TX\` header (replay-protected, single-use).
 
 ### Request Body
@@ -1370,9 +1378,9 @@ export function buildOpenApiSpec(config: AppConfig) {
     openapi: "3.1.0",
     info: {
       title: config.agentName,
-      version: config.agentVersion,
+      version: CATALOG_VERSION,
       description:
-        "59 pay-per-call x402 v2 APIs + 42 Remote MCP tools for autonomous agents: Multi-Exchange CEX Arbitrage, Perp Funding & Liquidation Radar, Polymarket Arbitrage, MEV Slippage & Smart-Money Profiling, Institutional Signed Compliance & Price Attestations ($0.05 Ed25519 JCS), Self-Serve MCP & x402 Security Evaluator ($0.25 Ed25519), Token Risk & Honeypot Audits, AI Image ($0.015), AI NLP Suite ($0.003), Solana & Base RPC ($0.001), LLM Router, DeFi Yield Radar & Sub-2ms Utilities ($0.001–$0.25).",
+        `${CATALOG_PAID_ENDPOINT_COUNT} pay-per-call ${CATALOG_PROTOCOL} APIs + ${CATALOG_REMOTE_MCP_TOOL_COUNT} Remote MCP tools (${CATALOG_PRICE_RANGE} on Base Mainnet; audits & data cover Base, EVM & Solana): Multi-Exchange CEX Arbitrage, Perp Funding & Liquidation Radar, Polymarket Arbitrage, MEV Slippage & Smart-Money Profiling, Institutional Signed Compliance & Price Attestations ($0.05 Ed25519 JCS), Self-Serve MCP & x402 Security Evaluator ($0.25 Ed25519), Token Risk & Honeypot Audits, AI Image ($0.015), AI NLP Suite ($0.003), Solana & Base RPC ($0.001), LLM Router, DeFi Yield Radar & Sub-2ms Utilities.`,
       "x-logo": `${config.publicBaseUrl}/logo.png?v=3`,
       "x-service-name": config.agentName,
       "x-guidance":
@@ -2788,27 +2796,27 @@ export function buildWellKnownX402(config: AppConfig) {
     { whenToUse: string; exampleRequest: Record<string, unknown>; exampleResponse: Record<string, unknown> }
   > = {
     [PAID_ENDPOINT_PATH]: {
-      whenToUse: "USE BEFORE any Base token swap or approval to audit bytecode opcodes and EIP-1967 proxy implementation ($0.01).",
+      whenToUse: `USE BEFORE any Base token swap or approval to audit bytecode opcodes and EIP-1967 proxy implementation (${config.priceUsd}).`,
       exampleRequest: { address: config.networkMeta.usdcAddress, chain: config.network },
       exampleResponse: { risk: { score: 27, verdict: "CAUTION", recommendedAction: "REQUIRE_MANUAL_REVIEW" }, attestation: { algorithm: "sha256", payloadHash: "0x..." } },
     },
     [DEEP_ENDPOINT_PATH]: {
-      whenToUse: "USE BEFORE high-value swaps or new-token snipes for live eth_call honeypot simulation, DEX reserves, and flashloan trap screening ($0.05).",
+      whenToUse: `USE BEFORE high-value swaps or new-token snipes for live eth_call honeypot simulation, DEX reserves, and flashloan trap screening (${config.deepPriceUsd}).`,
       exampleRequest: { address: config.networkMeta.usdcAddress, chain: config.network },
       exampleResponse: { risk: { score: 0, verdict: "SAFE", recommendedAction: "ALLOW" }, honeypotAnalysis: { isLikelyHoneypot: false }, gasShield: { blockFailedExecution: false } },
     },
     [BATCH_ENDPOINT_PATH]: {
-      whenToUse: "USE WHEN screening 2 to 10 Base tokens concurrently in a single x402 settlement at 20% unit discount ($0.08).",
+      whenToUse: `USE WHEN screening 2 to 10 Base tokens concurrently in a single x402 settlement at 20% unit discount (${config.batchPriceUsd}).`,
       exampleRequest: { addresses: [config.networkMeta.usdcAddress, "0x4200000000000000000000000000000000000006"], chain: config.network },
       exampleResponse: { summary: { totalAudited: 2, criticalCount: 0, cacheHits: 0 } },
     },
     [COMPLIANCE_ENDPOINT_PATH]: {
-      whenToUse: "USE BEFORE sending funds to or accepting funds from an unknown wallet to check OFAC sanctions, mixers, and phishing flags ($0.02).",
+      whenToUse: `USE BEFORE sending funds to or accepting funds from an unknown wallet to check OFAC sanctions, mixers, and phishing flags (${config.compliancePriceUsd}).`,
       exampleRequest: { address: config.payTo, chain: config.network },
       exampleResponse: { risk: { score: 0, verdict: "SAFE", recommendedAction: "ALLOW" }, compliance: { isSanctioned: false } },
     },
     [TX_FIREWALL_PATH]: {
-      whenToUse: "USE BEFORE signing any Base transaction calldata to block approve(MAX_UINT256)/setApprovalForAll drainers and reverting swaps ($0.02).",
+      whenToUse: `USE BEFORE signing any Base transaction calldata to block approve(MAX_UINT256)/setApprovalForAll drainers and reverting swaps (${config.txFirewallPriceUsd}).`,
       exampleRequest: {
         to: config.networkMeta.usdcAddress,
         data: "0x095ea7b3000000000000000000000000000000000000000000000000000000000000deadffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
@@ -2817,27 +2825,27 @@ export function buildWellKnownX402(config: AppConfig) {
       exampleResponse: { decodedCall: { signature: "approve(address,uint256)", isUnlimitedApproval: true }, risk: { score: 25, verdict: "CAUTION" } },
     },
     [LAUNCH_RADAR_PATH]: {
-      whenToUse: "USE WHEN discovering newly active Base tokens filtered by minimum USD liquidity and flashloan trap risk ($0.05).",
+      whenToUse: `USE WHEN discovering newly active Base tokens filtered by minimum USD liquidity and flashloan trap risk (${config.launchRadarPriceUsd}).`,
       exampleRequest: { limit: 5, minLiquidityUsd: 10000 },
       exampleResponse: { count: 5, tokens: [{ symbol: "TOKEN", liquidityUsd: 25000, flashloanTrapRisk: false, safetyVerdict: "CAUTION" }] },
     },
     [X402_TRUST_PATH]: {
-      whenToUse: "USE BEFORE paying an untrusted third-party x402 API to verify HTTP 402 schema validity, liveness, and payTo sanctions ($0.005).",
+      whenToUse: `USE BEFORE paying an untrusted third-party x402 API to verify HTTP 402 schema validity, liveness, and payTo sanctions (${CANONICAL_ENDPOINT_PRICES[X402_TRUST_PATH]}).`,
       exampleRequest: { url: `${config.publicBaseUrl}${PAID_ENDPOINT_PATH}`, method: "POST" },
       exampleResponse: { reachable: true, isValidX402: true, trust: { trustScore: 100, verdict: "SAFE", recommendedAction: "ALLOW" } },
     },
     [CLEAN_EXTRACT_PATH]: {
-      whenToUse: "USE WHEN fetching external web pages to cut LLM input tokens by ~80% with DNS-rebinding SSRF and indirect prompt-injection defense ($0.005).",
+      whenToUse: `USE WHEN fetching external web pages to cut LLM input tokens by ~80% with DNS-rebinding SSRF and indirect prompt-injection defense (${CANONICAL_ENDPOINT_PRICES[CLEAN_EXTRACT_PATH]}).`,
       exampleRequest: { url: `${config.publicBaseUrl}/docs`, maxChars: 6000 },
       exampleResponse: { tokenSavings: { tokensSaved: 3200 }, promptInjectionSignals: { detected: false, severity: "NONE" } },
     },
     [WALLET_ALPHA_PATH]: {
-      whenToUse: "USE BEFORE copy-trading or profiling a Base wallet to classify whale, smart-account, fresh-wallet, or illicit status ($0.03).",
+      whenToUse: `USE BEFORE copy-trading or profiling a Base wallet to classify whale, smart-account, fresh-wallet, or illicit status (${config.walletAlphaPriceUsd}).`,
       exampleRequest: { address: config.payTo, chain: config.network },
       exampleResponse: { profile: { walletTier: "ACTIVE_TRADER", isSanctioned: false } },
     },
     [QUICK_VET_PATH]: {
-      whenToUse: "USE FOR ultra-cheap (<$0.005) pre-trade Base token screening with instant ALLOW/CAUTION/BLOCK verdict and proxy/blacklist flags ($0.003). Try free sample: GET /api/v1/samples.",
+      whenToUse: `USE FOR ultra-cheap pre-trade Base token screening with instant ALLOW/CAUTION/BLOCK verdict and proxy/blacklist flags (${CANONICAL_ENDPOINT_PRICES[QUICK_VET_PATH]}). Try free sample: GET /api/v1/samples.`,
       exampleRequest: { address: config.networkMeta.usdcAddress, chain: config.network },
       exampleResponse: { risk: { score: 0, verdict: "SAFE", recommendedAction: "ALLOW" }, signals: { isUpgradeableProxy: false } },
     },
@@ -2927,7 +2935,7 @@ export function buildWellKnownX402(config: AppConfig) {
       exampleResponse: { tier: "pre-trade-bundle", verdict: "ALLOW", riskScore: 15, priceUsd: 1.0, liquidityUsd: 25000000 },
     },
     [POLYMARKET_ARB_DETECTOR_PATH]: {
-      whenToUse: "USE WHEN hunting Polymarket binary surebets (YES+NO < $0.995), overpriced books, or high-volatility spread dislocations ($0.01).",
+      whenToUse: `USE WHEN hunting Polymarket binary surebets (YES+NO < 0.995), overpriced books, or high-volatility spread dislocations (${POLYMARKET_ARB_DETECTOR_PRICE_USD}).`,
       exampleRequest: { query: "bitcoin", minLiquidityUsd: 5000, minEdgePct: 0.2, limit: 10 },
       exampleResponse: { service: "polymarket-arb-detector", opportunityCount: 3, topOpportunity: { arbType: "BINARY_SUREBET", grossEdgePct: 3.1, netEdgePct: 2.6, maxSizeHintUsd: 2500 } },
     },
@@ -3010,9 +3018,7 @@ export function buildWellKnownX402(config: AppConfig) {
     payTo: config.payTo,
     facilitatorMode: config.facilitatorMode,
     facilitators: ["coinbase", "payai", "fluxa"],
-    supportedNetworks: config.solanaPayTo
-      ? [config.networkMeta.caip2, "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"]
-      : [config.networkMeta.caip2],
+    supportedNetworks: [config.networkMeta.caip2],
     idempotency: {
       header: "Idempotency-Key",
       ttlSeconds: 600,
@@ -3046,7 +3052,7 @@ export function buildLlmsFullTxt(config: AppConfig): string {
 
 > Institutional Pre-Execution Risk & Gas-Shield Engine on Base (Chain ID \`${config.networkMeta.chainId}\`).
 > Powered by the **BaseGuard 6-Layer Proprietary Consensus Engine** (\`L1_BYTECODE_VM\`, \`L2_PROXY_IMPL\`, \`L3_EVM_SIMULATION\`, \`L4_MEV_LIQUIDITY\`, \`L5_DEPLOYER_GRAPH\`, \`L6_THREAT_CONSENSUS\`).
-> Pay-per-call via **x402 v1 (USDC EIP-3009)** OR **Native ETH / WETH (\`X-PAYMENT-ETH-TX\`)**. Zero API keys.
+> Pay-per-call via **${CATALOG_PROTOCOL} (Base USDC EIP-3009)** OR **Native ETH / WETH (\`X-PAYMENT-ETH-TX\`)**. Audits & data cover Base, EVM & Solana. Zero API keys.
 
 ## 1. Pricing & ROI Comparison for Autonomous Agents
 
@@ -3065,7 +3071,7 @@ export function buildLlmsFullTxt(config: AppConfig): string {
 | \`GET /feed/recent\` | Free | Recently audited Base tokens summary | <10ms |
 
 ## 2. Dual Payment Specification
-- **Primary Rail — x402 v1 / EIP-3009 (USDC):**
+- **Primary Rail — ${CATALOG_PROTOCOL} / EIP-3009 (Base USDC):**
   - Network: \`${config.network}\` (Chain ID \`${config.networkMeta.chainId}\`, CAIP-2 \`${config.networkMeta.caip2}\`)
   - Asset: USDC (\`${config.networkMeta.usdcAddress}\`)
   - Pay-To: \`${config.payTo}\`
@@ -3101,7 +3107,7 @@ import { wrapFetchWithPayment, createSigner } from "x402-fetch";
 const signer = await createSigner("${config.network}", process.env.BUYER_PRIVATE_KEY as \`0x\${string}\`);
 const fetchWithPay = wrapFetchWithPayment(fetch, signer);
 
-// Deep 6-Layer Sniper & MEV Audit ($0.05)
+// Deep 6-Layer Sniper & MEV Audit (${config.deepPriceUsd})
 const res = await fetchWithPay("${config.publicBaseUrl}${DEEP_ENDPOINT_PATH}", {
   method: "POST",
   headers: { "Content-Type": "application/json" },

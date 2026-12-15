@@ -3360,7 +3360,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         version: string;
         description: string;
       };
-      expect(serverJson.version).toBe("2.0.0");
+      expect(serverJson.version).toBe("2.5.0");
       expect(serverJson.description.length).toBeLessThanOrEqual(100);
     } finally {
       await new Promise<void>((resolvePromise) => v17Server.close(() => resolvePromise()));

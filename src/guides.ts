@@ -1,3 +1,10 @@
+import {
+  CATALOG_PAID_ENDPOINT_COUNT,
+  CATALOG_PRICE_RANGE,
+  CATALOG_PROTOCOL,
+  CATALOG_REMOTE_MCP_TOOL_COUNT,
+  CATALOG_VERSION,
+} from "./catalog.js";
 import type { AppConfig } from "./config.js";
 import type { MetricsSummary } from "./metrics.js";
 import {
@@ -390,17 +397,18 @@ export function buildSkillMarkdown(config: AppConfig): string {
   const baseUrl = config.publicBaseUrl;
   return `---
 name: baseguard-x402
-description: Autonomous pay-per-call Base token security, EIP-1967 proxy implementation, deployer rug-history, insider/bundle concentration, OFAC wallet compliance, and honeypot simulation oracle powered by x402 (HTTP 402 USDC on Base).
+version: ${CATALOG_VERSION}
+description: ${CATALOG_PAID_ENDPOINT_COUNT} pay-per-call ${CATALOG_PROTOCOL} APIs (${CATALOG_PRICE_RANGE} on Base) and ${CATALOG_REMOTE_MCP_TOOL_COUNT} Remote MCP tools covering Base/Solana token security, honeypot simulation, CEX/Polymarket arbitrage, liquidation radar, and MCP security evaluation.
 ---
 
-# BaseGuard x402 Security Oracle
+# BaseGuard ${CATALOG_PROTOCOL} Security & Trading Oracle (v${CATALOG_VERSION})
 
 - **Base URL:** \`${baseUrl}\`
-- **Remote MCP:** \`${baseUrl}/mcp\`
-- **Network:** \`${config.network}\` (Chain ID \`${config.networkMeta.chainId}\`, USDC \`${config.networkMeta.usdcAddress}\`)
+- **Remote MCP:** \`${baseUrl}/mcp\` (${CATALOG_REMOTE_MCP_TOOL_COUNT} Remote MCP tools)
+- **Payment Settlement:** ${CATALOG_PROTOCOL} USDC on \`${config.network}\` (Chain ID \`${config.networkMeta.chainId}\`, CAIP-2 \`${config.networkMeta.caip2}\`, USDC \`${config.networkMeta.usdcAddress}\`); audits & data cover Base, EVM & Solana.
 - **Pay-To:** \`${config.payTo}\`
 
-## Paid Endpoints (18 Services, Zero API Keys — x402 v2/v1 USDC or Native ETH/WETH via \`X-PAYMENT-ETH-TX\`)
+## Paid Endpoints (${CATALOG_PAID_ENDPOINT_COUNT} Paid APIs & ${CATALOG_REMOTE_MCP_TOOL_COUNT} Remote MCP Tools — ${CATALOG_PRICE_RANGE} via ${CATALOG_PROTOCOL} Base USDC, Native ETH/WETH via \`X-PAYMENT-ETH-TX\`, or Prepaid API Key)
 1. \`POST ${baseUrl}${BASENAME_RESOLVE_PATH}\` ($0.001): Base ENS (\`.base.eth\`) forward & reverse resolver via Base Mainnet L2Resolver (300s hot cache).
 2. \`POST ${baseUrl}${BASE_GAS_ORACLE_PATH}\` ($0.002): Live Base EIP-1559 gas fee & USD swap cost oracle.
 3. \`POST ${baseUrl}${LIVE_TOKEN_PRICE_PATH}\` ($0.002): Real-time Base token USD price, 24h change, volume & deepest pool liquidity.
@@ -414,13 +422,14 @@ description: Autonomous pay-per-call Base token security, EIP-1967 proxy impleme
 11. \`POST ${baseUrl}${CLEAN_EXTRACT_PATH}\` ($0.005): SSRF-safe HTML-to-clean-text extractor with prompt-injection defense.
 12. \`POST ${baseUrl}${PAID_ENDPOINT_PATH}\` (${config.priceUsd}): \`L1_BYTECODE_VM\` + \`L2_PROXY_IMPL\` + \`gasShield\` + \`mevAndFlashloanSignals\` + \`ownerJustification\` + SHA-256 attestation.
 13. \`POST ${baseUrl}${COMPLIANCE_ENDPOINT_PATH}\` (${config.compliancePriceUsd}): \`L6_THREAT_CONSENSUS\` real-time OFAC sanctions, AML/mixer, phishing & malicious deployer screening.
-14. \`POST ${baseUrl}${TX_FIREWALL_PATH}\` ($0.02): Pre-sign calldata & unlimited approval drainer firewall + live \`eth_call\` revert simulation.
-15. \`POST ${baseUrl}${WALLET_ALPHA_PATH}\` ($0.03): Base smart-money, whale & smart-account wallet profiler.
+14. \`POST ${baseUrl}${TX_FIREWALL_PATH}\` (${config.txFirewallPriceUsd}): Pre-sign calldata & unlimited approval drainer firewall + live \`eth_call\` revert simulation.
+15. \`POST ${baseUrl}${WALLET_ALPHA_PATH}\` (${config.walletAlphaPriceUsd}): Base smart-money, whale & smart-account wallet profiler.
 16. \`POST ${baseUrl}${DEEP_ENDPOINT_PATH}\` (${config.deepPriceUsd}): Full BaseGuard 6-Layer Proprietary Consensus Engine (\`L1_BYTECODE_VM\`–\`L6_THREAT_CONSENSUS\`) + \`gasShield\` + \`mevAndFlashloanSignals\` + \`ownerJustification\`.
-17. \`POST ${baseUrl}${LAUNCH_RADAR_PATH}\` ($0.05): Live liquidity-filtered Base new token safety radar.
+17. \`POST ${baseUrl}${LAUNCH_RADAR_PATH}\` (${config.launchRadarPriceUsd}): Live liquidity-filtered Base new token safety radar.
 18. \`POST ${baseUrl}${BATCH_ENDPOINT_PATH}\` (${config.batchPriceUsd}): Parallel batch audit for up to 10 Base tokens (20% discount).
+19. **Full ${CATALOG_PAID_ENDPOINT_COUNT}-Endpoint Catalog:** Discover all ${CATALOG_PAID_ENDPOINT_COUNT} paid endpoints (${CATALOG_PRICE_RANGE}) at \`GET ${baseUrl}/.well-known/x402.json\` and \`GET ${baseUrl}/openapi.json\`.
 
-## MCP Setup
+## MCP Setup (${CATALOG_REMOTE_MCP_TOOL_COUNT} Remote MCP Tools)
 \`\`\`json
 {
   "mcpServers": {

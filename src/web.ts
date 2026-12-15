@@ -1,5 +1,13 @@
 import type { RecentFeedItem } from "./cache.js";
+import {
+  CATALOG_PAID_ENDPOINT_COUNT,
+  CATALOG_PRICE_RANGE,
+  CATALOG_PROTOCOL,
+  CATALOG_REMOTE_MCP_TOOL_COUNT,
+  CATALOG_VERSION,
+} from "./catalog.js";
 import type { AppConfig } from "./config.js";
+import { MCP_SECURITY_EVAL_PATH, MCP_SECURITY_EVAL_PRICE_USD } from "./mcp-eval.js";
 import type { MetricsSummary } from "./metrics.js";
 import {
   ARB_SIMULATE_PATH,
@@ -728,7 +736,7 @@ export function renderShell(params: {
   <canvas id="matrix-rain" aria-hidden="true"></canvas>
   <div class="page-wrap">
     <div class="status-strip">
-      <div><span class="dot-live"></span>BASEGUARD PRE-EXECUTION ENGINE // ${escapeHtml(params.network.toUpperCase())} + SOLANA + CEX // 58 PAID APIs</div>
+      <div><span class="dot-live"></span>BASEGUARD PRE-EXECUTION ENGINE // ${escapeHtml(params.network.toUpperCase())} + SOLANA + CEX // ${CATALOG_PAID_ENDPOINT_COUNT} PAID APIs</div>
       <div>MULTI-RAIL: BASE &amp; SOLANA USDC · ETH/WETH · PREPAID API KEYS // ED25519 JWKS</div>
     </div>
     <nav>
@@ -948,6 +956,7 @@ export function renderLandingHtml(
     { method: "POST", path: CRYPTO_CATALYST_SIGNAL_PATH, name: "Real-Time Crypto Catalyst Signal", price: CRYPTO_CATALYST_SIGNAL_PRICE_USD, category: "trading", categoryLabel: "Trading & Alpha", desc: "Extracts tickers, bullish/bearish direction, impactScore (0-100) & catalystType from real-time crypto news feeds.", sampleBody: { symbol: "BTC", limit: 8 } },
     { method: "POST", path: SIGNED_COMPLIANCE_CERTIFICATE_PATH, name: "Institutional Signed Compliance Certificate", price: SIGNED_COMPLIANCE_CERTIFICATE_PRICE_USD, category: "security", categoryLabel: "Security", desc: "Canonical RFC 8785 JCS + Ed25519 signed sanctions & counterparty clearance certificate (valid 15m) with verifiable JWKS proof.", featured: true, sampleBody: { wallet: config.payTo, chain: "base", purpose: "TREASURY_SETTLEMENT" } },
     { method: "POST", path: SIGNED_PRICE_ATTESTATION_PATH, name: "Institutional Signed Price Attestation", price: SIGNED_PRICE_ATTESTATION_PRICE_USD, category: "trading", categoryLabel: "Trading & Alpha", desc: "Canonical RFC 8785 JCS + Ed25519 signed multi-venue quorum (>=2 exchanges) median spot price oracle proof (valid 60s).", featured: true, sampleBody: { symbol: "BTC" } },
+    { method: "POST", path: MCP_SECURITY_EVAL_PATH, name: "Self-Serve MCP & x402 Security Evaluator", price: MCP_SECURITY_EVAL_PRICE_USD, category: "security", categoryLabel: "Security", desc: "Audits any public MCP server or x402 API for TLS/headers, RFC 9727 API Catalog, /.well-known/x402.json, MCP schema/annotations & HTTP 402 fail-closed posture (Ed25519 attested).", featured: true, sampleBody: { targetUrl: `${baseUrl}/mcp`, tier: "standard" } },
     // AI, LLM & Web/PDF Data
     { method: "POST", path: LLM_CHAT_PATH, name: "Multi-Provider LLM Chat Router", price: LLM_CHAT_PRICE_USD, category: "ai", categoryLabel: "AI & LLM", desc: "API-key-free DeepSeek + free fallback LLM chat completions with Paid-on-Proof 503 protection.", featured: true, sampleBody: { model: "deepseek-chat", messages: [{ role: "user", content: "Summarize x402 in 1 sentence." }] } },
     { method: "POST", path: AGENT_WEB_SEARCH_PATH, name: "Agent Web Search", price: "$0.003", category: "data", categoryLabel: "RPC & Data", desc: "Live clean web search results formatted for autonomous research & RAG agents.", sampleBody: { query: "Base mainnet x402 protocol", maxResults: 5 } },
@@ -1028,22 +1037,23 @@ export function renderLandingHtml(
 
   const bodyHtml = `
     <section class="hero">
-      <span class="tag">58-ENDPOINT AUTONOMOUS AGENT COMMERCE SUITE // $0.001–$0.05 // 41 REMOTE MCP TOOLS</span>
+      <span class="tag">${CATALOG_PAID_ENDPOINT_COUNT}-ENDPOINT AUTONOMOUS AGENT COMMERCE SUITE // ${CATALOG_PRICE_RANGE} // ${CATALOG_REMOTE_MCP_TOOL_COUNT} REMOTE MCP TOOLS</span>
       <h1>The Pay-Per-Call Engine Every <em>Autonomous Agent Trusts.</em></h1>
       <p class="lead">
-        <strong>58 production x402 v2 APIs</strong> starting at <strong>$0.001 USDC</strong> across <strong>Base, Solana &amp; Global CEX/Perps (BTC, ETH, SOL, DOGE, XRP)</strong> —
+        <strong>${CATALOG_PAID_ENDPOINT_COUNT} production ${CATALOG_PROTOCOL} APIs</strong> starting at <strong>$0.001 USDC</strong> across <strong>Base, EVM, Solana &amp; Global CEX/Perps (BTC, ETH, SOL, DOGE, XRP)</strong> —
         <strong>Pre-Trade Bundle ($0.006)</strong>, <strong>Polymarket Arbitrage &amp; Perp Liquidation Radar ($0.008–$0.01)</strong>,
         <strong>MEV Slippage Simulator ($0.008)</strong>, <strong>Smart-Money PnL ($0.015)</strong>, <strong>Crypto Catalyst Signals ($0.008)</strong>,
         <strong>Institutional Ed25519 Signed Compliance &amp; Price Certificates ($0.05)</strong>,
+        <strong>Self-Serve MCP &amp; x402 Security Evaluator ($0.25)</strong>,
         <strong>CEX Arbitrage &amp; Perp Funding Radar ($0.003)</strong>, <strong>6-Layer Token &amp; Solana SPL Security</strong>,
         and <strong>Prepaid Webhooks ($0.002/event)</strong>.
-        Pay per call via <code>x402 v2 (Base &amp; Solana USDC)</code>, <code>X-PAYMENT-ETH-TX</code>, or
-        <strong>Prepaid API Keys ($10/+5% · $25/+10% · $50/+15%)</strong> at <a href="/api/v1/credits/plans"><code>/api/v1/credits/plans</code></a>.
+        Pay per call in <strong>USDC on Base Mainnet</strong> via <code>${CATALOG_PROTOCOL} (eip155:8453)</code>, <code>X-PAYMENT-ETH-TX</code>, or
+        <strong>Prepaid API Keys ($10/+5% · $25/+10% · $50/+15%)</strong> at <a href="/api/v1/credits/plans"><code>/api/v1/credits/plans</code></a> (audits &amp; data cover Base, EVM &amp; Solana).
       </p>
 
       <div class="trust-badges">
         <a class="trust-badge" href="https://www.x402scan.com/server/8293a3eb-60f0-4a81-9045-d9138cc116b1" target="_blank" rel="noopener"><b>●</b> x402scan: 62/62 Verified (0 Errors)</a>
-        <a class="trust-badge" href="https://glama.ai/mcp/connectors/xyz.baseguard/x402-token-risk-oracle" target="_blank" rel="noopener"><b>✓</b> 41 Remote MCP Tools (Glama Live)</a>
+        <a class="trust-badge" href="https://glama.ai/mcp/connectors/xyz.baseguard/x402-token-risk-oracle" target="_blank" rel="noopener"><b>✓</b> ${CATALOG_REMOTE_MCP_TOOL_COUNT} Remote MCP Tools (Glama Live)</a>
         <a class="trust-badge" href="https://apify.com/baseguardxx" target="_blank" rel="noopener"><b>✓</b> 5 Live Apify Store Actors</a>
         <a class="trust-badge" href="https://t.me/BaseGuardRadarBot" target="_blank" rel="noopener"><b>✓</b> Telegram @BaseGuardRadarBot</a>
         <a class="trust-badge" href="https://www.npmjs.com/package/@baseguard1324/x402-oracle" target="_blank" rel="noopener"><b>✓</b> npm @baseguard1324/x402-oracle</a>
@@ -1053,13 +1063,13 @@ export function renderLandingHtml(
 
       <div class="answer-nugget">
         <strong>1-Line Connect (Claude Code, Cursor, Windsurf, OpenClaw, Autonomous Bots):</strong>
-        Run <code>npx -y @baseguard1324/x402-oracle</code> or connect Remote MCP <code>${baseUrl}/mcp</code> (41 tools · Official MCP Registry: <code>xyz.baseguard/x402-token-risk-oracle@2.0.0</code>).
+        Run <code>npx -y @baseguard1324/x402-oracle</code> or connect Remote MCP <code>${baseUrl}/mcp</code> (${CATALOG_REMOTE_MCP_TOOL_COUNT} tools · Official MCP Registry: <code>xyz.baseguard/x402-token-risk-oracle@${CATALOG_VERSION}</code>).
         Machine discovery: <a href="/.well-known/x402">/.well-known/x402</a> · <a href="/openapi.json">/openapi.json</a> · <a href="/.well-known/jwks.json">/.well-known/jwks.json</a> · <a href="/llms.txt">/llms.txt</a> · <a href="/api/v1/credits/plans">Prepaid Keys ($10/$25/$50)</a>.
       </div>
 
       <div class="terminal-box">
         <div class="terminal-head">
-          <span>LIVE PREFLIGHT SCANNER &amp; HTTP 402 PROBE (ALL 58 PAID APIs)</span>
+          <span>LIVE PREFLIGHT SCANNER &amp; HTTP 402 PROBE (ALL ${CATALOG_PAID_ENDPOINT_COUNT} PAID APIs)</span>
           <span>ZERO API KEY REQUIRED</span>
         </div>
         <div class="terminal-body">
@@ -1070,23 +1080,23 @@ export function renderLandingHtml(
             <button class="btn-secondary" onclick="probe402('${PAID_ENDPOINT_PATH}','POST')">Probe Token Audit</button>
             <button class="btn-secondary" onclick="copyMcp(this)">Copy MCP URL</button>
           </div>
-          <pre id="previewOut">// Ready. Test a free address preview or click "Probe 402" on any of our 58 paid endpoints below.</pre>
+          <pre id="previewOut">// Ready. Test a free address preview or click "Probe 402" on any of our ${CATALOG_PAID_ENDPOINT_COUNT} paid endpoints below.</pre>
         </div>
       </div>
     </section>
 
     <section>
-      <h2>4 Payment Rails — Zero Friction for Every Agent &amp; Bot</h2>
+      <h2>Payment Rails &amp; Multi-Chain Coverage — Zero Friction for Every Agent &amp; Bot</h2>
       <div class="flow-grid">
         <div class="flow-step">
-          <div class="flow-num">Rail 01 // Base x402 v2</div>
+          <div class="flow-num">Rail 01 // Base ${CATALOG_PROTOCOL}</div>
           <h3>Base Mainnet USDC</h3>
-          <p class="muted">Zero API keys. Instant EIP-3009 USDC micropayments from <strong>$0.001</strong> via Coinbase CDP &amp; Fluxa across all 58 paid endpoints.</p>
+          <p class="muted">Zero API keys. Instant EIP-3009 USDC micropayments (${CATALOG_PRICE_RANGE}) on Base Mainnet (<code>eip155:8453</code>) via Coinbase CDP across all ${CATALOG_PAID_ENDPOINT_COUNT} paid endpoints.</p>
         </div>
         <div class="flow-step">
-          <div class="flow-num">Rail 02 // Solana x402 v2</div>
-          <h3>Solana Mainnet USDC</h3>
-          <p class="muted">Native Solana SPL USDC settlement with PayAI <code>feePayer</code> across all 58 paid APIs, plus Solana SPL audits, RPC &amp; alpha.</p>
+          <div class="flow-num">Rail 02 // Multi-Chain Data</div>
+          <h3>Base, EVM &amp; Solana Coverage</h3>
+          <p class="muted">Pay in USDC on Base Mainnet; live audits, RPC reads, and market alpha cover Base, EVM, Solana SPL tokens, and global CEX/Perps.</p>
         </div>
         <div class="flow-step">
           <div class="flow-num">Rail 03 // Prepaid API Key</div>
@@ -1102,8 +1112,8 @@ export function renderLandingHtml(
     </section>
 
     <section id="catalog">
-      <h2>Complete Live Catalog — All ${catalogItems.length} Paid x402 v2 APIs ($0.001–$0.02)</h2>
-      <p class="muted" style="margin-top:-0.4rem;margin-bottom:1rem;">Every endpoint settles automatically via Base USDC, Solana USDC, Prepaid API Key (<code>X-API-Key</code>), or ETH/WETH, and returns SHA-256 + Ed25519 cryptographic attestation.</p>
+      <h2>Complete Live Catalog — All ${catalogItems.length} Paid ${CATALOG_PROTOCOL} APIs (${CATALOG_PRICE_RANGE})</h2>
+      <p class="muted" style="margin-top:-0.4rem;margin-bottom:1rem;">Every endpoint settles in Base Mainnet USDC (${CATALOG_PROTOCOL}), Prepaid API Key (<code>X-API-Key</code>), or Base ETH/WETH, and returns SHA-256 + Ed25519 cryptographic attestation.</p>
       <div class="catalog-controls">
         <button class="filter-btn active" onclick="filterApis('all', this)">All (${catalogItems.length})</button>
         <button class="filter-btn" onclick="filterApis('security', this)">Security &amp; DeFi</button>
@@ -1111,7 +1121,7 @@ export function renderLandingHtml(
         <button class="filter-btn" onclick="filterApis('ai', this)">AI, LLM &amp; Image</button>
         <button class="filter-btn" onclick="filterApis('data', this)">RPC &amp; Web/PDF</button>
         <button class="filter-btn" onclick="filterApis('utility', this)">Utility &amp; Crypto ($0.001)</button>
-        <input id="apiSearch" class="api-search" type="search" placeholder="Filter 58 paid APIs (e.g. solana, image, llm, rpc, hash)..." oninput="applyApiFilter()" />
+        <input id="apiSearch" class="api-search" type="search" placeholder="Filter ${CATALOG_PAID_ENDPOINT_COUNT} paid APIs (e.g. solana, image, llm, rpc, hash)..." oninput="applyApiFilter()" />
       </div>
       <div class="grid" id="apiCatalogGrid">
         ${catalogCardsHtml}
@@ -1263,9 +1273,9 @@ const audit = await res.json();
   `;
 
   return renderShell({
-    title: "BaseGuard x402 — 58 Pay-Per-Call Crypto Trading, Security, Institutional Oracle & AI APIs",
+    title: `BaseGuard ${CATALOG_PROTOCOL} — ${CATALOG_PAID_ENDPOINT_COUNT} Pay-Per-Call Crypto Trading, Security, Institutional Oracle & AI APIs`,
     description:
-      "58 pay-per-call x402 v2 APIs ($0.001–$0.05 USDC on Base & Solana) + 41 Remote MCP tools: Pre-Trade Bundle, Polymarket Arbitrage, Perp Liquidation Radar, MEV Slippage Simulator, Smart-Money PnL, Institutional Ed25519 Signed Compliance & Price Certificates, CEX Arbitrage, Solana/Base Honeypot Audits & Prepaid Webhooks.",
+      `${CATALOG_PAID_ENDPOINT_COUNT} pay-per-call ${CATALOG_PROTOCOL} APIs (${CATALOG_PRICE_RANGE} on Base Mainnet; audits & data cover Base, EVM & Solana) + ${CATALOG_REMOTE_MCP_TOOL_COUNT} Remote MCP tools: Pre-Trade Bundle, Polymarket Arbitrage, Perp Liquidation Radar, MEV Slippage Simulator, Smart-Money PnL, Institutional Ed25519 Signed Compliance & Price Certificates, MCP Security Evaluator, CEX Arbitrage, Solana/Base Honeypot Audits & Prepaid Webhooks.`,
     canonicalUrl: `${baseUrl}/`,
     baseUrl,
     network: config.network,
@@ -1417,7 +1427,7 @@ export function renderDocsHtml(config: AppConfig): string {
       <span class="tag">AGENT &amp; DEVELOPER DOCUMENTATION // DUAL PAYMENT RAILS</span>
       <h1>Integrate BaseGuard in 60 Seconds</h1>
       <div class="answer-nugget">
-        <strong>Answer Summary:</strong> Integrate BaseGuard via MCP (<code>${escapeHtml(baseUrl)}/mcp</code>), TypeScript (<code>x402-fetch</code>), Python, or direct HTTP POST using either primary <strong>x402 v1 (USDC EIP-3009)</strong> or secondary <strong>Native ETH / WETH (<code>X-PAYMENT-ETH-TX</code>)</strong>. Every paid response returns deterministic risk verdicts, <code>gasShield</code>, <code>mevAndFlashloanSignals</code>, and <code>ownerJustification</code>.
+        <strong>Answer Summary:</strong> Integrate BaseGuard via MCP (<code>${escapeHtml(baseUrl)}/mcp</code>), TypeScript (<code>x402-fetch</code>), Python, or direct HTTP POST using either primary <strong>${CATALOG_PROTOCOL} (Base USDC EIP-3009)</strong> or secondary <strong>Native ETH / WETH (<code>X-PAYMENT-ETH-TX</code>)</strong>. Every paid response returns deterministic risk verdicts, <code>gasShield</code>, <code>mevAndFlashloanSignals</code>, and <code>ownerJustification</code>.
       </div>
       <p class="lead">Machine specs: <a href="/llms.txt">/llms.txt</a> · <a href="/llms-full.txt">/llms-full.txt</a> · <a href="/openapi.json">/openapi.json</a> · <a href="/.well-known/agent-card.json">/.well-known/agent-card.json</a> · <a href="/.well-known/x402.json">/.well-known/x402.json</a></p>
 
@@ -1435,7 +1445,7 @@ export function renderDocsHtml(config: AppConfig): string {
       </div>
 
       <div class="terminal-box">
-        <div class="terminal-head"><span>2. PRIMARY RAIL: x402 v1 USDC (EIP-3009 VIA COINBASE CDP)</span><span>ZERO GAS FOR AGENT</span></div>
+        <div class="terminal-head"><span>2. PRIMARY RAIL: ${CATALOG_PROTOCOL} BASE USDC (EIP-3009 VIA COINBASE CDP)</span><span>ZERO GAS FOR AGENT</span></div>
         <div class="terminal-body">
           <pre><code>import { wrapFetchWithPayment, createSigner } from "x402-fetch";
 
@@ -1513,7 +1523,7 @@ export function renderTrustHtml(config: AppConfig): string {
         <strong>Answer Summary:</strong> BaseGuard is open-source, zero-custody, and cryptographically verifiable. Every paid audit computes <code>S = min(100, sum(w_i * signal_i))</code> across the BaseGuard 6-Layer Proprietary Consensus Engine and seals the canonical payload with a deterministic SHA-256 digest that any human or AI agent can verify client-side below.
       </div>
       <p class="lead">
-        Secured with Cloudflare Full (Strict) TLS, HSTS Preload, DNSSEC, SPF/DMARC, Coinbase CDP x402 v1, EIP-3009, EIP-1967, ERC-8004, MCP, and RFC 9116 security disclosure.
+        Secured with Cloudflare Full (Strict) TLS, HSTS Preload, DNSSEC, SPF/DMARC, Coinbase CDP ${CATALOG_PROTOCOL}, EIP-3009, EIP-1967, ERC-8004, MCP, and RFC 9116 security disclosure.
       </p>
 
       <div class="grid">
@@ -1554,7 +1564,7 @@ export function renderTrustHtml(config: AppConfig): string {
       <div class="terminal-box">
         <div class="terminal-head"><span>VERIFIED INFRASTRUCTURE &amp; PROPRIETARY ENGINE</span><span>BASE MAINNET (8453)</span></div>
         <div class="terminal-body">
-          <pre><code>• Primary Rail:        Coinbase Developer Platform (x402 v1 / EIP-3009 USDC)
+          <pre><code>• Primary Rail:        Coinbase Developer Platform (${CATALOG_PROTOCOL} / EIP-3009 Base USDC)
 • Secondary Rail:      X-PAYMENT-ETH-TX (Base Native ETH &amp; WETH 0x4200...0006, replay-protected)
 • Receiving Treasury:  ${escapeHtml(config.payTo)} (Base Mainnet 8453)
 • Consensus Engine:    BaseGuard 6-Layer Proprietary Consensus Engine
@@ -1774,8 +1784,8 @@ export function renderRadarHtml(config: AppConfig, recentFeed: RecentFeedItem[])
         Monitor live Base token risk audits, probe Solana SPL rug-check endpoints, simulate 0%-fee Morpho Blue flashloan spreads, or grab a self-serve <strong>$5 / $9 / $25 Prepaid API Key</strong> for your trading bot.
       </p>
       <div class="trust-badges">
-        <span class="trust-badge"><b>●</b> 46 Paid x402 v2 APIs</span>
-        <span class="trust-badge"><b>✓</b> Base + Solana USDC</span>
+        <span class="trust-badge"><b>●</b> ${CATALOG_PAID_ENDPOINT_COUNT} Paid ${CATALOG_PROTOCOL} APIs</span>
+        <span class="trust-badge"><b>✓</b> Base Mainnet USDC Settlement</span>
         <span class="trust-badge"><b>✓</b> 0% Morpho Flashloan Executor</span>
         <span class="trust-badge"><b>✓</b> $5/$9/$25 Prepaid API Keys</span>
       </div>
@@ -1839,7 +1849,7 @@ curl -X POST ${baseUrl}/api/v1/credits/topup \\
   -H "Content-Type: application/json" \\
   -d '{"txHash":"0xYOUR_BASE_USDC_TX_HASH","signature":"0xYOUR_EIP191_SIGNATURE"}'
 
-# 3) Call any of the 58 paid BaseGuard endpoints with your bg_live_... key:
+# 3) Call any of the ${CATALOG_PAID_ENDPOINT_COUNT} paid BaseGuard endpoints with your bg_live_... key:
 curl -X POST ${baseUrl}/api/v1/solana-token-audit \\
   -H "X-API-Key: bg_live_YOUR_KEY" \\
   -H "Content-Type: application/json" \\
@@ -1880,7 +1890,7 @@ export function renderTradingBotsHtml(config: AppConfig): string {
       <div class="trust-badges">
         <span class="trust-badge"><b>●</b> Grok / OpenAI Tools JSON (/api/v1/grok-tools.json)</span>
         <span class="trust-badge"><b>✓</b> Claude / Cursor Remote MCP (/mcp)</span>
-        <span class="trust-badge"><b>✓</b> Base + Solana USDC or Prepaid API Key</span>
+        <span class="trust-badge"><b>✓</b> Base Mainnet USDC or Prepaid API Key</span>
       </div>
     </section>
 
