@@ -16,6 +16,8 @@ import {
 import {
   CardCheckoutManager,
   createCardCheckoutRouter,
+  isCreemCheckoutEnabled,
+  renderCreemCheckoutButtonsHtml,
   resolveCardCheckoutConfig,
 } from "./card-checkout.js";
 import { OracleCache, RecentFeedStore } from "./cache.js";
@@ -2870,7 +2872,8 @@ ${entries}
       `<section class="card" id="alert-tiers" style="margin-top:22px;">`,
       `  <div class="step-label">Risk Alert Subscriptions</div>`,
       `  <h2 style="margin:6px 0 8px;font-size:1.08rem;">Alerts Starter $19/mo · Alerts Pro $29/mo</h2>`,
-      `  <p style="margin:0;font-size:0.86rem;">Informational risk alerts only: liquidation clusters, funding extremes, catalyst events and token-risk warnings. BaseGuard is security and market-data software with prepaid internal credits — no custody, no order routing, no trading bot, no profit guarantee and no personalized investment advice. Card checkout is not open yet; current channels are Telegram Stars and USDC prepaid credits. Support: <a href="mailto:support@baseguard.xyz">support@baseguard.xyz</a></p>`,
+      `  <p style="margin:0;font-size:0.86rem;">Informational risk alerts only: liquidation clusters, funding extremes, catalyst events and token-risk warnings. BaseGuard is security and market-data software with prepaid internal credits — no custody, no order routing, no trading bot, no profit guarantee and no personalized investment advice. ${isCreemCheckoutEnabled() ? "Pay by card below, or use Telegram Stars and USDC prepaid credits." : "Card checkout is not open yet; current channels are Telegram Stars and USDC prepaid credits."} Support: <a href="mailto:support@baseguard.xyz">support@baseguard.xyz</a></p>`,
+      renderCreemCheckoutButtonsHtml(["alerts_19", "alerts_29", "signed_report_79", "api_credits_20"]),
       `</section>`,
       renderAgentAllowlistSnippetsHtml(config.publicBaseUrl, config.payTo),
     ].join("\n");

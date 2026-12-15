@@ -1036,3 +1036,71 @@ export function createCardCheckoutRouter(manager: CardCheckoutManager): Router {
 
   return router;
 }
+
+/**
+ * Creem hosted checkout links (live store "BaseGuard", created 2026-12-15).
+ * Payments start only after Creem store review approval, so every public
+ * surface gates these links behind CREEM_CHECKOUT_ENABLED (default off).
+ * Flip CREEM_CHECKOUT_ENABLED=true in Railway after approval — no code change.
+ */
+export interface CreemCheckoutProduct {
+  id: "alerts_19" | "alerts_29" | "signed_report_79" | "api_credits_20";
+  label: string;
+  priceLabel: string;
+  checkoutUrl: string;
+}
+
+export const CREEM_CHECKOUT_PRODUCTS: ReadonlyArray<CreemCheckoutProduct> = Object.freeze([
+  {
+    id: "alerts_19",
+    label: "Alerts Starter",
+    priceLabel: "$19/mo",
+    checkoutUrl: "https://www.creem.io/payment/prod_6Z4K2YfgzJnfqIUifGDV0F",
+  },
+  {
+    id: "alerts_29",
+    label: "Alerts + Radar Pro",
+    priceLabel: "$29/mo",
+    checkoutUrl: "https://www.creem.io/payment/prod_5swsHGO5W7xwzGDChm41HN",
+  },
+  {
+    id: "signed_report_79",
+    label: "Signed Token-Risk Report",
+    priceLabel: "$79",
+    checkoutUrl: "https://www.creem.io/payment/prod_2hEJ8s2QHNmB8mUs6NWlZQ",
+  },
+  {
+    id: "api_credits_20",
+    label: "API Credits",
+    priceLabel: "$20",
+    checkoutUrl: "https://www.creem.io/payment/prod_1MJJF1lSNLLMTfrCgl4hCH",
+  },
+]);
+
+export function isCreemCheckoutEnabled(
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  return (env.CREEM_CHECKOUT_ENABLED ?? "false").trim().toLowerCase() === "true";
+}
+
+/**
+ * Renders Creem checkout buttons for the given product ids.
+ * Returns an empty string while CREEM_CHECKOUT_ENABLED is off, so pages
+ * keep showing the "card checkout is not open yet" note instead.
+ */
+export function renderCreemCheckoutButtonsHtml(
+  productIds: ReadonlyArray<CreemCheckoutProduct["id"]>,
+  env: NodeJS.ProcessEnv = process.env
+): string {
+  if (!isCreemCheckoutEnabled(env)) return "";
+  const buttons = CREEM_CHECKOUT_PRODUCTS.filter((p) =>
+    productIds.includes(p.id)
+  )
+    .map(
+      (p) =>
+        `<a class="btn btn-gold" href="${p.checkoutUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin:6px 8px 0 0;">${p.label} — ${p.priceLabel} (card)</a>`
+    )
+    .join("\n");
+  if (!buttons) return "";
+  return `<div class="creem-checkout" style="margin-top:10px;">${buttons}<div style="font-size:0.78rem;margin-top:6px;">Secure card checkout via Creem (merchant of record). Cancel anytime; see <a href="/refund">refund policy</a>.</div></div>`;
+}
