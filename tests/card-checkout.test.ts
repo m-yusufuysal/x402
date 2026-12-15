@@ -48,7 +48,7 @@ describe("Card Checkout MoR (Feature-Flagged Sandbox + Refund-First)", () => {
       const manager = new CardCheckoutManager(ledger, config);
 
       const sessionRes = manager.createSandboxSession({
-        productId: "credits_25",
+        productId: "api_credits_20",
         customerEmail: "dev@example.com",
         beneficiaryId: "acct_1",
       });
@@ -61,7 +61,7 @@ describe("Card Checkout MoR (Feature-Flagged Sandbox + Refund-First)", () => {
       const payload = buildCardWebhookPayload({
         eventId: "evt_disabled_1",
         type: "checkout.completed",
-        productId: "credits_25",
+        productId: "api_credits_20",
         amountMicroUsd: 25_000_000,
         beneficiaryId: "acct_1",
       });
@@ -70,7 +70,7 @@ describe("Card Checkout MoR (Feature-Flagged Sandbox + Refund-First)", () => {
       const webhookRes = manager.handleWebhookEvent({
         eventId: "evt_disabled_1",
         type: "checkout.completed",
-        productId: "credits_25",
+        productId: "api_credits_20",
         amountMicroUsd: 25_000_000,
         beneficiaryId: "acct_1",
         signature: sig,
@@ -115,7 +115,7 @@ describe("Card Checkout MoR (Feature-Flagged Sandbox + Refund-First)", () => {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            productId: "credits_10",
+            productId: "api_credits_20",
             customerEmail: "dev@example.com",
             beneficiaryId: "acct_1",
           }),
@@ -183,7 +183,7 @@ describe("Card Checkout MoR (Feature-Flagged Sandbox + Refund-First)", () => {
       });
 
       const res = manager.createSandboxSession({
-        productId: "credits_10",
+        productId: "api_credits_20",
         customerEmail: "dev@example.com",
         beneficiaryId: "acct_live_blocked",
       });
@@ -199,12 +199,11 @@ describe("Card Checkout MoR (Feature-Flagged Sandbox + Refund-First)", () => {
   });
 
   it("exposes compliant SKU catalog with explicit non-transferable software product types", () => {
-    expect(CARD_CHECKOUT_PRODUCTS.credits_10?.productType).toBe("non_transferable_service_credit");
-    expect(CARD_CHECKOUT_PRODUCTS.credits_25?.productType).toBe("non_transferable_service_credit");
-    expect(CARD_CHECKOUT_PRODUCTS.credits_50?.productType).toBe("non_transferable_service_credit");
+    expect(CARD_CHECKOUT_PRODUCTS.api_credits_20?.productType).toBe("non_transferable_service_credit");
+    expect(CARD_CHECKOUT_PRODUCTS.api_credits_20?.amountMicroUsd).toBe(20_000_000);
     expect(CARD_CHECKOUT_PRODUCTS.alerts_19?.productType).toBe("software_subscription");
     expect(CARD_CHECKOUT_PRODUCTS.alerts_29?.productType).toBe("software_subscription");
-    expect(CARD_CHECKOUT_PRODUCTS.security_report_49?.productType).toBe(
+    expect(CARD_CHECKOUT_PRODUCTS.signed_report_79?.productType).toBe(
       "automated_security_report"
     );
 
@@ -396,34 +395,34 @@ describe("Card Checkout MoR (Feature-Flagged Sandbox + Refund-First)", () => {
       const manager = new CardCheckoutManager(ledger, config);
 
       const payload = buildCardWebhookPayload({
-        eventId: "evt_pack_50",
+        eventId: "evt_pack_20",
         type: "checkout.completed",
-        productId: "credits_50",
-        amountMicroUsd: 50_000_000,
+        productId: "api_credits_20",
+        amountMicroUsd: 20_000_000,
         beneficiaryId: "api_key_hash_abc",
       });
       const sig = computeCardWebhookSignature(payload, TEST_WEBHOOK_SECRET);
 
       const settled = manager.handleWebhookEvent({
-        eventId: "evt_pack_50",
+        eventId: "evt_pack_20",
         type: "checkout.completed",
-        productId: "credits_50",
-        amountMicroUsd: 50_000_000,
+        productId: "api_credits_20",
+        amountMicroUsd: 20_000_000,
         beneficiaryId: "api_key_hash_abc",
         signature: sig,
       });
       expect(settled.ok).toBe(true);
       if (!settled.ok) throw new Error(settled.error);
-      expect(settled.paymentIdentity).toBe("card:dodo:evt_pack_50");
-      expect(settled.disputeReserveMicroUsd).toBe(2_500_000);
+      expect(settled.paymentIdentity).toBe("card:dodo:evt_pack_20");
+      expect(settled.disputeReserveMicroUsd).toBe(1_000_000);
 
       const midReport = ledger.getReconciliationReport();
       expect(midReport.balanced).toBe(true);
-      expect(midReport.byAccount["liability:prepaid_credits"]?.creditsMicroUsd).toBe(50_000_000);
-      expect(midReport.byAccount["asset:card_mor"]?.debitsMicroUsd).toBe(50_000_000);
+      expect(midReport.byAccount["liability:prepaid_credits"]?.creditsMicroUsd).toBe(20_000_000);
+      expect(midReport.byAccount["asset:card_mor"]?.debitsMicroUsd).toBe(20_000_000);
 
       const refunded = manager.requestNoQuestionsRefund({
-        eventId: "evt_pack_50",
+        eventId: "evt_pack_20",
         reason: "unused_credits_refund_first",
       });
       expect(refunded.ok).toBe(true);
