@@ -1718,13 +1718,13 @@ ${entries}
             },
             {
               name: "audit_token_risk",
-              description: `USE BEFORE any Base token swap or approval (${config.priceUsd} USDC via x402 POST ${config.publicBaseUrl}${PAID_ENDPOINT_PATH}, Idempotency-Key supported). Scans bytecode opcodes, EIP-1967 proxy implementation, gasShield & SHA-256 attestation. Example: {"address":"${config.networkMeta.usdcAddress}","chain":"${config.network}"}.`,
+              description: `USE BEFORE a single Base ERC-20 token swap or approval (${config.priceUsd} USDC via x402, Paid-on-Proof: HTTP 400/503 charges $0, Idempotency-Key supported). Scans bytecode opcodes, EIP-1967 proxy implementation, ownership/mint risks & gasShield. Returns {riskScore, verdict, tokenMetadata, securitySignals, attestation}. Boundaries: use preview_token_audit for a free preview, deep_honeypot_audit for live swap simulation, or batch_risk_audit for 2-10 tokens.`,
               inputSchema: {
                 type: "object",
                 required: ["address"],
                 properties: {
-                  address: { type: "string", description: "Base ERC-20 contract address" },
-                  chain: { type: "string", enum: ["base", "base-sepolia"], description: "Target Base network" },
+                  address: { type: "string", description: "0x-prefixed 40-hex Base ERC-20 token contract address" },
+                  chain: { type: "string", enum: ["base", "base-sepolia"], default: "base", description: "Target Base network: 'base' (mainnet, default) or 'base-sepolia' (testnet)" },
                 },
                 examples: [{ address: config.networkMeta.usdcAddress, chain: config.network }],
               },
@@ -1744,17 +1744,17 @@ ${entries}
             },
             {
               name: "batch_risk_audit",
-              description: `USE WHEN screening 2-10 Base tokens in parallel (${config.batchPriceUsd} USDC via x402 POST ${config.publicBaseUrl}${BATCH_ENDPOINT_PATH}, 20% discount). Example: {"addresses":["${config.networkMeta.usdcAddress}","0x4200000000000000000000000000000000000006"]}.`,
+              description: `USE WHEN screening 1 to 10 Base ERC-20 tokens in parallel (${config.batchPriceUsd} USDC via x402, 20% batch discount, Paid-on-Proof: HTTP 400/503 charges $0). Returns {results: [{address, riskScore, verdict, securitySignals}], summary, attestation}. Boundaries: for a single token use audit_token_risk; for full swap-simulation honeypot testing use deep_honeypot_audit.`,
               inputSchema: {
                 type: "object",
                 required: ["addresses"],
                 properties: {
                   addresses: {
                     type: "array",
-                    items: { type: "string" },
+                    items: { type: "string", description: "0x-prefixed Base ERC-20 contract address" },
                     minItems: 1,
                     maxItems: 10,
-                    description: "1 to 10 Base contract addresses",
+                    description: "Array of 1 to 10 unique Base ERC-20 contract addresses to audit in parallel",
                   },
                 },
                 examples: [
@@ -1799,12 +1799,12 @@ ${entries}
             },
             {
               name: "launch_radar",
-              description: `USE WHEN finding active Base token launches filtered by minimum USD liquidity & flashloan traps ($0.05 USDC via x402 POST ${config.publicBaseUrl}${LAUNCH_RADAR_PATH}). Example: {"limit":5,"minLiquidityUsd":10000}.`,
+              description: `USE WHEN discovering newly launched Base DEX token pairs filtered by minimum USD pool liquidity ($0.05 USDC via x402, Paid-on-Proof: HTTP 503 charges $0). Returns {tokens: [{address, symbol, priceUsd, liquidityUsd, volume24hUsd, pairCreatedAt, riskFlags}], count, timestamp}. Boundaries: for Solana new pairs use solana_newpairs_alpha; to deep-audit a specific discovered token use deep_honeypot_audit.`,
               inputSchema: {
                 type: "object",
                 properties: {
-                  limit: { type: "number", minimum: 1, maximum: 10, description: "Max tokens to return (1-10)" },
-                  minLiquidityUsd: { type: "number", minimum: 0, description: "Minimum pool liquidity in USD" },
+                  limit: { type: "number", minimum: 1, maximum: 10, default: 5, description: "Maximum number of newly launched Base token pairs to return (1-10, default 5)" },
+                  minLiquidityUsd: { type: "number", minimum: 0, default: 10000, description: "Minimum DEX pool liquidity threshold in USD to filter out dust pools (default 10000)" },
                 },
                 examples: [{ limit: 5, minLiquidityUsd: 10000 }],
               },
@@ -1824,13 +1824,13 @@ ${entries}
             },
             {
               name: "clean_extract",
-              description: `USE WHEN reading external web pages ($0.005 USDC via x402 POST ${config.publicBaseUrl}${CLEAN_EXTRACT_PATH}). Cuts LLM tokens ~80%, blocks DNS-rebinding/redirect SSRF, and returns promptInjectionSignals + safeDelimitedContent. Example: {"url":"${config.publicBaseUrl}/docs","maxChars":6000}.`,
+              description: `USE WHEN extracting sanitized plain text from an untrusted external web page with prompt-injection screening ($0.005 USDC via x402, Paid-on-Proof: private/SSRF URLs return HTTP 400 and upstream fetch failures return HTTP 503 with $0 charged). Truncates cleanly at maxChars (setting truncated=true). Returns {safeDelimitedContent, truncated, metadata, promptInjectionSignals, tokenSavings}. Boundaries: for Markdown with preserved links use web_extract_md; for PDF documents use pdf_to_markdown.`,
               inputSchema: {
                 type: "object",
                 required: ["url"],
                 properties: {
-                  url: { type: "string", description: "Public http(s):// URL to extract" },
-                  maxChars: { type: "number", minimum: 500, maximum: 25000, description: "Max clean characters" },
+                  url: { type: "string", description: "Public http(s):// URL to fetch and sanitize (private/loopback/metadata hosts are blocked pre-settlement)" },
+                  maxChars: { type: "number", minimum: 500, maximum: 25000, default: 6000, description: "Character cap for extracted content (500-25000, default 6000); content exceeding this limit is truncated" },
                 },
                 examples: [{ url: `${config.publicBaseUrl}/docs`, maxChars: 6000 }],
               },
@@ -1863,11 +1863,11 @@ ${entries}
             },
             {
               name: "base_gas_oracle",
-              description: `USE BEFORE sending any Base transaction ($0.002 USDC via x402 POST ${config.publicBaseUrl}${BASE_GAS_ORACLE_PATH}). Live EIP-1559 baseFee, maxFeePerGas, congestion level & USD swap cost estimate. Example: {"chain":"${config.network}"}.`,
+              description: `USE BEFORE submitting a Base transaction to check live EIP-1559 fee conditions ($0.002 USDC via x402, Paid-on-Proof: RPC failure returns HTTP 503 with $0 charged). Returns {chain, baseFeeGwei, maxFeePerGasGwei, priorityFeeGwei, congestionLevel, estimatedSwapCostUsd, blockNumber}. Boundaries: for arbitrary contract state reads use base_rpc_read; for swap price impact use dex_liquidity_quote.`,
               inputSchema: {
                 type: "object",
                 properties: {
-                  chain: { type: "string", enum: ["base", "base-sepolia"] },
+                  chain: { type: "string", enum: ["base", "base-sepolia"], default: "base", description: "Target Base network: 'base' (mainnet, default) or 'base-sepolia' (testnet)" },
                 },
                 examples: [{ chain: config.network }],
               },
@@ -1937,13 +1937,13 @@ ${entries}
             },
             {
               name: "whale_flow_signal",
-              description: `USE WHEN analyzing real-time Base token buy/sell order-flow pressure, volume/liquidity velocity, and whale accumulation vs distribution signals ($0.003 USDC via x402 POST ${config.publicBaseUrl}${WHALE_FLOW_SIGNAL_PATH}). Example: {"tokenAddress":"0x4200000000000000000000000000000000000006"}.`,
+              description: `USE WHEN analyzing real-time Base token buy/sell order-flow pressure, volume-to-liquidity velocity, and accumulation vs distribution signals ($0.003 USDC via x402, Paid-on-Proof: HTTP 400/503 charges $0). Returns {signal, buySellRatio, volumeToLiquidityRatio, whalePressureScore, dataAgeMs, attestation}. Boundaries: for individual wallet PnL history use smart_money_pnl; for swap slippage estimation use dex_liquidity_quote.`,
               inputSchema: {
                 type: "object",
                 required: ["tokenAddress"],
                 properties: {
-                  tokenAddress: { type: "string", description: "Base ERC-20 token contract address" },
-                  chain: { type: "string", enum: ["base", "base-sepolia"] },
+                  tokenAddress: { type: "string", description: "0x-prefixed 40-hex Base ERC-20 token contract address to analyze" },
+                  chain: { type: "string", enum: ["base", "base-sepolia"], default: "base", description: "Target Base network: 'base' (mainnet, default) or 'base-sepolia' (testnet)" },
                 },
                 examples: [{ tokenAddress: "0x4200000000000000000000000000000000000006" }],
               },
