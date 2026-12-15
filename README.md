@@ -88,6 +88,7 @@ curl -s -X POST https://baseguard.xyz/api/v1/pre-trade-bundle \
 - **Market-Risk Data:** `/api/v1/prediction-market-odds` (`$0.003`), `/api/v1/solana-newpairs-alpha` (`$0.003`), `/api/v1/launch-radar` (`$0.008`), `/api/v1/crypto-macro-pulse` (`$0.002`), `/api/v1/dex-liquidity-quote` (`$0.002`), `/api/v1/whale-flow-signal` (`$0.003`), `/api/v1/arb-spread-scanner` (`$0.003`), `/api/v1/defi-yield-radar` (`$0.004`), `/api/v1/arb-simulate` (`$0.001`).
 - **AI, Search & Extraction:** `/api/v1/llm-chat` (`$0.003`), `/api/v1/ai-image` (`$0.015`), `/api/v1/clean-extract` (`$0.005`), `/api/v1/web-extract-md` (`$0.002`), `/api/v1/pdf-to-markdown` (`$0.003`), `/api/v1/agent-web-search` (`$0.003`), `/api/v1/ai-summarize|rewrite|sentiment|keywords|classify|outline` (`$0.003`).
 - **RPC & Primitives:** `/api/v1/base-rpc-read` (`$0.001`), `/api/v1/solana-rpc-read` (`$0.001`), `/api/v1/basename-resolve` (`$0.001`), `/api/v1/base-gas-oracle` (`$0.002`), `/api/v1/ping|uuid|random|time|ip|echo|hash|keccak|base64|slug|wordcount` (`$0.001`).
+- [Radar Cripto Omega x402 Suite](https://tryponcho.com/m/x402.omegascriptsvip.com) ([GitHub](https://github.com/ommega666-lgtm/omega-x402-suite) | [x402scan](https://www.x402scan.com/recipient/0x1f4EE77D40AF1bb7b2B88AEBB34dE41048623E59/resources)) — 8 live x402 v2 pay-per-call endpoints on Base Mainnet (USDC): anti-rug token scanner, domain phishing audit, Base wallet check, headless Chromium Markdown scraper, code security scanner, OCR, and GPU Whisper transcription (`$0.02`–`$0.25` USDC).
 
 </details>
 
