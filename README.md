@@ -4,7 +4,9 @@
 
 # BaseGuard
 
-**Pay-per-call crypto trading, pre-trade security, and cryptographically attested oracle APIs for autonomous agents.**
+**Pay-per-call security and market-risk warnings for AI agents — token, wallet and transaction risk checks with signed receipts.**
+
+Support: support@baseguard.xyz
 
 [![GitHub Stars](https://img.shields.io/github/stars/m-yusufuysal/x402?style=flat-square&logo=github)](https://github.com/m-yusufuysal/x402/stargazers)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
@@ -22,7 +24,7 @@
 
 ---
 
-BaseGuard **v2.5.0** exposes **59 pay-per-request endpoints** (`$0.001–$0.25 USDC`) and **42 Remote MCP tools** (all annotated with `title`, `annotations`, and `outputSchema`). Pay in **USDC on Base Mainnet (`eip155:8453`)** via `HTTP 402` (`x402 v2`), prepaid USDC API keys (starting at `$1 USDC`), RapidAPI, or Apify Store — while audits & data cover **Base, EVM & Solana** — with **Paid-on-Proof HTTP 503** (`chargeOnError: false` — `$0` settled on upstream errors) and **RFC 8785 JCS + Ed25519** signed receipts.
+BaseGuard **v2.5.0** exposes **59 pay-per-request endpoints** (`$0.001–$0.25 USDC`) and **42 Remote MCP tools** (all annotated with `title`, `annotations`, and `outputSchema`). Pay in **USDC on Base Mainnet (`eip155:8453`)** via `HTTP 402` (`x402 v2`), prepaid USDC API keys (starting at `$1 USDC`), or Apify Store — settlement is **Base-only** (some data coverage includes Solana tokens) — with **Paid-on-Proof HTTP 503** (`chargeOnError: false` — `$0` settled on upstream errors) and **RFC 8785 JCS + Ed25519** signed receipts.
 
 ```
 Agent / Application / LLM
@@ -83,7 +85,7 @@ curl -s -X POST https://baseguard.xyz/api/v1/pre-trade-bundle \
 <summary><strong>View all 59 paid endpoints (Security, AI, RPC & Utilities)</strong></summary>
 
 - **Security & Compliance:** `/api/v1/mcp-security-eval` (`$0.25`), `/api/v1/deep-honeypot-audit` (`$0.01`), `/api/v1/batch-risk-audit` (`$0.02`), `/api/v1/tx-firewall` (`$0.005`), `/api/v1/wallet-compliance-check` (`$0.005`), `/api/v1/wallet-alpha-profile` (`$0.008`), `/api/v1/url-phishing-check` (`$0.005`), `/api/v1/quick-vet` (`$0.003`), `/api/v1/x402-trust-check` (`$0.005`).
-- **Markets & On-Chain Alpha:** `/api/v1/prediction-market-odds` (`$0.003`), `/api/v1/solana-newpairs-alpha` (`$0.003`), `/api/v1/launch-radar` (`$0.008`), `/api/v1/crypto-macro-pulse` (`$0.002`), `/api/v1/dex-liquidity-quote` (`$0.002`), `/api/v1/whale-flow-signal` (`$0.003`), `/api/v1/arb-spread-scanner` (`$0.003`), `/api/v1/defi-yield-radar` (`$0.004`), `/api/v1/arb-simulate` (`$0.001`).
+- **Market-Risk Data:** `/api/v1/prediction-market-odds` (`$0.003`), `/api/v1/solana-newpairs-alpha` (`$0.003`), `/api/v1/launch-radar` (`$0.008`), `/api/v1/crypto-macro-pulse` (`$0.002`), `/api/v1/dex-liquidity-quote` (`$0.002`), `/api/v1/whale-flow-signal` (`$0.003`), `/api/v1/arb-spread-scanner` (`$0.003`), `/api/v1/defi-yield-radar` (`$0.004`), `/api/v1/arb-simulate` (`$0.001`).
 - **AI, Search & Extraction:** `/api/v1/llm-chat` (`$0.003`), `/api/v1/ai-image` (`$0.015`), `/api/v1/clean-extract` (`$0.005`), `/api/v1/web-extract-md` (`$0.002`), `/api/v1/pdf-to-markdown` (`$0.003`), `/api/v1/agent-web-search` (`$0.003`), `/api/v1/ai-summarize|rewrite|sentiment|keywords|classify|outline` (`$0.003`).
 - **RPC & Primitives:** `/api/v1/base-rpc-read` (`$0.001`), `/api/v1/solana-rpc-read` (`$0.001`), `/api/v1/basename-resolve` (`$0.001`), `/api/v1/base-gas-oracle` (`$0.002`), `/api/v1/ping|uuid|random|time|ip|echo|hash|keccak|base64|slug|wordcount` (`$0.001`).
 
