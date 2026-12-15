@@ -1027,6 +1027,12 @@ export function createApp(options: CreateAppOptions): {
     res.status(200).send(JSON.stringify(buildApiCatalog(config.publicBaseUrl)));
   });
 
+  // 402 Index domain claim verification (hash only, not a secret)
+  app.get("/.well-known/402index-verify.txt", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.status(200).type("text/plain; charset=utf-8").send("6222427e9297871bc1f4e5c902419f12f50dceee8796372e7bec8339716c7642");
+  });
+
   // Official MCP Registry HTTP Domain Verification
   app.get("/.well-known/mcp-registry-auth", (_req: Request, res: Response) => {
     const token = process.env.MCP_REGISTRY_AUTH_TXT?.trim();
