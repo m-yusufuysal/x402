@@ -1,0 +1,4351 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "BaseGuard Token Risk Oracle",
+    "version": "1.9.0",
+    "description": "50 pay-per-call x402 v2 APIs + 27 MCP tools for autonomous agents: Multi-Exchange CEX Arbitrage, Perp Funding Radar, RSI/MACD/EMA Technical Signals & Crypto Macro Pulse (BTC/ETH/SOL/DOGE/XRP), Token Risk & Honeypot Audits, AI Image ($0.015), AI NLP Suite ($0.003), Solana & Base RPC ($0.001), LLM Router, DeFi Yield Radar & Sub-2ms Utilities ($0.001\u2013$0.02).",
+    "x-logo": "https://baseguard.xyz/logo.png?v=3",
+    "x-service-name": "BaseGuard Token Risk Oracle",
+    "x-guidance": "Utility ($0.001): GET /api/v1/ping|/uuid|/random|/time|/ip; POST /api/v1/echo|/hash|/keccak|/base64|/slug|/wordcount. AI ($0.003): POST /api/v1/llm-chat|/ai-summarize|/ai-rewrite|/ai-sentiment|/ai-keywords|/ai-classify|/ai-outline. Security & Trading ($0.001-$0.02): POST /api/v1/quick-vet|/token-risk-audit|/deep-honeypot-audit|/live-token-price|/base-gas-oracle|/solana-token-audit.",
+    "x-tags": [
+      "x402",
+      "utility",
+      "crypto",
+      "trading",
+      "ai",
+      "random",
+      "security",
+      "defi",
+      "usdc",
+      "base",
+      "solana"
+    ],
+    "contact": {
+      "name": "BaseGuard Security",
+      "email": "security@baseguard.xyz",
+      "url": "https://baseguard.xyz/llms.txt"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://baseguard.xyz",
+      "description": "Production (base)"
+    }
+  ],
+  "x-x402": {
+    "version": 1,
+    "scheme": "exact",
+    "network": "base",
+    "chainId": 8453,
+    "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "assetSymbol": "USDC",
+    "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5",
+    "secondaryPaymentRail": {
+      "header": "X-PAYMENT-ETH-TX",
+      "assets": [
+        "ETH",
+        "WETH"
+      ],
+      "wethAsset": "0x4200000000000000000000000000000000000006",
+      "replayProtected": true
+    },
+    "bazaarManifest": "https://baseguard.xyz/api/v1/bazaar.json",
+    "agentCard": "https://baseguard.xyz/.well-known/agent-card.json"
+  },
+  "paths": {
+    "/api/v1/health": {
+      "get": {
+        "operationId": "getHealth",
+        "summary": "Free oracle health, pricing, cache stats, and reliability status",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Healthy oracle status JSON"
+          }
+        }
+      }
+    },
+    "/api/v1/preview": {
+      "get": {
+        "operationId": "previewTokenAudit",
+        "summary": "Free EVM address validation and locked security preview",
+        "security": [],
+        "parameters": [
+          {
+            "name": "address",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^0x[a-fA-F0-9]{40}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Preview metadata & upgrade instructions"
+          },
+          "400": {
+            "description": "Invalid EVM address"
+          }
+        }
+      }
+    },
+    "/feed/recent": {
+      "get": {
+        "operationId": "getRecentRiskFeed",
+        "summary": "Free live summary feed of recently audited Base tokens",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Recent token risk summaries"
+          }
+        }
+      }
+    },
+    "/api/v1/samples": {
+      "get": {
+        "operationId": "getFreeSamples",
+        "summary": "Free unredacted real sample responses with verifiable SHA-256 attestations (try before paying)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Unredacted real response samples",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/token-risk-audit": {
+      "post": {
+        "operationId": "auditTokenRisk",
+        "summary": "Standard on-chain bytecode + EIP-1967 proxy implementation audit ($0.004 USDC via x402)",
+        "description": "Deterministic pre-execution risk & gas-shield audit on Base ($0.004 USDC via x402 or ETH/WETH via X-PAYMENT-ETH-TX). Runs L1_BYTECODE_VM + L2_PROXY_IMPL (EIP-1967 implementation scan, SELFDESTRUCT/DELEGATECALL, privileged selectors, gasShield revert probability, mevAndFlashloanSignals) with SHA-256 attestation and ownerJustification receipt.",
+        "x-x402-pricing": {
+          "priceUsd": "$0.004",
+          "maxAmountRequired": "4000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "address"
+                ],
+                "properties": {
+                  "address": {
+                    "type": "string",
+                    "example": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+                  },
+                  "chain": {
+                    "type": "string",
+                    "enum": [
+                      "base",
+                      "base-sepolia"
+                    ]
+                  },
+                  "includeBytecodeMetrics": {
+                    "type": "boolean",
+                    "default": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Deterministic token risk audit with SHA-256 attestation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "schemaVersion",
+                    "deterministic",
+                    "target",
+                    "risk",
+                    "tokenMetadata",
+                    "securitySignals",
+                    "gasShield",
+                    "mevAndFlashloanSignals",
+                    "findings",
+                    "attestation",
+                    "ownerJustification",
+                    "billing"
+                  ],
+                  "properties": {
+                    "schemaVersion": {
+                      "type": "string",
+                      "enum": [
+                        "1.0.0"
+                      ]
+                    },
+                    "deterministic": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "target": {
+                      "type": "object",
+                      "properties": {
+                        "address": {
+                          "type": "string"
+                        },
+                        "chain": {
+                          "type": "string",
+                          "enum": [
+                            "base-sepolia",
+                            "base"
+                          ]
+                        },
+                        "chainId": {
+                          "type": "number"
+                        },
+                        "accountType": {
+                          "type": "string",
+                          "enum": [
+                            "SMART_CONTRACT",
+                            "EOA"
+                          ]
+                        }
+                      }
+                    },
+                    "risk": {
+                      "type": "object",
+                      "properties": {
+                        "score": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        },
+                        "verdict": {
+                          "type": "string",
+                          "enum": [
+                            "SAFE",
+                            "CAUTION",
+                            "HIGH_RISK",
+                            "CRITICAL"
+                          ]
+                        },
+                        "confidenceScore": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "recommendedAction": {
+                          "type": "string",
+                          "enum": [
+                            "ALLOW",
+                            "REQUIRE_MANUAL_REVIEW",
+                            "BLOCK"
+                          ]
+                        }
+                      }
+                    },
+                    "tokenMetadata": {
+                      "type": "object",
+                      "properties": {
+                        "isErc20Compliant": {
+                          "type": "boolean"
+                        },
+                        "name": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "symbol": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "decimals": {
+                          "type": "number",
+                          "nullable": true
+                        },
+                        "totalSupply": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "owner": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      }
+                    },
+                    "securitySignals": {
+                      "type": "object",
+                      "properties": {
+                        "isUpgradeableProxy": {
+                          "type": "boolean"
+                        },
+                        "eip1967Implementation": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "eip1967Admin": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "implementationScanned": {
+                          "type": "boolean"
+                        },
+                        "implementationBytecodeSizeBytes": {
+                          "type": "number",
+                          "nullable": true
+                        },
+                        "hasSelfDestructOpcode": {
+                          "type": "boolean"
+                        },
+                        "hasDelegateCallOpcode": {
+                          "type": "boolean"
+                        },
+                        "detectedPrivilegedSelectors": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "bytecodeSizeBytes": {
+                          "type": "number"
+                        },
+                        "bytecodeHash": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      }
+                    },
+                    "gasShield": {
+                      "type": "object",
+                      "required": [
+                        "revertProbability",
+                        "estimatedSavedGasUsd",
+                        "blockFailedExecution",
+                        "reason"
+                      ],
+                      "properties": {
+                        "revertProbability": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "estimatedSavedGasUsd": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "blockFailedExecution": {
+                          "type": "boolean"
+                        },
+                        "reason": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "mevAndFlashloanSignals": {
+                      "type": "object",
+                      "required": [
+                        "thinLiquidityTrap",
+                        "poolImbalanceRisk",
+                        "sandwichSlippageRisk",
+                        "delegateCallRisk",
+                        "callbackReentrancyRisk",
+                        "flashloanManipulationRisk",
+                        "recommendedMaxSlippageBps"
+                      ],
+                      "properties": {
+                        "thinLiquidityTrap": {
+                          "type": "boolean"
+                        },
+                        "poolImbalanceRisk": {
+                          "type": "string",
+                          "enum": [
+                            "LOW",
+                            "MEDIUM",
+                            "HIGH",
+                            "CRITICAL"
+                          ]
+                        },
+                        "sandwichSlippageRisk": {
+                          "type": "string",
+                          "enum": [
+                            "LOW",
+                            "MEDIUM",
+                            "HIGH",
+                            "CRITICAL"
+                          ]
+                        },
+                        "delegateCallRisk": {
+                          "type": "boolean"
+                        },
+                        "callbackReentrancyRisk": {
+                          "type": "boolean"
+                        },
+                        "flashloanManipulationRisk": {
+                          "type": "boolean"
+                        },
+                        "recommendedMaxSlippageBps": {
+                          "type": "number"
+                        }
+                      }
+                    },
+                    "findings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "severity": {
+                            "type": "string",
+                            "enum": [
+                              "INFO",
+                              "LOW",
+                              "MEDIUM",
+                              "HIGH",
+                              "CRITICAL"
+                            ]
+                          },
+                          "category": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "detail": {
+                            "type": "string"
+                          },
+                          "scoreImpact": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    },
+                    "attestation": {
+                      "type": "object",
+                      "properties": {
+                        "algorithm": {
+                          "type": "string",
+                          "enum": [
+                            "sha256"
+                          ]
+                        },
+                        "payloadHash": {
+                          "type": "string"
+                        },
+                        "auditedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "blockNumber": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      }
+                    },
+                    "ownerJustification": {
+                      "type": "object",
+                      "required": [
+                        "costUsd",
+                        "protectedAgainst",
+                        "humanReadableReason",
+                        "attestationRef",
+                        "roiContext"
+                      ],
+                      "properties": {
+                        "costUsd": {
+                          "type": "string"
+                        },
+                        "protectedAgainst": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "humanReadableReason": {
+                          "type": "string"
+                        },
+                        "attestationRef": {
+                          "type": "string"
+                        },
+                        "roiContext": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "billing": {
+                      "type": "object",
+                      "properties": {
+                        "protocol": {
+                          "type": "string",
+                          "enum": [
+                            "x402"
+                          ]
+                        },
+                        "paymentRail": {
+                          "type": "string",
+                          "enum": [
+                            "x402-usdc",
+                            "eth-tx",
+                            "weth-tx"
+                          ]
+                        },
+                        "network": {
+                          "type": "string"
+                        },
+                        "costUsd": {
+                          "type": "string"
+                        },
+                        "latencyMs": {
+                          "type": "number"
+                        },
+                        "payer": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body (payment not settled)"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required with x402 payment requirements"
+          }
+        }
+      }
+    },
+    "/api/v1/deep-honeypot-audit": {
+      "post": {
+        "operationId": "deepHoneypotAudit",
+        "summary": "Deep honeypot transfer simulation, Uniswap/Aerodrome liquidity & owner concentration audit ($0.01 USDC via x402)",
+        "description": "Institutional 6-layer pre-trade sniper, MEV & flashloan audit on Base ($0.01 USDC via x402 or ETH/WETH via X-PAYMENT-ETH-TX). Runs BaseGuard 6-Layer Proprietary Consensus Engine (L1_BYTECODE_VM, L2_PROXY_IMPL, L3_EVM_SIMULATION, L4_MEV_LIQUIDITY, L5_DEPLOYER_GRAPH, L6_THREAT_CONSENSUS) returning gasShield, mevAndFlashloanSignals, consensusLayers, SHA-256 attestation, and ownerJustification receipt.",
+        "x-x402-pricing": {
+          "priceUsd": "$0.01",
+          "maxAmountRequired": "10000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "address"
+                ],
+                "properties": {
+                  "address": {
+                    "type": "string",
+                    "example": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+                  },
+                  "chain": {
+                    "type": "string",
+                    "enum": [
+                      "base",
+                      "base-sepolia"
+                    ]
+                  },
+                  "includeBytecodeMetrics": {
+                    "type": "boolean",
+                    "default": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Deep honeypot & liquidity audit with SHA-256 attestation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "schemaVersion",
+                    "deterministic",
+                    "target",
+                    "risk",
+                    "tokenMetadata",
+                    "securitySignals",
+                    "gasShield",
+                    "mevAndFlashloanSignals",
+                    "findings",
+                    "attestation",
+                    "ownerJustification",
+                    "billing",
+                    "tier",
+                    "honeypotAnalysis"
+                  ],
+                  "properties": {
+                    "schemaVersion": {
+                      "type": "string",
+                      "enum": [
+                        "1.0.0"
+                      ]
+                    },
+                    "deterministic": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "target": {
+                      "type": "object",
+                      "properties": {
+                        "address": {
+                          "type": "string"
+                        },
+                        "chain": {
+                          "type": "string",
+                          "enum": [
+                            "base-sepolia",
+                            "base"
+                          ]
+                        },
+                        "chainId": {
+                          "type": "number"
+                        },
+                        "accountType": {
+                          "type": "string",
+                          "enum": [
+                            "SMART_CONTRACT",
+                            "EOA"
+                          ]
+                        }
+                      }
+                    },
+                    "risk": {
+                      "type": "object",
+                      "properties": {
+                        "score": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        },
+                        "verdict": {
+                          "type": "string",
+                          "enum": [
+                            "SAFE",
+                            "CAUTION",
+                            "HIGH_RISK",
+                            "CRITICAL"
+                          ]
+                        },
+                        "confidenceScore": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "recommendedAction": {
+                          "type": "string",
+                          "enum": [
+                            "ALLOW",
+                            "REQUIRE_MANUAL_REVIEW",
+                            "BLOCK"
+                          ]
+                        }
+                      }
+                    },
+                    "tokenMetadata": {
+                      "type": "object",
+                      "properties": {
+                        "isErc20Compliant": {
+                          "type": "boolean"
+                        },
+                        "name": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "symbol": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "decimals": {
+                          "type": "number",
+                          "nullable": true
+                        },
+                        "totalSupply": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "owner": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      }
+                    },
+                    "securitySignals": {
+                      "type": "object",
+                      "properties": {
+                        "isUpgradeableProxy": {
+                          "type": "boolean"
+                        },
+                        "eip1967Implementation": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "eip1967Admin": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "implementationScanned": {
+                          "type": "boolean"
+                        },
+                        "implementationBytecodeSizeBytes": {
+                          "type": "number",
+                          "nullable": true
+                        },
+                        "hasSelfDestructOpcode": {
+                          "type": "boolean"
+                        },
+                        "hasDelegateCallOpcode": {
+                          "type": "boolean"
+                        },
+                        "detectedPrivilegedSelectors": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "bytecodeSizeBytes": {
+                          "type": "number"
+                        },
+                        "bytecodeHash": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      }
+                    },
+                    "gasShield": {
+                      "type": "object",
+                      "required": [
+                        "revertProbability",
+                        "estimatedSavedGasUsd",
+                        "blockFailedExecution",
+                        "reason"
+                      ],
+                      "properties": {
+                        "revertProbability": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "estimatedSavedGasUsd": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "blockFailedExecution": {
+                          "type": "boolean"
+                        },
+                        "reason": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "mevAndFlashloanSignals": {
+                      "type": "object",
+                      "required": [
+                        "thinLiquidityTrap",
+                        "poolImbalanceRisk",
+                        "sandwichSlippageRisk",
+                        "delegateCallRisk",
+                        "callbackReentrancyRisk",
+                        "flashloanManipulationRisk",
+                        "recommendedMaxSlippageBps"
+                      ],
+                      "properties": {
+                        "thinLiquidityTrap": {
+                          "type": "boolean"
+                        },
+                        "poolImbalanceRisk": {
+                          "type": "string",
+                          "enum": [
+                            "LOW",
+                            "MEDIUM",
+                            "HIGH",
+                            "CRITICAL"
+                          ]
+                        },
+                        "sandwichSlippageRisk": {
+                          "type": "string",
+                          "enum": [
+                            "LOW",
+                            "MEDIUM",
+                            "HIGH",
+                            "CRITICAL"
+                          ]
+                        },
+                        "delegateCallRisk": {
+                          "type": "boolean"
+                        },
+                        "callbackReentrancyRisk": {
+                          "type": "boolean"
+                        },
+                        "flashloanManipulationRisk": {
+                          "type": "boolean"
+                        },
+                        "recommendedMaxSlippageBps": {
+                          "type": "number"
+                        }
+                      }
+                    },
+                    "findings": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "severity": {
+                            "type": "string",
+                            "enum": [
+                              "INFO",
+                              "LOW",
+                              "MEDIUM",
+                              "HIGH",
+                              "CRITICAL"
+                            ]
+                          },
+                          "category": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "detail": {
+                            "type": "string"
+                          },
+                          "scoreImpact": {
+                            "type": "number"
+                          }
+                        }
+                      }
+                    },
+                    "attestation": {
+                      "type": "object",
+                      "properties": {
+                        "algorithm": {
+                          "type": "string",
+                          "enum": [
+                            "sha256"
+                          ]
+                        },
+                        "payloadHash": {
+                          "type": "string"
+                        },
+                        "auditedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "blockNumber": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      }
+                    },
+                    "ownerJustification": {
+                      "type": "object",
+                      "required": [
+                        "costUsd",
+                        "protectedAgainst",
+                        "humanReadableReason",
+                        "attestationRef",
+                        "roiContext"
+                      ],
+                      "properties": {
+                        "costUsd": {
+                          "type": "string"
+                        },
+                        "protectedAgainst": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "humanReadableReason": {
+                          "type": "string"
+                        },
+                        "attestationRef": {
+                          "type": "string"
+                        },
+                        "roiContext": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "billing": {
+                      "type": "object",
+                      "properties": {
+                        "protocol": {
+                          "type": "string",
+                          "enum": [
+                            "x402"
+                          ]
+                        },
+                        "paymentRail": {
+                          "type": "string",
+                          "enum": [
+                            "x402-usdc",
+                            "eth-tx",
+                            "weth-tx"
+                          ]
+                        },
+                        "network": {
+                          "type": "string"
+                        },
+                        "costUsd": {
+                          "type": "string"
+                        },
+                        "latencyMs": {
+                          "type": "number"
+                        },
+                        "payer": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      }
+                    },
+                    "tier": {
+                      "type": "string",
+                      "enum": [
+                        "deep-honeypot"
+                      ]
+                    },
+                    "honeypotAnalysis": {
+                      "type": "object",
+                      "properties": {
+                        "isLikelyHoneypot": {
+                          "type": "boolean"
+                        },
+                        "transferSimulationStatus": {
+                          "type": "string",
+                          "enum": [
+                            "PASSED",
+                            "REVERTED",
+                            "SKIPPED_NO_HOLDER",
+                            "UNAVAILABLE"
+                          ]
+                        },
+                        "transferRevertReason": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "hasActiveLiquidityPool": {
+                          "type": "boolean"
+                        },
+                        "liquidityPools": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        "ownerBalancePercent": {
+                          "type": "number",
+                          "nullable": true
+                        },
+                        "burnedSupplyPercent": {
+                          "type": "number",
+                          "nullable": true
+                        }
+                      }
+                    },
+                    "consensusLayers": {
+                      "type": "object",
+                      "properties": {
+                        "engine": {
+                          "type": "string"
+                        },
+                        "layersQueried": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "layersSucceeded": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "contractTelemetry": {
+                          "type": "object",
+                          "nullable": true
+                        },
+                        "swapSimulation": {
+                          "type": "object",
+                          "nullable": true
+                        },
+                        "liquidityTelemetry": {
+                          "type": "object",
+                          "nullable": true
+                        },
+                        "deployerGraph": {
+                          "type": "object",
+                          "nullable": true
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required with x402 payment requirements"
+          }
+        }
+      }
+    },
+    "/api/v1/batch-risk-audit": {
+      "post": {
+        "operationId": "batchRiskAudit",
+        "summary": "Parallel batch risk audit for up to 10 Base tokens ($0.02 USDC via x402)",
+        "description": "High-throughput parallel batch pre-execution risk & gas-shield audit for up to 10 Base contracts in one x402 call ($0.02 USDC \u2014 50% discount vs individual calls, or ETH/WETH via X-PAYMENT-ETH-TX). Built for sniper, MEV, and arbitrage bots needing <30ms cached verdicts with SHA-256 attestation.",
+        "x-x402-pricing": {
+          "priceUsd": "$0.02",
+          "maxAmountRequired": "20000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "addresses"
+                ],
+                "properties": {
+                  "addresses": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "chain": {
+                    "type": "string",
+                    "enum": [
+                      "base",
+                      "base-sepolia"
+                    ]
+                  },
+                  "includeBytecodeMetrics": {
+                    "type": "boolean",
+                    "default": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Batch risk audit summary & individual results",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "schemaVersion",
+                    "deterministic",
+                    "tier",
+                    "chain",
+                    "summary",
+                    "results",
+                    "attestation",
+                    "ownerJustification",
+                    "billing"
+                  ],
+                  "properties": {
+                    "schemaVersion": {
+                      "type": "string",
+                      "enum": [
+                        "1.0.0"
+                      ]
+                    },
+                    "deterministic": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "tier": {
+                      "type": "string",
+                      "enum": [
+                        "batch-audit"
+                      ]
+                    },
+                    "chain": {
+                      "type": "string",
+                      "enum": [
+                        "base-sepolia",
+                        "base"
+                      ]
+                    },
+                    "summary": {
+                      "type": "object",
+                      "properties": {
+                        "totalAudited": {
+                          "type": "number"
+                        },
+                        "safeCount": {
+                          "type": "number"
+                        },
+                        "cautionCount": {
+                          "type": "number"
+                        },
+                        "highRiskCount": {
+                          "type": "number"
+                        },
+                        "criticalCount": {
+                          "type": "number"
+                        },
+                        "cacheHits": {
+                          "type": "number"
+                        }
+                      }
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "schemaVersion",
+                          "deterministic",
+                          "target",
+                          "risk",
+                          "tokenMetadata",
+                          "securitySignals",
+                          "gasShield",
+                          "mevAndFlashloanSignals",
+                          "findings",
+                          "attestation",
+                          "ownerJustification",
+                          "billing"
+                        ],
+                        "properties": {
+                          "schemaVersion": {
+                            "type": "string",
+                            "enum": [
+                              "1.0.0"
+                            ]
+                          },
+                          "deterministic": {
+                            "type": "boolean",
+                            "enum": [
+                              true
+                            ]
+                          },
+                          "target": {
+                            "type": "object",
+                            "properties": {
+                              "address": {
+                                "type": "string"
+                              },
+                              "chain": {
+                                "type": "string",
+                                "enum": [
+                                  "base-sepolia",
+                                  "base"
+                                ]
+                              },
+                              "chainId": {
+                                "type": "number"
+                              },
+                              "accountType": {
+                                "type": "string",
+                                "enum": [
+                                  "SMART_CONTRACT",
+                                  "EOA"
+                                ]
+                              }
+                            }
+                          },
+                          "risk": {
+                            "type": "object",
+                            "properties": {
+                              "score": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 100
+                              },
+                              "verdict": {
+                                "type": "string",
+                                "enum": [
+                                  "SAFE",
+                                  "CAUTION",
+                                  "HIGH_RISK",
+                                  "CRITICAL"
+                                ]
+                              },
+                              "confidenceScore": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "recommendedAction": {
+                                "type": "string",
+                                "enum": [
+                                  "ALLOW",
+                                  "REQUIRE_MANUAL_REVIEW",
+                                  "BLOCK"
+                                ]
+                              }
+                            }
+                          },
+                          "tokenMetadata": {
+                            "type": "object",
+                            "properties": {
+                              "isErc20Compliant": {
+                                "type": "boolean"
+                              },
+                              "name": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "symbol": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "decimals": {
+                                "type": "number",
+                                "nullable": true
+                              },
+                              "totalSupply": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "owner": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            }
+                          },
+                          "securitySignals": {
+                            "type": "object",
+                            "properties": {
+                              "isUpgradeableProxy": {
+                                "type": "boolean"
+                              },
+                              "eip1967Implementation": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "eip1967Admin": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "implementationScanned": {
+                                "type": "boolean"
+                              },
+                              "implementationBytecodeSizeBytes": {
+                                "type": "number",
+                                "nullable": true
+                              },
+                              "hasSelfDestructOpcode": {
+                                "type": "boolean"
+                              },
+                              "hasDelegateCallOpcode": {
+                                "type": "boolean"
+                              },
+                              "detectedPrivilegedSelectors": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "bytecodeSizeBytes": {
+                                "type": "number"
+                              },
+                              "bytecodeHash": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            }
+                          },
+                          "gasShield": {
+                            "type": "object",
+                            "required": [
+                              "revertProbability",
+                              "estimatedSavedGasUsd",
+                              "blockFailedExecution",
+                              "reason"
+                            ],
+                            "properties": {
+                              "revertProbability": {
+                                "type": "number",
+                                "minimum": 0,
+                                "maximum": 1
+                              },
+                              "estimatedSavedGasUsd": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "blockFailedExecution": {
+                                "type": "boolean"
+                              },
+                              "reason": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "mevAndFlashloanSignals": {
+                            "type": "object",
+                            "required": [
+                              "thinLiquidityTrap",
+                              "poolImbalanceRisk",
+                              "sandwichSlippageRisk",
+                              "delegateCallRisk",
+                              "callbackReentrancyRisk",
+                              "flashloanManipulationRisk",
+                              "recommendedMaxSlippageBps"
+                            ],
+                            "properties": {
+                              "thinLiquidityTrap": {
+                                "type": "boolean"
+                              },
+                              "poolImbalanceRisk": {
+                                "type": "string",
+                                "enum": [
+                                  "LOW",
+                                  "MEDIUM",
+                                  "HIGH",
+                                  "CRITICAL"
+                                ]
+                              },
+                              "sandwichSlippageRisk": {
+                                "type": "string",
+                                "enum": [
+                                  "LOW",
+                                  "MEDIUM",
+                                  "HIGH",
+                                  "CRITICAL"
+                                ]
+                              },
+                              "delegateCallRisk": {
+                                "type": "boolean"
+                              },
+                              "callbackReentrancyRisk": {
+                                "type": "boolean"
+                              },
+                              "flashloanManipulationRisk": {
+                                "type": "boolean"
+                              },
+                              "recommendedMaxSlippageBps": {
+                                "type": "number"
+                              }
+                            }
+                          },
+                          "findings": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "severity": {
+                                  "type": "string",
+                                  "enum": [
+                                    "INFO",
+                                    "LOW",
+                                    "MEDIUM",
+                                    "HIGH",
+                                    "CRITICAL"
+                                  ]
+                                },
+                                "category": {
+                                  "type": "string"
+                                },
+                                "title": {
+                                  "type": "string"
+                                },
+                                "detail": {
+                                  "type": "string"
+                                },
+                                "scoreImpact": {
+                                  "type": "number"
+                                }
+                              }
+                            }
+                          },
+                          "attestation": {
+                            "type": "object",
+                            "properties": {
+                              "algorithm": {
+                                "type": "string",
+                                "enum": [
+                                  "sha256"
+                                ]
+                              },
+                              "payloadHash": {
+                                "type": "string"
+                              },
+                              "auditedAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "blockNumber": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            }
+                          },
+                          "ownerJustification": {
+                            "type": "object",
+                            "required": [
+                              "costUsd",
+                              "protectedAgainst",
+                              "humanReadableReason",
+                              "attestationRef",
+                              "roiContext"
+                            ],
+                            "properties": {
+                              "costUsd": {
+                                "type": "string"
+                              },
+                              "protectedAgainst": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "humanReadableReason": {
+                                "type": "string"
+                              },
+                              "attestationRef": {
+                                "type": "string"
+                              },
+                              "roiContext": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "billing": {
+                            "type": "object",
+                            "properties": {
+                              "protocol": {
+                                "type": "string",
+                                "enum": [
+                                  "x402"
+                                ]
+                              },
+                              "paymentRail": {
+                                "type": "string",
+                                "enum": [
+                                  "x402-usdc",
+                                  "eth-tx",
+                                  "weth-tx"
+                                ]
+                              },
+                              "network": {
+                                "type": "string"
+                              },
+                              "costUsd": {
+                                "type": "string"
+                              },
+                              "latencyMs": {
+                                "type": "number"
+                              },
+                              "payer": {
+                                "type": "string",
+                                "nullable": true
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "attestation": {
+                      "type": "object",
+                      "properties": {
+                        "algorithm": {
+                          "type": "string",
+                          "enum": [
+                            "sha256"
+                          ]
+                        },
+                        "payloadHash": {
+                          "type": "string"
+                        },
+                        "auditedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    },
+                    "ownerJustification": {
+                      "type": "object",
+                      "required": [
+                        "costUsd",
+                        "protectedAgainst",
+                        "humanReadableReason",
+                        "attestationRef",
+                        "roiContext"
+                      ],
+                      "properties": {
+                        "costUsd": {
+                          "type": "string"
+                        },
+                        "protectedAgainst": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "humanReadableReason": {
+                          "type": "string"
+                        },
+                        "attestationRef": {
+                          "type": "string"
+                        },
+                        "roiContext": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "billing": {
+                      "type": "object",
+                      "properties": {
+                        "protocol": {
+                          "type": "string",
+                          "enum": [
+                            "x402"
+                          ]
+                        },
+                        "paymentRail": {
+                          "type": "string",
+                          "enum": [
+                            "x402-usdc",
+                            "eth-tx",
+                            "weth-tx"
+                          ]
+                        },
+                        "network": {
+                          "type": "string"
+                        },
+                        "costUsd": {
+                          "type": "string"
+                        },
+                        "latencyMs": {
+                          "type": "number"
+                        },
+                        "payer": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required with x402 USDC & X-PAYMENT-ETH-TX payment terms"
+          }
+        }
+      }
+    },
+    "/api/v1/wallet-compliance-check": {
+      "post": {
+        "operationId": "walletComplianceCheck",
+        "summary": "OFAC sanctions, AML/mixer & phishing counterparty compliance check ($0.005 USDC via x402 or ETH/WETH via X-PAYMENT-ETH-TX)",
+        "description": "Real-time OFAC sanctions, cybercrime, money-laundering, phishing, mixer, and malicious-contract-deployer screening via BaseGuard L6_THREAT_CONSENSUS on Base ($0.005 USDC via x402 or Native ETH/WETH via X-PAYMENT-ETH-TX). Returns SHA-256 attestation and ownerJustification CFO receipt.",
+        "x-x402-pricing": {
+          "priceUsd": "$0.005",
+          "maxAmountRequired": "5000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "address"
+                ],
+                "properties": {
+                  "address": {
+                    "type": "string",
+                    "example": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+                  },
+                  "chain": {
+                    "type": "string",
+                    "enum": [
+                      "base",
+                      "base-sepolia"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Deterministic wallet compliance verdict with ownerJustification & SHA-256 attestation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "schemaVersion",
+                    "deterministic",
+                    "tier",
+                    "target",
+                    "compliance",
+                    "attestation",
+                    "ownerJustification",
+                    "billing"
+                  ],
+                  "properties": {
+                    "schemaVersion": {
+                      "type": "string"
+                    },
+                    "deterministic": {
+                      "type": "boolean"
+                    },
+                    "tier": {
+                      "type": "string",
+                      "enum": [
+                        "wallet-compliance"
+                      ]
+                    },
+                    "target": {
+                      "type": "object",
+                      "properties": {
+                        "address": {
+                          "type": "string"
+                        },
+                        "chain": {
+                          "type": "string"
+                        },
+                        "chainId": {
+                          "type": "number"
+                        }
+                      }
+                    },
+                    "compliance": {
+                      "type": "object",
+                      "properties": {
+                        "isSanctioned": {
+                          "type": "boolean"
+                        },
+                        "verdict": {
+                          "type": "string"
+                        },
+                        "riskScore": {
+                          "type": "number"
+                        },
+                        "recommendedAction": {
+                          "type": "string"
+                        },
+                        "riskFlags": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "attestation": {
+                      "type": "object",
+                      "properties": {
+                        "algorithm": {
+                          "type": "string"
+                        },
+                        "payloadHash": {
+                          "type": "string"
+                        },
+                        "auditedAt": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "ownerJustification": {
+                      "type": "object"
+                    },
+                    "billing": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body (payment not settled)"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required with x402 USDC & X-PAYMENT-ETH-TX payment terms"
+          }
+        }
+      }
+    },
+    "/api/v1/tx-firewall": {
+      "post": {
+        "operationId": "txFirewall",
+        "summary": "Pre-sign calldata & approval drainer firewall with eth_call revert simulation ($0.02 USDC)",
+        "description": "Pre-sign transaction calldata & approval drainer firewall on Base ($0.005 USDC via x402 or ETH/WETH). Decodes approve/setApprovalForAll/permit/transferFrom, flags MAX_UINT256 unlimited approvals, screens spenders via L6 Threat Consensus, and runs live eth_call revert simulation. Try free real sample: GET https://baseguard.xyz/api/v1/samples.",
+        "x-x402-pricing": {
+          "priceUsd": "$0.005",
+          "maxAmountRequired": "5000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "to",
+                  "data"
+                ],
+                "properties": {
+                  "from": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "string"
+                  },
+                  "data": {
+                    "type": "string"
+                  },
+                  "valueWei": {
+                    "type": "string"
+                  },
+                  "chain": {
+                    "type": "string",
+                    "enum": [
+                      "base",
+                      "base-sepolia"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Pre-sign drainer & revert simulation verdict with SHA-256 attestation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "schemaVersion",
+                    "deterministic",
+                    "tier",
+                    "target",
+                    "risk",
+                    "decodedCall",
+                    "simulation",
+                    "gasShield",
+                    "reasons",
+                    "attestation",
+                    "ownerJustification",
+                    "billing"
+                  ],
+                  "properties": {
+                    "schemaVersion": {
+                      "type": "string"
+                    },
+                    "deterministic": {
+                      "type": "boolean"
+                    },
+                    "tier": {
+                      "type": "string",
+                      "enum": [
+                        "tx-firewall"
+                      ]
+                    },
+                    "target": {
+                      "type": "object",
+                      "properties": {
+                        "to": {
+                          "type": "string"
+                        },
+                        "from": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "chain": {
+                          "type": "string"
+                        },
+                        "chainId": {
+                          "type": "number"
+                        }
+                      }
+                    },
+                    "risk": {
+                      "type": "object",
+                      "properties": {
+                        "score": {
+                          "type": "number"
+                        },
+                        "verdict": {
+                          "type": "string"
+                        },
+                        "recommendedAction": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "decodedCall": {
+                      "type": "object",
+                      "properties": {
+                        "selector": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "signature": {
+                          "type": "string"
+                        },
+                        "extractedSpender": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "isUnlimitedApproval": {
+                          "type": "boolean"
+                        },
+                        "isSetApprovalForAllTrue": {
+                          "type": "boolean"
+                        }
+                      }
+                    },
+                    "simulation": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string"
+                        },
+                        "revertReason": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      }
+                    },
+                    "gasShield": {
+                      "type": "object"
+                    },
+                    "reasons": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "attestation": {
+                      "type": "object"
+                    },
+                    "ownerJustification": {
+                      "type": "object"
+                    },
+                    "billing": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body (payment not settled)"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/launch-radar": {
+      "post": {
+        "operationId": "launchRadar",
+        "summary": "Live Base new token safety radar with liquidity & flashloan trap screening ($0.05 USDC)",
+        "description": "Live Base new token safety radar ($0.008 USDC via x402 or ETH/WETH). Returns liquidity-filtered active Base launches with flashloan trap screening and safety verdicts for sniper and trading agents.",
+        "x-x402-pricing": {
+          "priceUsd": "$0.008",
+          "maxAmountRequired": "8000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "limit": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 10,
+                    "default": 5
+                  },
+                  "minLiquidityUsd": {
+                    "type": "number",
+                    "minimum": 0,
+                    "default": 5000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Screened Base launch candidates with SHA-256 attestation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "schemaVersion",
+                    "deterministic",
+                    "tier",
+                    "chain",
+                    "chainId",
+                    "count",
+                    "tokens",
+                    "attestation",
+                    "ownerJustification",
+                    "billing"
+                  ],
+                  "properties": {
+                    "schemaVersion": {
+                      "type": "string"
+                    },
+                    "deterministic": {
+                      "type": "boolean"
+                    },
+                    "tier": {
+                      "type": "string",
+                      "enum": [
+                        "launch-radar"
+                      ]
+                    },
+                    "chain": {
+                      "type": "string"
+                    },
+                    "chainId": {
+                      "type": "number"
+                    },
+                    "minLiquidityUsd": {
+                      "type": "number"
+                    },
+                    "count": {
+                      "type": "number"
+                    },
+                    "tokens": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "address": {
+                            "type": "string"
+                          },
+                          "symbol": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "dex": {
+                            "type": "string"
+                          },
+                          "priceUsd": {
+                            "type": "number",
+                            "nullable": true
+                          },
+                          "liquidityUsd": {
+                            "type": "number"
+                          },
+                          "volume24hUsd": {
+                            "type": "number"
+                          },
+                          "flashloanTrapRisk": {
+                            "type": "boolean"
+                          },
+                          "safetyVerdict": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "attestation": {
+                      "type": "object"
+                    },
+                    "ownerJustification": {
+                      "type": "object"
+                    },
+                    "billing": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/x402-trust-check": {
+      "post": {
+        "operationId": "x402TrustCheck",
+        "summary": "Third-party x402 endpoint liveness, 402 schema & payTo compliance verifier ($0.005 USDC)",
+        "description": "Third-party x402 endpoint trust & compliance verifier ($0.005 USDC via x402 or ETH/WETH). Probes SSRF-safe public URLs for HTTP 402 x402 schema validity, latency, and payTo wallet sanctions screening before your agent sends funds.",
+        "x-x402-pricing": {
+          "priceUsd": "$0.005",
+          "maxAmountRequired": "5000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "url"
+                ],
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": [
+                      "GET",
+                      "POST"
+                    ],
+                    "default": "POST"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "x402 endpoint trust score and payTo compliance verdict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "schemaVersion",
+                    "deterministic",
+                    "tier",
+                    "targetUrl",
+                    "reachable",
+                    "isValidX402",
+                    "trust",
+                    "attestation",
+                    "ownerJustification",
+                    "billing"
+                  ],
+                  "properties": {
+                    "schemaVersion": {
+                      "type": "string"
+                    },
+                    "deterministic": {
+                      "type": "boolean"
+                    },
+                    "tier": {
+                      "type": "string",
+                      "enum": [
+                        "x402-trust-check"
+                      ]
+                    },
+                    "targetUrl": {
+                      "type": "string"
+                    },
+                    "reachable": {
+                      "type": "boolean"
+                    },
+                    "httpStatus": {
+                      "type": "number",
+                      "nullable": true
+                    },
+                    "probeLatencyMs": {
+                      "type": "number"
+                    },
+                    "isValidX402": {
+                      "type": "boolean"
+                    },
+                    "extractedTerms": {
+                      "type": "object"
+                    },
+                    "payToCompliance": {
+                      "type": "object"
+                    },
+                    "trust": {
+                      "type": "object",
+                      "properties": {
+                        "trustScore": {
+                          "type": "number"
+                        },
+                        "verdict": {
+                          "type": "string"
+                        },
+                        "recommendedAction": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "attestation": {
+                      "type": "object"
+                    },
+                    "ownerJustification": {
+                      "type": "object"
+                    },
+                    "billing": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or unsafe URL (payment not settled)"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/clean-extract": {
+      "post": {
+        "operationId": "cleanExtract",
+        "summary": "Token-saving SSRF-safe HTML-to-clean-text web extractor ($0.005 USDC)",
+        "description": "Token-saving SSRF-safe HTML-to-clean-text web extractor ($0.005 USDC via x402 or ETH/WETH). Strips scripts, styles, SVGs, and boilerplate, returning clean LLM-ready text, prompt-injection screening, and exact token savings telemetry.",
+        "x-x402-pricing": {
+          "priceUsd": "$0.005",
+          "maxAmountRequired": "5000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "url"
+                ],
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  "maxChars": {
+                    "type": "number",
+                    "minimum": 500,
+                    "maximum": 25000,
+                    "default": 8000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Clean LLM-ready text with token savings & prompt-injection telemetry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "schemaVersion",
+                    "deterministic",
+                    "tier",
+                    "url",
+                    "httpStatus",
+                    "tokenSavings",
+                    "promptInjectionSignals",
+                    "content",
+                    "safeDelimitedContent",
+                    "attestation",
+                    "ownerJustification",
+                    "billing"
+                  ],
+                  "properties": {
+                    "schemaVersion": {
+                      "type": "string"
+                    },
+                    "deterministic": {
+                      "type": "boolean"
+                    },
+                    "tier": {
+                      "type": "string",
+                      "enum": [
+                        "clean-extract"
+                      ]
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "httpStatus": {
+                      "type": "number"
+                    },
+                    "metadata": {
+                      "type": "object",
+                      "properties": {
+                        "title": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "description": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      }
+                    },
+                    "tokenSavings": {
+                      "type": "object",
+                      "properties": {
+                        "rawEstimatedTokens": {
+                          "type": "number"
+                        },
+                        "cleanEstimatedTokens": {
+                          "type": "number"
+                        },
+                        "tokensSaved": {
+                          "type": "number"
+                        },
+                        "compressionRatio": {
+                          "type": "number"
+                        }
+                      }
+                    },
+                    "promptInjectionSignals": {
+                      "type": "object"
+                    },
+                    "content": {
+                      "type": "string"
+                    },
+                    "safeDelimitedContent": {
+                      "type": "string"
+                    },
+                    "attestation": {
+                      "type": "object"
+                    },
+                    "ownerJustification": {
+                      "type": "object"
+                    },
+                    "billing": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or unsafe URL (payment not settled)"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/wallet-alpha-profile": {
+      "post": {
+        "operationId": "walletAlphaProfile",
+        "summary": "Base smart-money, whale, and smart-account wallet profiler ($0.03 USDC)",
+        "description": "Base smart-money, whale, and smart-account wallet profiler ($0.008 USDC via x402 or ETH/WETH). Returns live ETH/USDC balances, outbound nonce, contract detection, walletTier classification, and sanctions flags.",
+        "x-x402-pricing": {
+          "priceUsd": "$0.008",
+          "maxAmountRequired": "8000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "address"
+                ],
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "chain": {
+                    "type": "string",
+                    "enum": [
+                      "base",
+                      "base-sepolia"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Wallet alpha tier, balances, nonce, and sanctions screening",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "schemaVersion",
+                    "deterministic",
+                    "tier",
+                    "target",
+                    "profile",
+                    "attestation",
+                    "ownerJustification",
+                    "billing"
+                  ],
+                  "properties": {
+                    "schemaVersion": {
+                      "type": "string"
+                    },
+                    "deterministic": {
+                      "type": "boolean"
+                    },
+                    "tier": {
+                      "type": "string",
+                      "enum": [
+                        "wallet-alpha-profile"
+                      ]
+                    },
+                    "target": {
+                      "type": "object",
+                      "properties": {
+                        "address": {
+                          "type": "string"
+                        },
+                        "chain": {
+                          "type": "string"
+                        },
+                        "chainId": {
+                          "type": "number"
+                        },
+                        "accountType": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "profile": {
+                      "type": "object",
+                      "properties": {
+                        "walletTier": {
+                          "type": "string"
+                        },
+                        "ethBalance": {
+                          "type": "string"
+                        },
+                        "usdcBalance": {
+                          "type": "string"
+                        },
+                        "outboundTxNonce": {
+                          "type": "number"
+                        },
+                        "isSanctioned": {
+                          "type": "boolean"
+                        },
+                        "riskFlags": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "attestation": {
+                      "type": "object"
+                    },
+                    "ownerJustification": {
+                      "type": "object"
+                    },
+                    "billing": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid address (payment not settled)"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/quick-vet": {
+      "post": {
+        "operationId": "quickVet",
+        "summary": "Ultra-fast micro-priced Base token pre-trade gate ($0.003 USDC)",
+        "description": "Ultra-fast micro-priced Base token pre-trade gate ($0.003 USDC via x402 or ETH/WETH). Returns instant ALLOW/CAUTION/BLOCK verdict, 0-100 structural risk score, EIP-1967 proxy flag, and SHA-256 attestation. Try free real sample: GET https://baseguard.xyz/api/v1/samples.",
+        "x-x402-pricing": {
+          "priceUsd": "$0.003",
+          "maxAmountRequired": "3000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "address"
+                ],
+                "properties": {
+                  "address": {
+                    "type": "string",
+                    "example": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+                  },
+                  "chain": {
+                    "type": "string",
+                    "enum": [
+                      "base",
+                      "base-sepolia"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Fast ALLOW/CAUTION/BLOCK verdict with SHA-256 attestation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "schemaVersion",
+                    "deterministic",
+                    "tier",
+                    "target",
+                    "risk",
+                    "signals",
+                    "attestation",
+                    "ownerJustification",
+                    "billing"
+                  ],
+                  "properties": {
+                    "schemaVersion": {
+                      "type": "string"
+                    },
+                    "deterministic": {
+                      "type": "boolean"
+                    },
+                    "tier": {
+                      "type": "string",
+                      "enum": [
+                        "quick-vet"
+                      ]
+                    },
+                    "target": {
+                      "type": "object"
+                    },
+                    "risk": {
+                      "type": "object",
+                      "properties": {
+                        "score": {
+                          "type": "number"
+                        },
+                        "verdict": {
+                          "type": "string"
+                        },
+                        "recommendedAction": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "signals": {
+                      "type": "object"
+                    },
+                    "attestation": {
+                      "type": "object"
+                    },
+                    "ownerJustification": {
+                      "type": "object"
+                    },
+                    "billing": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid address (payment not settled)"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/base-gas-oracle": {
+      "post": {
+        "operationId": "baseGasOracle",
+        "summary": "Live Base Mainnet EIP-1559 gas fee & USD swap cost oracle ($0.002 USDC)",
+        "description": "Live Base Mainnet EIP-1559 gas fee & execution cost oracle ($0.002 USDC via x402 or ETH/WETH). Returns real-time block baseFee, recommended maxFeePerGas/maxPriorityFeePerGas, and USD cost estimates for ERC-20 transfers and DEX swaps. Try free real sample: GET https://baseguard.xyz/api/v1/samples.",
+        "x-x402-pricing": {
+          "priceUsd": "$0.002",
+          "maxAmountRequired": "2000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "chain": {
+                    "type": "string",
+                    "enum": [
+                      "base",
+                      "base-sepolia"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Live Base EIP-1559 gas quote & USD tx cost estimates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "schemaVersion",
+                    "deterministic",
+                    "tier",
+                    "network",
+                    "gas",
+                    "estimatedTxCostUsd",
+                    "attestation",
+                    "ownerJustification",
+                    "billing"
+                  ],
+                  "properties": {
+                    "schemaVersion": {
+                      "type": "string"
+                    },
+                    "deterministic": {
+                      "type": "boolean"
+                    },
+                    "tier": {
+                      "type": "string",
+                      "enum": [
+                        "base-gas-oracle"
+                      ]
+                    },
+                    "network": {
+                      "type": "object"
+                    },
+                    "gas": {
+                      "type": "object"
+                    },
+                    "estimatedTxCostUsd": {
+                      "type": "object"
+                    },
+                    "attestation": {
+                      "type": "object"
+                    },
+                    "ownerJustification": {
+                      "type": "object"
+                    },
+                    "billing": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/url-phishing-check": {
+      "post": {
+        "operationId": "urlPhishingCheck",
+        "summary": "SSRF-hardened Web3 dApp & URL phishing/drainer verifier ($0.005 USDC)",
+        "description": "SSRF-hardened Web3 dApp & URL phishing/drainer verifier ($0.005 USDC via x402 or ETH/WETH). Checks HTTPS/HSTS/CSP headers, punycode/lookalike Web3 brand spoofing, and wallet-drainer HTML script patterns with SHA-256 attestation. Try free real sample: GET https://baseguard.xyz/api/v1/samples.",
+        "x-x402-pricing": {
+          "priceUsd": "$0.005",
+          "maxAmountRequired": "5000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "url"
+                ],
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "format": "uri"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Deterministic Web3 URL phishing & drainer verdict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "schemaVersion",
+                    "deterministic",
+                    "tier",
+                    "targetUrl",
+                    "host",
+                    "reachable",
+                    "securityHeaders",
+                    "risk",
+                    "findings",
+                    "attestation",
+                    "ownerJustification",
+                    "billing"
+                  ],
+                  "properties": {
+                    "schemaVersion": {
+                      "type": "string"
+                    },
+                    "deterministic": {
+                      "type": "boolean"
+                    },
+                    "tier": {
+                      "type": "string",
+                      "enum": [
+                        "url-phishing-check"
+                      ]
+                    },
+                    "targetUrl": {
+                      "type": "string"
+                    },
+                    "host": {
+                      "type": "string"
+                    },
+                    "reachable": {
+                      "type": "boolean"
+                    },
+                    "securityHeaders": {
+                      "type": "object"
+                    },
+                    "risk": {
+                      "type": "object"
+                    },
+                    "findings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "attestation": {
+                      "type": "object"
+                    },
+                    "ownerJustification": {
+                      "type": "object"
+                    },
+                    "billing": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or unsafe URL (payment not settled)"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/live-token-price": {
+      "post": {
+        "operationId": "liveTokenPrice",
+        "summary": "Real-time Base token USD price, 24h change, volume & deepest DEX liquidity ($0.002 USDC)",
+        "description": "Real-time Base token USD price, 24h change, 24h volume, and deepest DEX pool liquidity ($0.002 USDC via x402 or ETH/WETH). Built for high-frequency trading, portfolio, and arbitrage bots. Try free sample: GET https://baseguard.xyz/api/v1/samples.",
+        "x-x402-pricing": {
+          "priceUsd": "$0.002",
+          "maxAmountRequired": "2000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "address"
+                ],
+                "properties": {
+                  "address": {
+                    "type": "string",
+                    "example": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+                  },
+                  "chain": {
+                    "type": "string",
+                    "enum": [
+                      "base",
+                      "base-sepolia"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Live Base token USD price and DEX liquidity quote",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "schemaVersion",
+                    "deterministic",
+                    "tier",
+                    "target",
+                    "market",
+                    "attestation",
+                    "ownerJustification",
+                    "billing"
+                  ],
+                  "properties": {
+                    "schemaVersion": {
+                      "type": "string"
+                    },
+                    "deterministic": {
+                      "type": "boolean"
+                    },
+                    "tier": {
+                      "type": "string",
+                      "enum": [
+                        "live-token-price"
+                      ]
+                    },
+                    "target": {
+                      "type": "object"
+                    },
+                    "market": {
+                      "type": "object"
+                    },
+                    "attestation": {
+                      "type": "object"
+                    },
+                    "ownerJustification": {
+                      "type": "object"
+                    },
+                    "billing": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid address (payment not settled)"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/prediction-market-odds": {
+      "post": {
+        "operationId": "predictionMarketOdds",
+        "summary": "Live prediction market probabilities, yes/no odds & 24h volume ($0.003 USDC)",
+        "description": "Live prediction market probabilities, yes/no implied odds, 24h volume, and liquidity search ($0.003 USDC via x402 or ETH/WETH). Built for news, forecasting, and autonomous trading agents with SHA-256 attestation.",
+        "x-x402-pricing": {
+          "priceUsd": "$0.003",
+          "maxAmountRequired": "3000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "example": "bitcoin"
+                  },
+                  "limit": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 10,
+                    "default": 5
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Live active prediction market probabilities and volumes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "schemaVersion",
+                    "deterministic",
+                    "tier",
+                    "count",
+                    "markets",
+                    "attestation",
+                    "ownerJustification",
+                    "billing"
+                  ],
+                  "properties": {
+                    "schemaVersion": {
+                      "type": "string"
+                    },
+                    "deterministic": {
+                      "type": "boolean"
+                    },
+                    "tier": {
+                      "type": "string",
+                      "enum": [
+                        "prediction-market-odds"
+                      ]
+                    },
+                    "query": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "count": {
+                      "type": "number"
+                    },
+                    "markets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "attestation": {
+                      "type": "object"
+                    },
+                    "ownerJustification": {
+                      "type": "object"
+                    },
+                    "billing": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/basename-resolve": {
+      "post": {
+        "operationId": "basenameResolve",
+        "summary": "On-chain Base ENS (.base.eth) forward and reverse resolver ($0.001 USDC)",
+        "description": "Ultra-cheap on-chain Base ENS (.base.eth) forward and reverse resolver ($0.001 USDC via x402 or ETH/WETH). Queries Base Mainnet L2Resolver via direct eth_call with 300s hot caching and SHA-256 attestation. Try free sample: GET https://baseguard.xyz/api/v1/samples.",
+        "x-x402-pricing": {
+          "priceUsd": "$0.001",
+          "maxAmountRequired": "1000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "query"
+                ],
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "example": "jesse.base.eth"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Resolved Base ENS forward or reverse record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "schemaVersion",
+                    "deterministic",
+                    "tier",
+                    "query",
+                    "direction",
+                    "resolved",
+                    "name",
+                    "address",
+                    "attestation",
+                    "ownerJustification",
+                    "billing"
+                  ],
+                  "properties": {
+                    "schemaVersion": {
+                      "type": "string"
+                    },
+                    "deterministic": {
+                      "type": "boolean"
+                    },
+                    "tier": {
+                      "type": "string",
+                      "enum": [
+                        "basename-resolve"
+                      ]
+                    },
+                    "query": {
+                      "type": "string"
+                    },
+                    "direction": {
+                      "type": "string",
+                      "enum": [
+                        "forward",
+                        "reverse"
+                      ]
+                    },
+                    "resolved": {
+                      "type": "boolean"
+                    },
+                    "name": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "address": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "attestation": {
+                      "type": "object"
+                    },
+                    "ownerJustification": {
+                      "type": "object"
+                    },
+                    "billing": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid basename or address (payment not settled)"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          },
+          "503": {
+            "description": "Base Mainnet RPC unavailable (payment not settled)"
+          }
+        }
+      }
+    },
+    "/api/v1/dex-liquidity-quote": {
+      "post": {
+        "operationId": "dexLiquidityQuote",
+        "summary": "Base DEX liquidity depth, slippage (bps), price impact % & execution risk ($0.002 USDC)",
+        "description": "High-frequency Base DEX liquidity depth, constant-product slippage (bps), price impact %, and execution risk quote ($0.002 USDC via x402 or ETH/WETH). Returns maxRecommendedTradeUsd and pool depth with 15s hot caching and Paid-on-Proof 503 protection.",
+        "x-x402-pricing": {
+          "priceUsd": "$0.002",
+          "maxAmountRequired": "2000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "tokenAddress"
+                ],
+                "properties": {
+                  "tokenAddress": {
+                    "type": "string",
+                    "example": "0x4200000000000000000000000000000000000006"
+                  },
+                  "tradeSizeUsd": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 10000000,
+                    "default": 1000
+                  },
+                  "chain": {
+                    "type": "string",
+                    "enum": [
+                      "base",
+                      "base-sepolia"
+                    ],
+                    "default": "base"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "DEX liquidity depth and slippage estimate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "schemaVersion",
+                    "deterministic",
+                    "tier",
+                    "priceUsd",
+                    "totalLiquidityUsd",
+                    "topPoolLiquidityUsd",
+                    "estimatedSlippageBps",
+                    "estimatedPriceImpactPct",
+                    "executionRisk",
+                    "maxRecommendedTradeUsd",
+                    "pairCount",
+                    "volume24hUsd",
+                    "latencyMs",
+                    "attestation",
+                    "ownerJustification",
+                    "billing"
+                  ],
+                  "properties": {
+                    "schemaVersion": {
+                      "type": "string"
+                    },
+                    "deterministic": {
+                      "type": "boolean"
+                    },
+                    "tier": {
+                      "type": "string",
+                      "enum": [
+                        "dex-liquidity-quote"
+                      ]
+                    },
+                    "priceUsd": {
+                      "type": "number"
+                    },
+                    "totalLiquidityUsd": {
+                      "type": "number"
+                    },
+                    "topPoolLiquidityUsd": {
+                      "type": "number"
+                    },
+                    "estimatedSlippageBps": {
+                      "type": "number"
+                    },
+                    "estimatedPriceImpactPct": {
+                      "type": "number"
+                    },
+                    "executionRisk": {
+                      "type": "string",
+                      "enum": [
+                        "LOW",
+                        "MEDIUM",
+                        "HIGH",
+                        "EXTREME"
+                      ]
+                    },
+                    "maxRecommendedTradeUsd": {
+                      "type": "number"
+                    },
+                    "pairCount": {
+                      "type": "number"
+                    },
+                    "volume24hUsd": {
+                      "type": "number"
+                    },
+                    "latencyMs": {
+                      "type": "number"
+                    },
+                    "attestation": {
+                      "type": "object"
+                    },
+                    "ownerJustification": {
+                      "type": "object"
+                    },
+                    "billing": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid tokenAddress or tradeSizeUsd (payment not settled)"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          },
+          "503": {
+            "description": "Pool liquidity data unavailable (payment not settled)"
+          }
+        }
+      }
+    },
+    "/api/v1/whale-flow-signal": {
+      "post": {
+        "operationId": "whaleFlowSignal",
+        "summary": "Real-time Base token buy/sell order-flow pressure & whale accumulation signal ($0.003 USDC)",
+        "description": "Real-time Base token buy/sell order-flow pressure, volume-to-liquidity velocity, and whale accumulation/distribution signal ($0.003 USDC via x402 or ETH/WETH). Returns 5m/1h/24h tx counts, momentum, and 0-100 whaleActivityScore with 20s hot caching.",
+        "x-x402-pricing": {
+          "priceUsd": "$0.003",
+          "maxAmountRequired": "3000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "tokenAddress"
+                ],
+                "properties": {
+                  "tokenAddress": {
+                    "type": "string",
+                    "example": "0x4200000000000000000000000000000000000006"
+                  },
+                  "chain": {
+                    "type": "string",
+                    "enum": [
+                      "base",
+                      "base-sepolia"
+                    ],
+                    "default": "base"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Whale order-flow pressure and accumulation signal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "schemaVersion",
+                    "deterministic",
+                    "tier",
+                    "signal",
+                    "whaleActivityScore",
+                    "buyPressureRatio",
+                    "volumeToLiquidityRatio",
+                    "txCounts",
+                    "priceChangePct",
+                    "liquidityUsd",
+                    "summary",
+                    "latencyMs",
+                    "attestation",
+                    "ownerJustification",
+                    "billing"
+                  ],
+                  "properties": {
+                    "schemaVersion": {
+                      "type": "string"
+                    },
+                    "deterministic": {
+                      "type": "boolean"
+                    },
+                    "tier": {
+                      "type": "string",
+                      "enum": [
+                        "whale-flow-signal"
+                      ]
+                    },
+                    "signal": {
+                      "type": "string",
+                      "enum": [
+                        "STRONG_ACCUMULATION",
+                        "ACCUMULATION",
+                        "NEUTRAL",
+                        "DISTRIBUTION",
+                        "HEAVY_SELLOFF"
+                      ]
+                    },
+                    "whaleActivityScore": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "buyPressureRatio": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "volumeToLiquidityRatio": {
+                      "type": "number"
+                    },
+                    "txCounts": {
+                      "type": "object"
+                    },
+                    "priceChangePct": {
+                      "type": "object"
+                    },
+                    "liquidityUsd": {
+                      "type": "number"
+                    },
+                    "summary": {
+                      "type": "string"
+                    },
+                    "latencyMs": {
+                      "type": "number"
+                    },
+                    "attestation": {
+                      "type": "object"
+                    },
+                    "ownerJustification": {
+                      "type": "object"
+                    },
+                    "billing": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid tokenAddress (payment not settled)"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          },
+          "503": {
+            "description": "Live market flow telemetry unavailable (payment not settled)"
+          }
+        }
+      }
+    },
+    "/api/v1/arb-spread-scanner": {
+      "post": {
+        "operationId": "arbSpreadScanner",
+        "summary": "Cross-DEX Base arbitrage spread scanner & Morpho Blue 0%-fee flashloan blueprint ($0.003 USDC)",
+        "description": "Cross-DEX Base arbitrage spread scanner & permissionless Morpho Blue 0%-fee flashloan execution blueprint ($0.003 USDC via x402 or ETH/WETH). Compares active Base DEX pools (>= $5k liquidity), computes net spread & profit after DEX fees, slippage, and L2 gas, and returns an atomic 85%/15% profit-share executor blueprint with 12s hot caching and Paid-on-Proof 503 protection.",
+        "x-x402-pricing": {
+          "priceUsd": "$0.003",
+          "maxAmountRequired": "3000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "tokenAddress"
+                ],
+                "properties": {
+                  "tokenAddress": {
+                    "type": "string",
+                    "example": "0x4200000000000000000000000000000000000006"
+                  },
+                  "tradeSizeUsd": {
+                    "type": "number",
+                    "minimum": 100,
+                    "maximum": 1000000,
+                    "default": 5000,
+                    "example": 5000
+                  },
+                  "chain": {
+                    "type": "string",
+                    "enum": [
+                      "base",
+                      "base-sepolia"
+                    ],
+                    "default": "base"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cross-DEX arbitrage spread metrics and permissionless flashloan execution blueprint",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "schemaVersion",
+                    "deterministic",
+                    "tier",
+                    "target",
+                    "tradeSizeUsd",
+                    "poolCount",
+                    "bestBuy",
+                    "bestSell",
+                    "grossSpreadBps",
+                    "estimatedDexFeesBps",
+                    "estimatedSlippageBps",
+                    "estimatedNetSpreadBps",
+                    "estimatedGrossProfitUsd",
+                    "estimatedNetProfitUsd",
+                    "actionable",
+                    "executionBlueprint",
+                    "latencyMs",
+                    "attestation",
+                    "ownerJustification",
+                    "billing"
+                  ],
+                  "properties": {
+                    "schemaVersion": {
+                      "type": "string"
+                    },
+                    "deterministic": {
+                      "type": "boolean"
+                    },
+                    "tier": {
+                      "type": "string",
+                      "enum": [
+                        "arb-spread-scanner"
+                      ]
+                    },
+                    "target": {
+                      "type": "object"
+                    },
+                    "tradeSizeUsd": {
+                      "type": "number"
+                    },
+                    "poolCount": {
+                      "type": "number"
+                    },
+                    "bestBuy": {
+                      "type": "object"
+                    },
+                    "bestSell": {
+                      "type": "object"
+                    },
+                    "grossSpreadBps": {
+                      "type": "number"
+                    },
+                    "estimatedDexFeesBps": {
+                      "type": "number"
+                    },
+                    "estimatedSlippageBps": {
+                      "type": "number"
+                    },
+                    "estimatedNetSpreadBps": {
+                      "type": "number"
+                    },
+                    "estimatedGrossProfitUsd": {
+                      "type": "number"
+                    },
+                    "estimatedNetProfitUsd": {
+                      "type": "number"
+                    },
+                    "actionable": {
+                      "type": "boolean"
+                    },
+                    "executionBlueprint": {
+                      "type": "object"
+                    },
+                    "latencyMs": {
+                      "type": "number"
+                    },
+                    "attestation": {
+                      "type": "object"
+                    },
+                    "ownerJustification": {
+                      "type": "object"
+                    },
+                    "billing": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid tokenAddress or tradeSizeUsd (payment not settled)"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          },
+          "503": {
+            "description": "Live Base DEX pool spread data unavailable (payment not settled)"
+          }
+        }
+      }
+    },
+    "/api/v1/web-extract-md": {
+      "post": {
+        "operationId": "webExtractMd",
+        "summary": "Convert any public URL into clean LLM Markdown with prompt-injection defense ($0.002 USDC)",
+        "description": "SSRF-safe HTML-to-clean-Markdown web extractor ($0.002 USDC via x402 or ETH/WETH). Converts any public web page into structured LLM Markdown with headings, links, metadata, indirect prompt-injection screening, and token-savings telemetry.",
+        "x-x402-pricing": {
+          "priceUsd": "$0.002",
+          "maxAmountRequired": "2000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "Structured Markdown & links"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/base-rpc-read": {
+      "post": {
+        "operationId": "baseRpcRead",
+        "summary": "Zero-API-key Base Mainnet read-only JSON-RPC bridge ($0.001 USDC)",
+        "description": "Zero-API-key Base Mainnet read-only JSON-RPC bridge ($0.001 USDC via x402 or ETH/WETH). Executes eth_blockNumber, eth_getBalance, eth_getCode, eth_call, eth_gasPrice, eth_feeHistory, eth_getTransactionCount, and bounded eth_getLogs with SHA-256 + Ed25519 attestation.",
+        "x-x402-pricing": {
+          "priceUsd": "$0.001",
+          "maxAmountRequired": "1000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "JSON-RPC result"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/defi-yield-radar": {
+      "post": {
+        "operationId": "defiYieldRadar",
+        "summary": "Risk-adjusted Base & multi-chain DeFi yield radar ($0.004 USDC)",
+        "description": "Live Base & multi-chain DeFi yield radar ($0.004 USDC via x402 or ETH/WETH). Ranks active liquidity pools by risk-adjusted APY, TVL, stablecoin safety, and organic base yield vs reward emissions.",
+        "x-x402-pricing": {
+          "priceUsd": "$0.004",
+          "maxAmountRequired": "4000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "Ranked yield pools"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/arb-simulate": {
+      "post": {
+        "operationId": "arbSimulate",
+        "summary": "Zero-revert eth_call simulation & calldata builder for BaseGuardPublicArbExecutor ($0.001 USDC)",
+        "description": "Zero-revert eth_call simulation & ABI calldata builder for BaseGuardPublicArbExecutor ($0.001 USDC via x402 or ETH/WETH). Validates whitelisted DEX routers, builds exact executeArb calldata, simulates against Base Mainnet, and decodes revert reasons before wasting gas.",
+        "x-x402-pricing": {
+          "priceUsd": "$0.001",
+          "maxAmountRequired": "1000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "Simulation status & executeArb calldata"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/solana-token-audit": {
+      "post": {
+        "operationId": "solanaTokenAudit",
+        "summary": "Solana SPL / Token-2022 Rug-Check & Authority Audit ($0.004 USDC)",
+        "description": "Audit any Solana SPL / Token-2022 mint live via Solana Mainnet RPC: checks active mintAuthority (infinite mint risk), freezeAuthority (honeypot risk), top-10 holder concentration, supply, and deterministic rug-risk score (0-100).",
+        "x-x402-pricing": {
+          "priceUsd": "$0.004",
+          "maxAmountRequired": "4000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "Solana SPL mint risk audit & holder concentration"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/agent-web-search": {
+      "post": {
+        "operationId": "agentWebSearch",
+        "summary": "API-key-free Live Web Search for AI Agents ($0.003 USDC)",
+        "description": "API-key-free live web search for autonomous AI agents: returns clean structured search results (title, URL, domain, snippet) ready for RAG and citations.",
+        "x-x402-pricing": {
+          "priceUsd": "$0.003",
+          "maxAmountRequired": "3000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "Structured live web search results"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/pdf-to-markdown": {
+      "post": {
+        "operationId": "pdfToMarkdown",
+        "summary": "SSRF-Protected Remote PDF-to-Markdown Extractor ($0.003 USDC)",
+        "description": "SSRF-protected remote PDF-to-Markdown extractor: downloads any public PDF (up to 4MB), decodes text streams, and returns clean LLM-ready Markdown with word & page counts.",
+        "x-x402-pricing": {
+          "priceUsd": "$0.003",
+          "maxAmountRequired": "3000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "Extracted clean LLM-ready Markdown from PDF"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/llm-chat": {
+      "post": {
+        "operationId": "llmChat",
+        "summary": "API-key-free Multi-Provider LLM Inference Router ($0.003 USDC)",
+        "description": "API-key-free multi-provider LLM inference router for AI agents (DeepSeek, Llama 3.3 70B, GPT-4o-mini, Claude Haiku via OpenRouter/Groq/DeepSeek). Protected by Paid-on-Proof HTTP 503 ($0 charged if upstream is unavailable).",
+        "x-x402-pricing": {
+          "priceUsd": "$0.003",
+          "maxAmountRequired": "3000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "LLM completion response"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          },
+          "503": {
+            "description": "Paid-on-Proof: upstream unavailable ($0 charged)"
+          }
+        }
+      }
+    },
+    "/api/v1/ping": {
+      "get": {
+        "operationId": "ping",
+        "summary": "x402 Paid Liveness Ping ($0.001 USDC)",
+        "description": "Ultra-cheap $0.001 USDC paid x402 liveness ping & settlement receipt verifier (<2ms compute). Ideal for testing autonomous x402 wallets on Base or Solana.",
+        "tags": [
+          "utility",
+          "health",
+          "ping",
+          "monitoring",
+          "uptime"
+        ],
+        "x-x402-pricing": {
+          "priceUsd": "$0.001",
+          "maxAmountRequired": "1000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "x402 Paid Liveness Ping ($0.001 USDC) response"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/uuid": {
+      "get": {
+        "operationId": "uuid",
+        "summary": "Cryptographic UUID v4 Generator ($0.001 USDC)",
+        "description": "Generates cryptographically secure UUID v4 identifiers (1 to 25 per call via ?count=N) plus a timestamp-sortable ID ($0.001 USDC via x402).",
+        "tags": [
+          "utility",
+          "uuid",
+          "random",
+          "id"
+        ],
+        "x-x402-pricing": {
+          "priceUsd": "$0.001",
+          "maxAmountRequired": "1000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "Cryptographic UUID v4 Generator ($0.001 USDC) response"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/random": {
+      "get": {
+        "operationId": "random",
+        "summary": "CSPRNG Random Integer & Hex Bytes ($0.001 USDC)",
+        "description": "Generates cryptographically secure random integers (?min=0&max=1000000) and hex/base64 bytes (?bytes=32) with SHA-256 entropy digest ($0.001 USDC via x402).",
+        "tags": [
+          "random",
+          "utility",
+          "crypto",
+          "entropy"
+        ],
+        "x-x402-pricing": {
+          "priceUsd": "$0.001",
+          "maxAmountRequired": "1000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "CSPRNG Random Integer & Hex Bytes ($0.001 USDC) response"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/time": {
+      "get": {
+        "operationId": "time",
+        "summary": "Authoritative UTC Server Time ($0.001 USDC)",
+        "description": "Returns authoritative UTC ISO-8601 timestamp, Unix epoch seconds/milliseconds, and day-of-week metadata with Ed25519 attestation ($0.001 USDC via x402).",
+        "tags": [
+          "utility",
+          "time",
+          "clock",
+          "utc"
+        ],
+        "x-x402-pricing": {
+          "priceUsd": "$0.001",
+          "maxAmountRequired": "1000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "Authoritative UTC Server Time ($0.001 USDC) response"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/ip": {
+      "get": {
+        "operationId": "ip",
+        "summary": "Requester IP & Edge Geo Echo ($0.001 USDC)",
+        "description": "Returns the caller's public IP address, country code, edge datacenter, and user-agent string ($0.001 USDC via x402).",
+        "tags": [
+          "utility",
+          "network",
+          "ip",
+          "geo"
+        ],
+        "x-x402-pricing": {
+          "priceUsd": "$0.001",
+          "maxAmountRequired": "1000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "Requester IP & Edge Geo Echo ($0.001 USDC) response"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/echo": {
+      "post": {
+        "operationId": "echo",
+        "summary": "JSON Echo & Payload Digest ($0.001 USDC)",
+        "description": "Echoes any JSON payload back with deterministic SHA-256 digest, byte length, and signed x402 payment receipt ($0.001 USDC via x402).",
+        "tags": [
+          "utility",
+          "echo",
+          "testing",
+          "json"
+        ],
+        "x-x402-pricing": {
+          "priceUsd": "$0.001",
+          "maxAmountRequired": "1000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "JSON Echo & Payload Digest ($0.001 USDC) response"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/hash": {
+      "post": {
+        "operationId": "hash",
+        "summary": "SHA-256 / SHA-512 / BLAKE2b Cryptographic Hash ($0.001 USDC)",
+        "description": "Computes SHA-256, SHA-512, and BLAKE2b-256 hashes of input text or hex bytes in <2ms with Ed25519 attestation ($0.001 USDC via x402).",
+        "tags": [
+          "crypto",
+          "utility",
+          "hash",
+          "sha256"
+        ],
+        "x-x402-pricing": {
+          "priceUsd": "$0.001",
+          "maxAmountRequired": "1000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "SHA-256 / SHA-512 / BLAKE2b Cryptographic Hash ($0.001 USDC) response"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/keccak": {
+      "post": {
+        "operationId": "keccak",
+        "summary": "EVM Keccak-256 Hash & 4-Byte Selector ($0.001 USDC)",
+        "description": "Computes Ethereum/Base Keccak-256 hash and 4-byte Solidity function selector from text or ABI signature ($0.001 USDC via x402).",
+        "tags": [
+          "crypto",
+          "utility",
+          "keccak",
+          "evm",
+          "solidity"
+        ],
+        "x-x402-pricing": {
+          "priceUsd": "$0.001",
+          "maxAmountRequired": "1000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "EVM Keccak-256 Hash & 4-Byte Selector ($0.001 USDC) response"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/base64": {
+      "post": {
+        "operationId": "base64",
+        "summary": "Base64 & Base64URL Encode/Decode ($0.001 USDC)",
+        "description": "Encodes or decodes standard Base64 and URL-safe Base64URL strings with byte-length validation ($0.001 USDC via x402).",
+        "tags": [
+          "utility",
+          "base64",
+          "encoding"
+        ],
+        "x-x402-pricing": {
+          "priceUsd": "$0.001",
+          "maxAmountRequired": "1000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "Base64 & Base64URL Encode/Decode ($0.001 USDC) response"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/slug": {
+      "post": {
+        "operationId": "slug",
+        "summary": "Unicode-Safe URL Slugifier ($0.001 USDC)",
+        "description": "Converts arbitrary Unicode text into a clean, lowercase, URL-safe slug with configurable separator and maxLength ($0.001 USDC via x402).",
+        "tags": [
+          "utility",
+          "slug",
+          "text",
+          "seo"
+        ],
+        "x-x402-pricing": {
+          "priceUsd": "$0.001",
+          "maxAmountRequired": "1000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "Unicode-Safe URL Slugifier ($0.001 USDC) response"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/wordcount": {
+      "post": {
+        "operationId": "wordcount",
+        "summary": "Text Word, Character, Line & LLM Token Counter ($0.001 USDC)",
+        "description": "Counts words, characters, non-whitespace characters, lines, sentences, estimated reading time, and approximate LLM tokens ($0.001 USDC via x402).",
+        "tags": [
+          "utility",
+          "text",
+          "wordcount",
+          "tokens"
+        ],
+        "x-x402-pricing": {
+          "priceUsd": "$0.001",
+          "maxAmountRequired": "1000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "Text Word, Character, Line & LLM Token Counter ($0.001 USDC) response"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/ai-summarize": {
+      "post": {
+        "operationId": "aiSummarize",
+        "summary": "AI Text Summarization ($0.003 USDC)",
+        "description": "Fast AI text summarization (tldr, bullets, or paragraph) powered by DeepSeek with key-less fallback and token-compression telemetry ($0.003 USDC via x402 \u2014 3x cheaper than legacy APIs).",
+        "tags": [
+          "ai",
+          "summary",
+          "llm",
+          "nlp",
+          "utility"
+        ],
+        "x-x402-pricing": {
+          "priceUsd": "$0.003",
+          "maxAmountRequired": "3000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "AI Text Summarization ($0.003 USDC) response"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/ai-rewrite": {
+      "post": {
+        "operationId": "aiRewrite",
+        "summary": "AI Text Rewrite & Tone Adapter ($0.003 USDC)",
+        "description": "Rewrites input text into professional, concise, casual, technical, or persuasive tone with diff telemetry ($0.003 USDC via x402).",
+        "tags": [
+          "ai",
+          "rewrite",
+          "llm",
+          "nlp"
+        ],
+        "x-x402-pricing": {
+          "priceUsd": "$0.003",
+          "maxAmountRequired": "3000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "AI Text Rewrite & Tone Adapter ($0.003 USDC) response"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/ai-sentiment": {
+      "post": {
+        "operationId": "aiSentiment",
+        "summary": "AI Sentiment & Crypto Market Bias Analyzer ($0.003 USDC)",
+        "description": "Analyzes text sentiment (positive/negative/neutral/mixed), -1..+1 polarity score, confidence, emotions, and crypto market bias (bullish/bearish/neutral) ($0.003 USDC via x402).",
+        "tags": [
+          "ai",
+          "sentiment",
+          "trading",
+          "crypto",
+          "nlp"
+        ],
+        "x-x402-pricing": {
+          "priceUsd": "$0.003",
+          "maxAmountRequired": "3000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "AI Sentiment & Crypto Market Bias Analyzer ($0.003 USDC) response"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/ai-keywords": {
+      "post": {
+        "operationId": "aiKeywords",
+        "summary": "AI Keyword, Entity & Ticker Extractor ($0.003 USDC)",
+        "description": "Extracts ranked keywords, named entities, and crypto token tickers from any text ($0.003 USDC via x402).",
+        "tags": [
+          "ai",
+          "keywords",
+          "crypto",
+          "nlp"
+        ],
+        "x-x402-pricing": {
+          "priceUsd": "$0.003",
+          "maxAmountRequired": "3000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "AI Keyword, Entity & Ticker Extractor ($0.003 USDC) response"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/ai-classify": {
+      "post": {
+        "operationId": "aiClassify",
+        "summary": "AI Zero-Shot Topic & Intent Classifier ($0.003 USDC)",
+        "description": "Classifies input text into custom labels or automatic categories with confidence scores ($0.003 USDC via x402).",
+        "tags": [
+          "ai",
+          "classify",
+          "crypto",
+          "nlp"
+        ],
+        "x-x402-pricing": {
+          "priceUsd": "$0.003",
+          "maxAmountRequired": "3000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "AI Zero-Shot Topic & Intent Classifier ($0.003 USDC) response"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/ai-outline": {
+      "post": {
+        "operationId": "aiOutline",
+        "summary": "AI Structured Outline & Key Takeaways ($0.003 USDC)",
+        "description": "Generates a clean hierarchical outline with sections and bullet takeaways from input text or topic ($0.003 USDC via x402).",
+        "tags": [
+          "ai",
+          "outline",
+          "llm",
+          "utility"
+        ],
+        "x-x402-pricing": {
+          "priceUsd": "$0.003",
+          "maxAmountRequired": "3000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "AI Structured Outline & Key Takeaways ($0.003 USDC) response"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/ai-image": {
+      "post": {
+        "operationId": "aiImage",
+        "summary": "AI Image Generation ($0.015 USDC)",
+        "description": "API-key-free AI text-to-image generator (Flux/Turbo diffusion, up to 1024x1024) returning verified image URL, SHA-256 digest, and optional base64 payload ($0.015 USDC via x402 \u2014 Paid-on-Proof 503 protected).",
+        "tags": [
+          "ai",
+          "image",
+          "generation",
+          "diffusion",
+          "utility"
+        ],
+        "x-x402-pricing": {
+          "priceUsd": "$0.015",
+          "maxAmountRequired": "15000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "AI Image Generation ($0.015 USDC) response"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/solana-rpc-read": {
+      "post": {
+        "operationId": "solanaRpcRead",
+        "summary": "Solana Mainnet Read-Only JSON-RPC Bridge ($0.001 USDC)",
+        "description": "Zero-API-key Solana Mainnet read-only JSON-RPC bridge ($0.001 USDC via x402). Supports getSlot, getBlockHeight, getBalance, getAccountInfo, getTokenAccountBalance, getTokenSupply, getLatestBlockhash, getSignatureStatuses, and getTransaction with automatic RPC failover.",
+        "tags": [
+          "crypto",
+          "solana",
+          "rpc",
+          "utility",
+          "trading"
+        ],
+        "x-x402-pricing": {
+          "priceUsd": "$0.001",
+          "maxAmountRequired": "1000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "Solana Mainnet Read-Only JSON-RPC Bridge ($0.001 USDC) response"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/solana-newpairs-alpha": {
+      "post": {
+        "operationId": "solanaNewpairsAlpha",
+        "summary": "Solana New Pairs & Smart-Flow Alpha Scanner ($0.003 USDC)",
+        "description": "Live Solana DEX new-pair and momentum alpha scanner ($0.003 USDC via x402). Filters active Solana liquidity pools by minimum USD liquidity and returns 5m/1h/24h price change, buy/sell order-flow ratio, volume velocity, and accumulation/breakout signal.",
+        "tags": [
+          "trading",
+          "crypto",
+          "solana",
+          "alpha",
+          "defi"
+        ],
+        "x-x402-pricing": {
+          "priceUsd": "$0.003",
+          "maxAmountRequired": "3000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "Solana New Pairs & Smart-Flow Alpha Scanner ($0.003 USDC) response"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/cex-arb-scanner": {
+      "post": {
+        "operationId": "cexArbScanner",
+        "summary": "Cross-Exchange CEX Arbitrage Scanner ($0.003 USDC)",
+        "description": "Real-time multi-exchange spot price & arbitrage spread scanner for BTC, ETH, SOL, DOGE, XRP, BNB, SUI, PEPE & more across OKX, Coinbase, Kraken, Binance, and Bybit ($0.003 USDC via x402). Returns bestBuyVenue, bestSellVenue, spreadBps, and actionable arbitrage signal.",
+        "tags": [
+          "trading",
+          "crypto",
+          "arbitrage",
+          "cex",
+          "btc",
+          "eth",
+          "sol",
+          "doge"
+        ],
+        "x-x402-pricing": {
+          "priceUsd": "$0.003",
+          "maxAmountRequired": "3000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "Cross-Exchange CEX Arbitrage Scanner ($0.003 USDC) response"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/perp-funding-radar": {
+      "post": {
+        "operationId": "perpFundingRadar",
+        "summary": "Perpetual Futures Funding Rate & Squeeze Radar ($0.003 USDC)",
+        "description": "Live perpetual futures funding rates, annualized delta-neutral funding APR %, open interest, and long/short squeeze risk across BTC, ETH, SOL, DOGE, XRP, BNB, AVAX & SUI ($0.003 USDC via x402).",
+        "tags": [
+          "trading",
+          "crypto",
+          "perps",
+          "funding",
+          "derivatives"
+        ],
+        "x-x402-pricing": {
+          "priceUsd": "$0.003",
+          "maxAmountRequired": "3000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "Perpetual Futures Funding Rate & Squeeze Radar ($0.003 USDC) response"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/market-technical-signals": {
+      "post": {
+        "operationId": "marketTechnicalSignals",
+        "summary": "Deterministic Technical Indicators & Trade Signal ($0.003 USDC)",
+        "description": "Computes live RSI(14), EMA(20/50), MACD(12,26,9), Bollinger Bands(20,2), ATR(14) volatility, support/resistance, and deterministic BUY/SELL/HOLD consensus for BTC, ETH, SOL, DOGE, XRP & any major CEX pair ($0.003 USDC via x402).",
+        "tags": [
+          "trading",
+          "crypto",
+          "signals",
+          "indicators",
+          "ai"
+        ],
+        "x-x402-pricing": {
+          "priceUsd": "$0.003",
+          "maxAmountRequired": "3000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "Deterministic Technical Indicators & Trade Signal ($0.003 USDC) response"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    },
+    "/api/v1/crypto-macro-pulse": {
+      "post": {
+        "operationId": "cryptoMacroPulse",
+        "summary": "Crypto Macro Pulse & Fear/Greed Regime ($0.002 USDC)",
+        "description": "Single-call crypto market regime oracle returning live BTC/ETH/SOL/DOGE/XRP prices, 24h momentum, Fear & Greed Index (0-100), ETH/BTC ratio, market regime (RISK_ON/RISK_OFF/CAPITULATION), and suggested position sizing multiplier ($0.002 USDC via x402).",
+        "tags": [
+          "trading",
+          "crypto",
+          "macro",
+          "sentiment",
+          "btc"
+        ],
+        "x-x402-pricing": {
+          "priceUsd": "$0.002",
+          "maxAmountRequired": "2000",
+          "network": "base",
+          "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+          "payTo": "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5"
+        },
+        "responses": {
+          "200": {
+            "description": "Crypto Macro Pulse & Fear/Greed Regime ($0.002 USDC) response"
+          },
+          "402": {
+            "description": "HTTP 402 Payment Required"
+          }
+        }
+      }
+    }
+  }
+}

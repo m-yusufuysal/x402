@@ -25,6 +25,11 @@ import {
   PRE_TRADE_BUNDLE_PRICE_USD,
 } from "./pre-trade-bundle.js";
 import {
+  MCP_SECURITY_EVAL_ATOMIC_USDC,
+  MCP_SECURITY_EVAL_PATH,
+  MCP_SECURITY_EVAL_PRICE_USD,
+} from "./mcp-eval.js";
+import {
   PERP_LIQUIDATION_RADAR_ATOMIC_USDC,
   PERP_LIQUIDATION_RADAR_PATH,
   PERP_LIQUIDATION_RADAR_PRICE_USD,
@@ -1145,6 +1150,35 @@ export function buildBazaarManifest(config: AppConfig) {
         },
       },
       {
+        resource: `${config.publicBaseUrl}${MCP_SECURITY_EVAL_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description:
+          "SELF-SERVE SECURITY AUDIT: USE WHEN auditing any public MCP server or x402 API for TLS/headers, RFC 9727 API Catalog, /.well-known/x402.json, MCP tool schema quality & annotations, and HTTP 402 fail-closed behavior. Returns 0-100 score, A+-F grade, prioritized findings, and Ed25519 attestation ($0.25 USDC via x402).",
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: MCP_SECURITY_EVAL_PRICE_USD,
+          maxAmountRequired: String(MCP_SECURITY_EVAL_ATOMIC_USDC),
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 1200, attestation: "ed25519" },
+        inputSchema: {
+          type: "http",
+          method: "POST",
+          bodyType: "json",
+          bodyFields: {
+            targetUrl: { type: "string", required: true, description: "Public https:// MCP or x402 server URL to evaluate (alias: serverUrl)" },
+            tier: { type: "string", required: false, description: "Evaluation depth: standard | comprehensive (default standard)" },
+            timeoutMs: { type: "number", required: false, description: "Per-probe timeout in ms (1000-15000, default 5000)" },
+          },
+        },
+      },
+      {
         resource: `${config.publicBaseUrl}${AGENT_WEB_SEARCH_PATH}`,
         type: "http",
         method: "POST",
@@ -1260,7 +1294,7 @@ ${RESEARCH_ARTICLES.map((a) => `  - ${a.shortTitle}: \`${config.publicBaseUrl}/r
 - Free Address Preview: \`GET ${config.publicBaseUrl}/api/v1/preview?address=${config.networkMeta.usdcAddress}\`
 - Retry Safety: Pass \`Idempotency-Key: <key>\` on any paid POST to replay the exact SHA-256 response without double-charging.
 
-## Paid Endpoints (58 Paid APIs & 41 Remote MCP Tools — Dual Rail: USDC x402 v2/v1, Native ETH / WETH, or Prepaid API Key)
+## Paid Endpoints (59 Paid APIs & 42 Remote MCP Tools — Dual Rail: USDC x402 v2/v1, Native ETH / WETH, or Prepaid API Key)
 1. **Basename Resolver ($0.001 USDC):** \`POST ${config.publicBaseUrl}${BASENAME_RESOLVE_PATH}\` — On-chain Base Mainnet L2Resolver forward (\`.base.eth\` -> \`0x\`) & reverse (\`0x\` -> \`.base.eth\`) lookup (300s hot cache).
 2. **Base RPC Read Bridge ($0.001 USDC):** \`POST ${config.publicBaseUrl}${BASE_RPC_READ_PATH}\` — Zero-API-key read-only Base Mainnet JSON-RPC (\`eth_blockNumber\`, \`eth_getBalance\`, \`eth_getCode\`, \`eth_call\`, \`eth_gasPrice\`, \`eth_feeHistory\`, bounded \`eth_getLogs\`).
 3. **Flashloan Arb Simulator ($0.001 USDC):** \`POST ${config.publicBaseUrl}${ARB_SIMULATE_PATH}\` — Builds \`executeArb\` calldata for verified \`BaseGuardPublicArbExecutor\` (\`0x0896...937\`) & runs live Base \`eth_call\` zero-revert simulation.
@@ -1283,7 +1317,7 @@ ${RESEARCH_ARTICLES.map((a) => `  - ${a.shortTitle}: \`${config.publicBaseUrl}/r
 20. **Deep 6-Layer Sniper & MEV Audit (${config.deepPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${DEEP_ENDPOINT_PATH}\` — Full 6-layer \`consensusLayers\` (\`L1\`–\`L6\`), live transfer/swap simulation, DEX reserves, deployer graph, \`gasShield\`, \`mevAndFlashloanSignals\`, \`ownerJustification\`.
 21. **Live Base Launch Radar (${config.launchRadarPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${LAUNCH_RADAR_PATH}\` — Liquidity-filtered active Base new token radar with flashloan trap screening.
 22. **Parallel Batch Audit (${config.batchPriceUsd} USDC — up to 10 tokens):** \`POST ${config.publicBaseUrl}${BATCH_ENDPOINT_PATH}\` — Concurrent batch scanning (20% unit discount, <30ms cached).
-23. **Full 58-Endpoint & 41-Tool Suite:** Includes CEX Arbitrage / Perp Funding / Technical Signals / Macro Pulse ($0.002–$0.003), Pre-Trade Bundle ($0.006), Polymarket Arb Detector ($0.01), Perp Liquidation Radar ($0.008), MEV Slippage Simulator ($0.008), Smart-Money Activity Profiler ($0.015), Crypto Catalyst Signal ($0.008), Institutional Signed Compliance Certificate & Signed Price Attestation ($0.05 Ed25519 JCS), plus AI/NLP/Solana/Utility endpoints. See \`GET ${config.publicBaseUrl}/.well-known/x402\` and \`POST ${config.publicBaseUrl}/mcp\` for all 58 paid endpoints and 41 MCP tools.
+23. **Full 59-Endpoint & 42-Tool Suite:** Includes CEX Arbitrage / Perp Funding / Technical Signals / Macro Pulse ($0.002–$0.003), Pre-Trade Bundle ($0.006), Polymarket Arb Detector ($0.01), Perp Liquidation Radar ($0.008), MEV Slippage Simulator ($0.008), Smart-Money Activity Profiler ($0.015), Crypto Catalyst Signal ($0.008), Institutional Signed Compliance Certificate & Signed Price Attestation ($0.05 Ed25519 JCS), Self-Serve MCP & x402 Security Evaluator ($0.25 Ed25519), plus AI/NLP/Solana/Utility endpoints. See \`GET ${config.publicBaseUrl}/.well-known/x402\` and \`POST ${config.publicBaseUrl}/mcp\` for all 59 paid endpoints and 42 MCP tools.
 
 ## Dual Payment Rails (\`${config.network}\`, Chain ID \`${config.networkMeta.chainId}\`)
 - **Rail 1 (Primary — x402 v1 USDC):** Sign EIP-3009 \`TransferWithAuthorization\` for USDC (\`${config.networkMeta.usdcAddress}\`) to \`${config.payTo}\` via \`X-PAYMENT\` header (Coinbase CDP Facilitator).
@@ -1338,7 +1372,7 @@ export function buildOpenApiSpec(config: AppConfig) {
       title: config.agentName,
       version: config.agentVersion,
       description:
-        "58 pay-per-call x402 v2 APIs + 41 Remote MCP tools for autonomous agents: Multi-Exchange CEX Arbitrage, Perp Funding & Liquidation Radar, Polymarket Arbitrage, MEV Slippage & Smart-Money Profiling, Institutional Signed Compliance & Price Attestations ($0.05 Ed25519 JCS), Token Risk & Honeypot Audits, AI Image ($0.015), AI NLP Suite ($0.003), Solana & Base RPC ($0.001), LLM Router, DeFi Yield Radar & Sub-2ms Utilities ($0.001–$0.05).",
+        "59 pay-per-call x402 v2 APIs + 42 Remote MCP tools for autonomous agents: Multi-Exchange CEX Arbitrage, Perp Funding & Liquidation Radar, Polymarket Arbitrage, MEV Slippage & Smart-Money Profiling, Institutional Signed Compliance & Price Attestations ($0.05 Ed25519 JCS), Self-Serve MCP & x402 Security Evaluator ($0.25 Ed25519), Token Risk & Honeypot Audits, AI Image ($0.015), AI NLP Suite ($0.003), Solana & Base RPC ($0.001), LLM Router, DeFi Yield Radar & Sub-2ms Utilities ($0.001–$0.25).",
       "x-logo": `${config.publicBaseUrl}/logo.png?v=3`,
       "x-service-name": config.agentName,
       "x-guidance":
@@ -2675,6 +2709,27 @@ export function buildOpenApiSpec(config: AppConfig) {
           },
         },
       },
+      [MCP_SECURITY_EVAL_PATH]: {
+        post: {
+          operationId: "mcpSecurityEval",
+          summary: "Self-Serve Automated MCP & x402 Security Evaluator ($0.25 USDC)",
+          description:
+            "Audits any public MCP server or x402 API for TLS/HSTS/CSP headers, RFC 9727 API Catalog, /.well-known/x402.json, MCP tool schema quality & annotations, and HTTP 402 fail-closed behavior with an Ed25519-signed report.",
+          "x-x402-pricing": {
+            priceUsd: MCP_SECURITY_EVAL_PRICE_USD,
+            maxAmountRequired: String(MCP_SECURITY_EVAL_ATOMIC_USDC),
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          responses: {
+            "200": { description: "Ed25519-signed MCP & x402 security evaluation report" },
+            "400": { description: "Invalid targetUrl or SSRF-blocked private target ($0 charged)" },
+            "402": { description: "HTTP 402 Payment Required" },
+            "503": { description: "Paid-on-Proof: evaluator unavailable ($0 charged)" },
+          },
+        },
+      },
       ...Object.fromEntries(
         UTILITY_AI_SPECS.map((spec) => [
           spec.path,
@@ -2906,6 +2961,11 @@ export function buildWellKnownX402(config: AppConfig) {
       exampleRequest: { symbol: "BTC" },
       exampleResponse: { service: "signed-price-attestation", symbol: "BTC", medianPriceUsd: 95000, quorumMet: true },
     },
+    [MCP_SECURITY_EVAL_PATH]: {
+      whenToUse: "USE WHEN auditing a public MCP server or x402 API for TLS/headers, RFC 9727 API Catalog, /.well-known/x402.json, MCP schema/annotations quality, and HTTP 402 fail-closed posture ($0.25).",
+      exampleRequest: { targetUrl: `${config.publicBaseUrl}/mcp`, tier: "standard" },
+      exampleResponse: { service: "mcp-security-eval", overallScore: 96, grade: "A+" },
+    },
     ...Object.fromEntries(
       UTILITY_AI_SPECS.map((spec) => [
         spec.path,
@@ -2925,6 +2985,7 @@ export function buildWellKnownX402(config: AppConfig) {
       ...ep,
       ...(meta ?? {}),
       idempotencySupported: true,
+      chargeOnError: false,
     };
   });
 
@@ -2932,6 +2993,12 @@ export function buildWellKnownX402(config: AppConfig) {
     version: 1,
     protocol: "x402",
     x402Version: 2,
+    chargeOnError: false,
+    paidOnProof: true,
+    settlementPolicy: {
+      chargeOnError: false,
+      paidOnProof: true,
+    },
     resources: bazaar.resources.map((r) => r.resource),
     jwksUrl: `${config.publicBaseUrl}/.well-known/jwks.json`,
     provider: bazaar.provider,
@@ -2968,6 +3035,8 @@ export function buildWellKnownX402(config: AppConfig) {
       bazaar: `${config.publicBaseUrl}/api/v1/bazaar.json`,
       researchFeed: `${config.publicBaseUrl}/feed.json`,
       recentFeed: `${config.publicBaseUrl}/feed/recent`,
+      apiCatalog: `${config.publicBaseUrl}/.well-known/api-catalog`,
+      ledger: `${config.publicBaseUrl}/api/v1/ledger`,
     },
   };
 }
@@ -3218,6 +3287,7 @@ export function buildMcpServerCard(config: AppConfig) {
       { name: "base_rpc_read", priceUsd: "$0.001" },
       { name: "defi_yield_radar", priceUsd: "$0.004" },
       { name: "arb_simulate", priceUsd: "$0.001" },
+      { name: "mcp_security_eval", priceUsd: MCP_SECURITY_EVAL_PRICE_USD },
     ],
   };
 }

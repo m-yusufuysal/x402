@@ -2,12 +2,34 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { verifyMessage, type Hex } from "viem";
+import {
+  DEFAULT_BASE_URL,
+  DEFAULT_PAY_TO,
+  getAgentAllowlistSnippets,
+} from "./api-catalog.js";
 import { backupCorruptJsonFile, type SharedRedeemedTxStore } from "./storage.js";
 
 const BASE_USDC_ADDRESS = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const TRANSFER_TOPIC =
   "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const DEFAULT_MAX_DEPOSIT_AGE_SECONDS = 24 * 60 * 60; // 24 hours
+
+export const MIN_TOPUP_USD = 1;
+export const MIN_TOPUP_MICRO_USD = 1_000_000;
+export const MAX_BONUS_PERCENT = 25;
+
+export interface SpendSafetyMetadata {
+  readonly autoRecharge: false;
+  readonly alertThresholds: readonly [50, 80, 100];
+  readonly unusedCreditPolicy: string;
+}
+
+export const DEFAULT_SPEND_SAFETY_METADATA: SpendSafetyMetadata = {
+  autoRecharge: false,
+  alertThresholds: [50, 80, 100],
+  unusedCreditPolicy:
+    "Prepaid credits never expire; unused balances >= $5 eligible for on-chain USDC refund upon signed owner request.",
+} as const;
 
 export interface CreditPlan {
   id: string;
@@ -16,9 +38,19 @@ export interface CreditPlan {
   creditUsd: number;
   bonusPercent: number;
   approxMicroCalls: number;
+  badge?: string;
 }
 
 export const BASEGUARD_CREDIT_PLANS: readonly CreditPlan[] = [
+  {
+    id: "micro-1",
+    name: "Micro Starter",
+    priceUsdc: 1,
+    creditUsd: 1.0,
+    bonusPercent: 0,
+    approxMicroCalls: 500,
+    badge: "x402 $1 Cap Friendly",
+  },
   {
     id: "starter",
     name: "Starter Pack",
@@ -44,6 +76,12 @@ export const BASEGUARD_CREDIT_PLANS: readonly CreditPlan[] = [
     approxMicroCalls: 28750,
   },
 ] as const;
+
+export const CREDIT_TIERS: readonly CreditPlan[] = BASEGUARD_CREDIT_PLANS;
+
+export function isValidTopupUsd(amountUsd: number): boolean {
+  return Number.isFinite(amountUsd) && amountUsd >= MIN_TOPUP_USD;
+}
 
 export interface ApiKeyAccount {
   keyHash: string;
@@ -218,6 +256,11 @@ export class PrepaidCreditStore {
 
   getAccount(rawKey: string): ApiKeyAccount | null {
     return this.accounts.get(hashApiKey(rawKey)) ?? null;
+  }
+
+  getAccountSummary(rawKey: string): CreditAccountSummary | null {
+    const acct = this.getAccount(rawKey);
+    return acct ? buildCreditAccountSummary(acct) : null;
   }
 
   getAccountByKeyHash(keyHash: string): ApiKeyAccount | null {
@@ -566,11 +609,11 @@ export async function verifyBaseUsdcDepositTx(input: {
     }
   }
 
-  if (totalMicroUsd < 1_000_000) {
+  if (totalMicroUsd < MIN_TOPUP_MICRO_USD) {
     return {
       ok: false,
       code: "INSUFFICIENT_DEPOSIT",
-      message: `No Base USDC transfer >= $1.00 found to ${input.payTo} in this transaction.`,
+      message: `No Base USDC transfer >= $${MIN_TOPUP_USD.toFixed(2)} found to ${input.payTo} in this transaction.`,
     };
   }
 
@@ -581,4 +624,178 @@ export async function verifyBaseUsdcDepositTx(input: {
     blockNumber: Number(BigInt(receipt.blockNumber || "0x0")),
     ...(blockTimestamp !== undefined ? { blockTimestamp } : {}),
   };
+}
+
+export interface CreditAccountSummary {
+  keyPrefix: string;
+  balanceUsd: string;
+  totalDepositedUsd: string;
+  totalCalls: number;
+  createdAt: string;
+  lastUsedAt: string | null;
+  usedPercent: number;
+  triggeredAlertThresholds: number[];
+  autoRecharge: false;
+  alertThresholds: readonly [50, 80, 100];
+  unusedCreditPolicy: string;
+  spendSafety: SpendSafetyMetadata;
+}
+
+export function buildCreditAccountSummary(acct: ApiKeyAccount): CreditAccountSummary {
+  const totalDeposited = Math.max(0, acct.totalDepositedMicroUsd);
+  const balance = Math.max(0, acct.balanceMicroUsd);
+  const rawUsedPercent =
+    totalDeposited > 0 ? ((totalDeposited - balance) / totalDeposited) * 100 : 0;
+  const usedPercent = Number(Math.min(100, Math.max(0, rawUsedPercent)).toFixed(2));
+  const triggeredAlertThresholds = DEFAULT_SPEND_SAFETY_METADATA.alertThresholds.filter(
+    (threshold) => usedPercent >= threshold
+  );
+
+  return {
+    keyPrefix: acct.keyPrefix,
+    balanceUsd: (acct.balanceMicroUsd / 1_000_000).toFixed(6),
+    totalDepositedUsd: (acct.totalDepositedMicroUsd / 1_000_000).toFixed(6),
+    totalCalls: acct.totalCalls,
+    createdAt: acct.createdAt,
+    lastUsedAt: acct.lastUsedAt,
+    usedPercent,
+    triggeredAlertThresholds,
+    autoRecharge: DEFAULT_SPEND_SAFETY_METADATA.autoRecharge,
+    alertThresholds: DEFAULT_SPEND_SAFETY_METADATA.alertThresholds,
+    unusedCreditPolicy: DEFAULT_SPEND_SAFETY_METADATA.unusedCreditPolicy,
+    spendSafety: DEFAULT_SPEND_SAFETY_METADATA,
+  };
+}
+
+export interface CreditQuoteSummary {
+  planId: string | null;
+  depositUsdc: number;
+  bonusPercent: number;
+  totalCreditUsd: number;
+  approxMicroCalls: number;
+  minTopupUsd: number;
+  autoRecharge: false;
+  alertThresholds: readonly [50, 80, 100];
+  unusedCreditPolicy: string;
+  spendSafety: SpendSafetyMetadata;
+}
+
+export function buildCreditQuoteSummary(input: {
+  amountUsd?: unknown;
+  planId?: unknown;
+  defaultAmountUsd?: number;
+}): CreditQuoteSummary {
+  const requestedPlan =
+    typeof input.planId === "string"
+      ? BASEGUARD_CREDIT_PLANS.find((p) => p.id === input.planId)
+      : undefined;
+  const fallbackAmount =
+    typeof input.defaultAmountUsd === "number" && isValidTopupUsd(input.defaultAmountUsd)
+      ? input.defaultAmountUsd
+      : 25;
+  const rawAmount =
+    requestedPlan?.priceUsdc ??
+    (typeof input.amountUsd === "number" && isValidTopupUsd(input.amountUsd)
+      ? input.amountUsd
+      : fallbackAmount);
+  const depositedMicroUsd = Math.round(rawAmount * 1_000_000);
+  const { creditedMicroUsd, bonusPercent } = computeCreditBonusMicroUsd(depositedMicroUsd);
+
+  return {
+    planId: requestedPlan?.id ?? null,
+    depositUsdc: Number(rawAmount.toFixed(2)),
+    bonusPercent,
+    totalCreditUsd: Number((creditedMicroUsd / 1_000_000).toFixed(2)),
+    approxMicroCalls: Math.floor(creditedMicroUsd / 2_000),
+    minTopupUsd: MIN_TOPUP_USD,
+    autoRecharge: DEFAULT_SPEND_SAFETY_METADATA.autoRecharge,
+    alertThresholds: DEFAULT_SPEND_SAFETY_METADATA.alertThresholds,
+    unusedCreditPolicy: DEFAULT_SPEND_SAFETY_METADATA.unusedCreditPolicy,
+    spendSafety: DEFAULT_SPEND_SAFETY_METADATA,
+  };
+}
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
+ * Renders the credit tier cards HTML fragment (including the $1.00 Micro Starter
+ * "x402 $1 Cap Friendly" tier and $10/$25/$50 bonus tiers) plus spend-safety
+ * policy metadata for embedding in `/credits`.
+ */
+export function renderCreditTierCardsHtml(
+  plans: readonly CreditPlan[] = BASEGUARD_CREDIT_PLANS
+): string {
+  const cards = plans
+    .map((plan) => {
+      const badgeHtml = plan.badge
+        ? `<span class="bg-tier-badge" style="display:inline-block;margin-bottom:8px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.03em;background:rgba(16,185,129,0.16);color:#34d399;border:1px solid rgba(16,185,129,0.4);">${escapeHtml(plan.badge)}</span>`
+        : plan.bonusPercent > 0
+          ? `<span class="bg-tier-badge" style="display:inline-block;margin-bottom:8px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:0.03em;background:rgba(59,130,246,0.16);color:#60a5fa;border:1px solid rgba(59,130,246,0.4);">+${plan.bonusPercent}% Bonus</span>`
+          : "";
+      return [
+        `<div class="bg-credit-tier-card" data-plan-id="${escapeHtml(plan.id)}" style="background:#0f172a;border:1px solid #1e293b;border-radius:12px;padding:18px;display:flex;flex-direction:column;gap:6px;">`,
+        badgeHtml,
+        `  <div style="font-size:15px;font-weight:700;color:#f8fafc;">${escapeHtml(plan.name)}</div>`,
+        `  <div style="font-size:26px;font-weight:800;color:#ffffff;">$${plan.priceUsdc.toFixed(plan.priceUsdc < 10 ? 2 : 0)} <span style="font-size:13px;font-weight:500;color:#94a3b8;">USDC</span></div>`,
+        `  <div style="font-size:13px;color:#cbd5e1;">Receives <strong>$${plan.creditUsd.toFixed(2)}</strong> API credits</div>`,
+        `  <div style="font-size:12px;color:#94a3b8;">~${plan.approxMicroCalls.toLocaleString("en-US")} micro-calls ($0.002 each)</div>`,
+        `</div>`,
+      ]
+        .filter(Boolean)
+        .join("\n");
+    })
+    .join("\n");
+
+  const safety = DEFAULT_SPEND_SAFETY_METADATA;
+  return [
+    `<section id="credit-tiers" aria-label="BaseGuard Prepaid Credit Tiers">`,
+    `  <div class="bg-credit-tier-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;">`,
+    cards,
+    `  </div>`,
+    `  <div class="bg-spend-safety-note" style="margin-top:14px;padding:12px 16px;border-radius:10px;background:rgba(15,23,42,0.85);border:1px solid #1e293b;font-size:12px;color:#cbd5e1;line-height:1.55;">`,
+    `    <strong>Spend-Safety Defaults:</strong> <code>autoRecharge: ${String(safety.autoRecharge)}</code> (never auto-billed) &middot; Alert thresholds at <code>${safety.alertThresholds.join("%, ")}%</code> used &middot; ${escapeHtml(safety.unusedCreditPolicy)}`,
+    `  </div>`,
+    `</section>`,
+  ].join("\n");
+}
+
+/**
+ * Renders the copy-paste "Agent Allowlist & Policy Snippets" HTML section for
+ * `/credits` (AgentKit URL allowlist, `@x402/fetch` `maxValue` policy, and
+ * Claude/Cursor MCP config).
+ */
+export function renderAgentAllowlistSnippetsHtml(
+  baseUrl: string = DEFAULT_BASE_URL,
+  payTo: string = DEFAULT_PAY_TO
+): string {
+  const snippets = getAgentAllowlistSnippets(baseUrl, payTo);
+  const blocks = snippets.all
+    .map(
+      (s) => [
+        `<div class="bg-policy-snippet" data-snippet-id="${escapeHtml(s.id)}" style="background:#0b1220;border:1px solid #1e293b;border-radius:12px;padding:16px;margin-top:14px;">`,
+        `  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:6px;">`,
+        `    <strong style="font-size:14px;color:#f8fafc;">${escapeHtml(s.title)}</strong>`,
+        `    <span style="font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:#94a3b8;">${escapeHtml(s.language)}</span>`,
+        `  </div>`,
+        `  <p style="margin:0 0 10px 0;font-size:12px;color:#94a3b8;">${escapeHtml(s.description)}</p>`,
+        `  <pre style="margin:0;padding:12px;border-radius:8px;background:#020617;border:1px solid #1e293b;overflow-x:auto;font-size:12px;line-height:1.5;color:#e2e8f0;"><code>${escapeHtml(s.code)}</code></pre>`,
+        `</div>`,
+      ].join("\n")
+    )
+    .join("\n");
+
+  return [
+    `<section id="agent-allowlist-snippets" aria-label="Agent Allowlist and Policy Snippets" style="margin-top:28px;">`,
+    `  <h2 style="margin:0 0 6px 0;font-size:20px;color:#f8fafc;">Agent Allowlist &amp; Policy Snippets</h2>`,
+    `  <p style="margin:0 0 12px 0;font-size:13px;color:#94a3b8;">Copy-paste guardrails for autonomous agents calling <code>${escapeHtml(snippets.baseUrl)}</code> and paying verified recipient <code>${escapeHtml(snippets.payTo)}</code> on Base Mainnet (<code>${escapeHtml(snippets.network)}</code>).</p>`,
+    blocks,
+    `</section>`,
+  ].join("\n");
 }

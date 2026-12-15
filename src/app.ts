@@ -8,14 +8,35 @@ import { OracleCache, RecentFeedStore } from "./cache.js";
 import { RAVEN_LOGO_PNG } from "./logo-data.js";
 import {
   BASEGUARD_CREDIT_PLANS,
+  DEFAULT_SPEND_SAFETY_METADATA,
   PrepaidCreditStore,
-  computeCreditBonusMicroUsd,
+  buildCreditAccountSummary,
+  buildCreditQuoteSummary,
   hashApiKey,
   parseUsdToMicroUsd,
+  renderAgentAllowlistSnippetsHtml,
   verifyBaseUsdcDepositTx,
   verifyPayerOwnershipSignature,
   verifyReferralClaimSignature,
 } from "./credits.js";
+import {
+  API_CATALOG_CONTENT_TYPE,
+  API_CATALOG_PATH,
+  buildApiCatalog,
+  buildApiCatalogLinkHeader,
+} from "./api-catalog.js";
+import {
+  createScoreLedger,
+  renderLedgerPageHtml,
+  type ScoreLedgerVerdict,
+} from "./ledger.js";
+import {
+  MCP_SECURITY_EVAL_ATOMIC_USDC,
+  MCP_SECURITY_EVAL_PATH,
+  MCP_SECURITY_EVAL_PRICE_USD,
+  McpEvalRequestSchema,
+  runMcpSecurityEval,
+} from "./mcp-eval.js";
 import {
   PRE_TRADE_BUNDLE_ATOMIC_USDC,
   PRE_TRADE_BUNDLE_PATH,
@@ -562,6 +583,7 @@ export function createApp(options: CreateAppOptions): {
     [CRYPTO_CATALYST_SIGNAL_PATH]: CRYPTO_CATALYST_SIGNAL_ATOMIC_USDC,
     [SIGNED_COMPLIANCE_CERTIFICATE_PATH]: SIGNED_COMPLIANCE_CERTIFICATE_ATOMIC_USDC,
     [SIGNED_PRICE_ATTESTATION_PATH]: SIGNED_PRICE_ATTESTATION_ATOMIC_USDC,
+    [MCP_SECURITY_EVAL_PATH]: MCP_SECURITY_EVAL_ATOMIC_USDC,
     ...Object.fromEntries(UTILITY_AI_SPECS.map((s) => [s.path, s.priceAtomicUsdc])),
   };
   const totalPaidEndpointCount = Object.keys(paidMicroUsdcMap).length;
@@ -582,6 +604,52 @@ export function createApp(options: CreateAppOptions): {
     resolvePersistentFilePath(process.env.CREDITS_STATE_PATH, "baseguard-credits.json", dataDir),
     sharedRedeemedTxStore
   );
+  const scoreLedger = createScoreLedger(dataDir);
+
+  const mapToLedgerVerdict = (raw: string): ScoreLedgerVerdict => {
+    const upper = raw.trim().toUpperCase();
+    if (upper === "SAFE") return "SAFE";
+    if (upper === "CAUTION" || upper === "MEDIUM") return "CAUTION";
+    if (upper === "HIGH_RISK" || upper === "HIGH") return "HIGH_RISK";
+    if (upper === "CRITICAL") return "CRITICAL";
+    if (upper === "PASS") return "PASS";
+    if (upper === "WARN") return "WARN";
+    if (upper === "FAIL") return "FAIL";
+    return "CAUTION";
+  };
+
+  const matchMarketplaceProxySecret = (
+    req: Request
+  ): { matched: true; rail: "rapidapi-subscription" | "apihub-subscription"; payer: string } | { matched: false } => {
+    const timingSafeMatch = (expected: string | undefined, provided: string | undefined): boolean => {
+      if (!expected || !provided) return false;
+      const a = Buffer.from(expected, "utf8");
+      const b = Buffer.from(provided, "utf8");
+      return a.length === b.length && crypto.timingSafeEqual(a, b);
+    };
+
+    const rapidSecret = process.env.RAPIDAPI_PROXY_SECRET?.trim();
+    const providedRapidSecret = req.header("X-RapidAPI-Proxy-Secret")?.trim();
+    if (timingSafeMatch(rapidSecret, providedRapidSecret)) {
+      return {
+        matched: true,
+        rail: "rapidapi-subscription",
+        payer: req.header("X-RapidAPI-User")?.trim() || "rapidapi-subscriber",
+      };
+    }
+
+    const apihubSecret = process.env.APIHUB_PROXY_SECRET?.trim();
+    const providedApihubSecret = req.header("X-APIHub-Secret")?.trim();
+    if (timingSafeMatch(apihubSecret, providedApihubSecret)) {
+      return {
+        matched: true,
+        rail: "apihub-subscription",
+        payer: req.header("X-APIHub-User")?.trim() || "apihub-subscriber",
+      };
+    }
+
+    return { matched: false };
+  };
 
   // Buyer Retention, In-Band Cross-Sell, Loyalty & Universal Bot Alias Normalizer
   const buyerRetention = registerBuyerRetentionEngine(app, {
@@ -595,16 +663,17 @@ export function createApp(options: CreateAppOptions): {
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
     res.setHeader(
       "Access-Control-Allow-Headers",
-      "Content-Type, Authorization, X-API-Key, X-PAYMENT, PAYMENT-SIGNATURE, X-PAYMENT-ETH-TX, Idempotency-Key, X-RapidAPI-Key, X-RapidAPI-Host, X-RapidAPI-Proxy-Secret"
+      "Content-Type, Authorization, X-API-Key, X-PAYMENT, PAYMENT-SIGNATURE, X-PAYMENT-ETH-TX, Idempotency-Key, X-RapidAPI-Key, X-RapidAPI-Host, X-RapidAPI-Proxy-Secret, X-APIHub-Secret"
     );
     res.setHeader(
       "Access-Control-Expose-Headers",
-      "PAYMENT-REQUIRED, X-PAYMENT-REQUIRED, WWW-Authenticate, X-PAYMENT-RESPONSE, PAYMENT-RESPONSE, X-Payment-Verified, X-BaseGuard-Schema-Valid, X-PAYMENT-RAIL, X-Attestation-Signature, X-Attestation-Key-Id, X-Attestation-Payload-Hash, X-Idempotency-Replayed, Idempotency-Key, x-markdown-tokens, Content-Signal, X-RateLimit-Limit, X-RateLimit-Remaining, Retry-After, X-Agent-Card, X-LLMs-Txt, X-x402-Bazaar, X-OpenAPI-Spec, X-Oracle-Latency-Ms, X-Oracle-Cache, X-BaseGuard-Loyalty-Tier, X-BaseGuard-Buyer-Calls, X-BaseGuard-Next-Action, X-BaseGuard-Credits-Remaining-Usd, X-BaseGuard-Rebate-Percent"
+      "Link, PAYMENT-REQUIRED, X-PAYMENT-REQUIRED, WWW-Authenticate, X-PAYMENT-RESPONSE, PAYMENT-RESPONSE, X-Payment-Verified, X-BaseGuard-Schema-Valid, X-PAYMENT-RAIL, X-Attestation-Signature, X-Attestation-Key-Id, X-Attestation-Payload-Hash, X-Idempotency-Replayed, Idempotency-Key, x-markdown-tokens, Content-Signal, X-RateLimit-Limit, X-RateLimit-Remaining, Retry-After, X-Agent-Card, X-LLMs-Txt, X-x402-Bazaar, X-OpenAPI-Spec, X-Oracle-Latency-Ms, X-Oracle-Cache, X-BaseGuard-Loyalty-Tier, X-BaseGuard-Buyer-Calls, X-BaseGuard-Next-Action, X-BaseGuard-Credits-Remaining-Usd, X-BaseGuard-Rebate-Percent"
     );
     res.setHeader("X-Agent-Card", `${config.publicBaseUrl}/.well-known/agent-card.json`);
     res.setHeader("X-LLMs-Txt", `${config.publicBaseUrl}/llms.txt`);
     res.setHeader("X-x402-Bazaar", `${config.publicBaseUrl}/api/v1/bazaar.json`);
     res.setHeader("X-OpenAPI-Spec", `${config.publicBaseUrl}/openapi.json`);
+    res.append("Link", buildApiCatalogLinkHeader(config.publicBaseUrl));
     // Hardened HTTP Security Headers (CSP, HSTS, nosniff, Clickjacking & Cross-Origin isolation)
     res.setHeader(
       "Content-Security-Policy",
@@ -891,6 +960,45 @@ export function createApp(options: CreateAppOptions): {
   app.get("/.well-known/jwks.json", (_req: Request, res: Response) => {
     res.setHeader("Cache-Control", "public, max-age=3600");
     res.json({ keys: [attestationSigner.publicJwk] });
+  });
+
+  // RFC 9727 API Catalog (application/linkset+json)
+  app.get(API_CATALOG_PATH, (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", API_CATALOG_CONTENT_TYPE);
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.status(200).send(JSON.stringify(buildApiCatalog(config.publicBaseUrl)));
+  });
+
+  // Official MCP Registry HTTP Domain Verification
+  app.get("/.well-known/mcp-registry-auth", (_req: Request, res: Response) => {
+    const token = process.env.MCP_REGISTRY_AUTH_TXT?.trim();
+    if (!token) {
+      res.status(404).type("text/plain").send("Not configured");
+      return;
+    }
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.status(200).type("text/plain; charset=utf-8").send(token);
+  });
+
+  // Hash-Chained Public Score–Outcome Ledger (HTML, JSON summary, JSON verifier)
+  app.get("/ledger", (req: Request, res: Response) => {
+    const limitRaw = Number(req.query.limit ?? 50);
+    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(200, Math.floor(limitRaw)) : 50;
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    res.status(200).send(renderLedgerPageHtml(scoreLedger.getSummary(limit)));
+  });
+
+  app.get("/api/v1/ledger", (req: Request, res: Response) => {
+    const limitRaw = Number(req.query.limit ?? 50);
+    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(200, Math.floor(limitRaw)) : 50;
+    res.setHeader("Cache-Control", "no-store");
+    res.status(200).json(scoreLedger.getSummary(limit));
+  });
+
+  app.get("/api/v1/ledger/verify", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.status(200).json(scoreLedger.verifyChain());
   });
 
   // Standard /health alias for uptime monitors
@@ -1448,11 +1556,104 @@ ${entries}
     }
 
     if (rpc?.method === "tools/list") {
-      res.json({
-        jsonrpc: "2.0",
-        id,
-        result: {
-          tools: [
+      const ACRONYMS: Record<string, string> = {
+        mcp: "MCP",
+        x402: "x402",
+        dex: "DEX",
+        cex: "CEX",
+        mev: "MEV",
+        rpc: "RPC",
+        url: "URL",
+        pdf: "PDF",
+        llm: "LLM",
+        pnl: "PnL",
+        defi: "DeFi",
+        tx: "Tx",
+        arb: "Arb",
+        md: "Markdown",
+        perp: "Perp",
+      };
+      const deriveToolTitle = (name: string): string =>
+        name
+          .split("_")
+          .filter(Boolean)
+          .map((part) => {
+            const lower = part.toLowerCase();
+            if (lower in ACRONYMS) return ACRONYMS[lower];
+            return part.charAt(0).toUpperCase() + part.slice(1);
+          })
+          .join(" ");
+
+      const MUTATING_TOOL_RE = /^(create|delete|remove|update|submit|topup|claim|revoke|register)_/i;
+
+      const buildToolOutputSchema = (name: string): Record<string, unknown> => {
+        if (name === "get_oracle_status") {
+          return {
+            type: "object",
+            properties: {
+              status: { type: "string", description: "Oracle health status (ok)" },
+              network: { type: "string", description: "Active Base network" },
+              payTo: { type: "string", description: "Verified USDC settlement address" },
+              pricing: { type: "object", additionalProperties: true },
+            },
+            required: ["status", "network", "payTo"],
+            additionalProperties: true,
+          };
+        }
+        if (name === "preview_token_audit") {
+          return {
+            type: "object",
+            properties: {
+              address: { type: "string", description: "Normalized 0x contract address" },
+              unlockStandardAudit: { type: "object", additionalProperties: true },
+              unlockDeepHoneypot: { type: "object", additionalProperties: true },
+            },
+            required: ["address"],
+            additionalProperties: true,
+          };
+        }
+        if (name === "mcp_security_eval") {
+          return {
+            type: "object",
+            properties: {
+              evalId: { type: "string" },
+              service: { type: "string" },
+              targetUrl: { type: "string" },
+              overallScore: { type: "number", minimum: 0, maximum: 100 },
+              grade: { type: "string", enum: ["A+", "A", "B", "C", "D", "F"] },
+              pillarScores: { type: "object", additionalProperties: true },
+              findings: { type: "array", items: { type: "object", additionalProperties: true } },
+              ed25519Attestation: { type: "object", additionalProperties: true },
+            },
+            additionalProperties: true,
+          };
+        }
+        return {
+          type: "object",
+          properties: {
+            schemaVersion: { type: "string", description: "Response schema version" },
+            status: { type: "number", description: "HTTP status code (200 settled or 402 payment required)" },
+            verdict: { type: "string", description: "Deterministic risk or signal verdict when applicable" },
+            risk: { type: "object", additionalProperties: true },
+            ed25519Attestation: { type: "object", additionalProperties: true },
+          },
+          additionalProperties: true,
+        };
+      };
+
+      const rawTools: Array<{
+        name: string;
+        title?: string;
+        description: string;
+        inputSchema: Record<string, unknown>;
+        outputSchema?: Record<string, unknown>;
+        annotations?: {
+          readOnlyHint: boolean;
+          destructiveHint: boolean;
+          idempotentHint: boolean;
+          openWorldHint: boolean;
+        };
+      }> = [
             {
               name: "get_oracle_status",
               description: "USE FIRST (Free) to check BaseGuard live status, Base network, USDC/ETH pricing, and cache hit rate. Example args: {}.",
@@ -2017,7 +2218,61 @@ ${entries}
                 examples: [{ model: "deepseek-chat", messages: [{ role: "user", content: "Summarize x402 in 1 sentence." }] }],
               },
             },
-          ],
+            {
+              name: "mcp_security_eval",
+              title: "MCP Server & x402 Security Evaluator",
+              description: `USE WHEN auditing any public MCP server or x402 API for TLS/HSTS/CSP headers, RFC 9727 API Catalog, /.well-known/x402.json, MCP tool schema quality & annotations, and HTTP 402 fail-closed posture. Entities: Public https:// MCP & x402 server URLs. Returns: {evalId, targetUrl, overallScore, grade, pillarScores, summary, probes, findings, ed25519Attestation}. SLA: ~1.2s live evaluation, SSRF-hardened, Paid-on-Proof ($0 charged on invalid/private URL). Cost: ${MCP_SECURITY_EVAL_PRICE_USD} USDC.`,
+              inputSchema: {
+                type: "object",
+                required: ["targetUrl"],
+                properties: {
+                  targetUrl: {
+                    type: "string",
+                    description: "Public https:// MCP or x402 server URL to evaluate (alias: serverUrl)",
+                  },
+                  serverUrl: {
+                    type: "string",
+                    description: "Optional alias for targetUrl",
+                  },
+                  tier: {
+                    type: "string",
+                    enum: ["standard", "comprehensive"],
+                    default: "standard",
+                    description: "Evaluation depth tier",
+                  },
+                  timeoutMs: {
+                    type: "number",
+                    minimum: 1000,
+                    maximum: 15000,
+                    default: 5000,
+                    description: "Per-probe HTTP timeout in milliseconds",
+                  },
+                },
+                examples: [{ targetUrl: `${config.publicBaseUrl}/mcp`, tier: "standard" }],
+              },
+            },
+          ];
+
+      const enrichedTools = rawTools.map((tool) => {
+        const readOnlyHint = !MUTATING_TOOL_RE.test(tool.name);
+        return {
+          ...tool,
+          title: tool.title ?? deriveToolTitle(tool.name),
+          annotations: tool.annotations ?? {
+            readOnlyHint,
+            destructiveHint: false,
+            idempotentHint: readOnlyHint && tool.name !== "llm_chat",
+            openWorldHint: tool.name !== "get_oracle_status",
+          },
+          outputSchema: tool.outputSchema ?? buildToolOutputSchema(tool.name),
+        };
+      });
+
+      res.json({
+        jsonrpc: "2.0",
+        id,
+        result: {
+          tools: enrichedTools,
         },
       });
       return;
@@ -2136,6 +2391,7 @@ ${entries}
         crypto_catalyst_signal: { endpoint: CRYPTO_CATALYST_SIGNAL_PATH, price: CRYPTO_CATALYST_SIGNAL_PRICE_USD },
         signed_compliance_certificate: { endpoint: SIGNED_COMPLIANCE_CERTIFICATE_PATH, price: SIGNED_COMPLIANCE_CERTIFICATE_PRICE_USD },
         signed_price_attestation: { endpoint: SIGNED_PRICE_ATTESTATION_PATH, price: SIGNED_PRICE_ATTESTATION_PRICE_USD },
+        mcp_security_eval: { endpoint: MCP_SECURITY_EVAL_PATH, price: MCP_SECURITY_EVAL_PRICE_USD },
       };
       if (toolName && toolName in paidMcpToolMap) {
         const { endpoint, price } = paidMcpToolMap[toolName];
@@ -2290,7 +2546,7 @@ ${entries}
       protocol: "x402",
       network: config.network,
       paidEndpointCount: totalPaidEndpointCount,
-      mcpToolCount: 41,
+      mcpToolCount: 42,
       paidEndpoint: {
         method: "POST",
         path: PAID_ENDPOINT_PATH,
@@ -2467,7 +2723,22 @@ ${entries}
     funnelTracker.track("page_view", extractAttributionSource(req), "/credits");
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Cache-Control", "public, max-age=60");
-    res.send(renderCreditsCheckoutHtml(config));
+    const baseHtml = renderCreditsCheckoutHtml(config);
+    const safety = DEFAULT_SPEND_SAFETY_METADATA;
+    const extraSection = [
+      `<section class="card" id="spend-safety-policy" style="margin-top:22px;">`,
+      `  <div class="step-label">Spend-Safety Defaults · x402 $1 Cap Friendly</div>`,
+      `  <h2 style="margin:6px 0 8px;font-size:1.08rem;">Zero Auto-Recharge &amp; Predictable Agent Guardrails</h2>`,
+      `  <p style="margin:0;font-size:0.86rem;color:var(--mint-cream);">`,
+      `    <code>autoRecharge: ${String(safety.autoRecharge)}</code> &middot; Alert thresholds: <code>${safety.alertThresholds.join("%, ")}%</code> used &middot; ${safety.unusedCreditPolicy}`,
+      `  </p>`,
+      `</section>`,
+      renderAgentAllowlistSnippetsHtml(config.publicBaseUrl, config.payTo),
+    ].join("\n");
+    const injectedHtml = baseHtml.includes("</main>")
+      ? baseHtml.replace("</main>", `${extraSection}\n</main>`)
+      : `${baseHtml}\n${extraSection}`;
+    res.send(injectedHtml);
   });
 
   app.get("/security-audit", (_req: Request, res: Response) => {
@@ -2721,6 +2992,8 @@ ${entries}
     payTo: config.payTo,
     minimumDepositUsd: 1,
     plans: BASEGUARD_CREDIT_PLANS,
+    ...DEFAULT_SPEND_SAFETY_METADATA,
+    spendSafety: DEFAULT_SPEND_SAFETY_METADATA,
     loyaltyRebates: {
       Bronze: "0% (0-4 calls)",
       Silver: "5% automatic rebate (5-19 calls)",
@@ -2756,15 +3029,10 @@ ${entries}
     let costMicroUsd = 0;
     let chargedApiKey: string | null = null;
 
-    const rapidSecret = process.env.RAPIDAPI_PROXY_SECRET?.trim();
-    const providedRapidSecret = req.header("X-RapidAPI-Proxy-Secret")?.trim();
-    if (rapidSecret && providedRapidSecret) {
-      const a = Buffer.from(rapidSecret, "utf8");
-      const b = Buffer.from(providedRapidSecret, "utf8");
-      if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
-        unlocked = true;
-        authMode = "rapidapi";
-      }
+    const proxyAuth = matchMarketplaceProxySecret(req);
+    if (proxyAuth.matched) {
+      unlocked = true;
+      authMode = "rapidapi";
     }
 
     if (!unlocked) {
@@ -2835,27 +3103,17 @@ ${entries}
 
   app.post("/api/v1/credits/quote", (req: Request, res: Response) => {
     const body = (req.body ?? {}) as { amountUsd?: unknown; planId?: unknown };
-    const requestedPlan =
-      typeof body.planId === "string"
-        ? BASEGUARD_CREDIT_PLANS.find((p) => p.id === body.planId)
-        : undefined;
-    const rawAmount =
-      requestedPlan?.priceUsdc ??
-      (typeof body.amountUsd === "number" && Number.isFinite(body.amountUsd) && body.amountUsd >= 1
-        ? body.amountUsd
-        : 25);
-    const depositedMicroUsd = Math.round(rawAmount * 1_000_000);
-    const { creditedMicroUsd, bonusPercent } = computeCreditBonusMicroUsd(depositedMicroUsd);
+    const quoteSummary = buildCreditQuoteSummary({
+      amountUsd: body.amountUsd,
+      planId: body.planId,
+    });
 
     res.status(200).json({
       ...buildCreditPlansPayload(),
       quote: {
-        depositUsdc: Number(rawAmount.toFixed(2)),
-        bonusPercent,
-        totalCreditUsd: Number((creditedMicroUsd / 1_000_000).toFixed(2)),
-        approxMicroCalls: Math.floor(creditedMicroUsd / 2_000),
+        ...quoteSummary,
         depositInstructions: {
-          step1: `Transfer ${rawAmount.toFixed(2)} USDC (${config.networkMeta.usdcAddress}) on ${config.networkMeta.caip2} to ${config.payTo}.`,
+          step1: `Transfer ${quoteSummary.depositUsdc.toFixed(2)} USDC (${config.networkMeta.usdcAddress}) on ${config.networkMeta.caip2} to ${config.payTo}.`,
           step2: `Sign "BaseGuard Credit Topup: <lowercase_txHash>:new" (or ":<sha256_of_existingApiKey>") with your on-chain USDC payer wallet (EIP-191 personal_sign).`,
           step3: `POST ${config.publicBaseUrl}/api/v1/credits/topup with { "txHash": "0x...", "signature": "0x..." } to receive your instant bg_live_... API key.`,
         },
@@ -3055,14 +3313,7 @@ ${entries}
       });
       return;
     }
-    res.json({
-      keyPrefix: acct.keyPrefix,
-      balanceUsd: (acct.balanceMicroUsd / 1_000_000).toFixed(6),
-      totalDepositedUsd: (acct.totalDepositedMicroUsd / 1_000_000).toFixed(6),
-      totalCalls: acct.totalCalls,
-      createdAt: acct.createdAt,
-      lastUsedAt: acct.lastUsedAt,
-    });
+    res.json(buildCreditAccountSummary(acct));
   });
 
   app.get("/api/v1/quests", (_req: Request, res: Response) => {
@@ -3262,6 +3513,7 @@ ${entries}
     [CRYPTO_CATALYST_SIGNAL_PATH]: CRYPTO_CATALYST_SIGNAL_PRICE_USD,
     [SIGNED_COMPLIANCE_CERTIFICATE_PATH]: SIGNED_COMPLIANCE_CERTIFICATE_PRICE_USD,
     [SIGNED_PRICE_ATTESTATION_PATH]: SIGNED_PRICE_ATTESTATION_PRICE_USD,
+    [MCP_SECURITY_EVAL_PATH]: MCP_SECURITY_EVAL_PRICE_USD,
     ...Object.fromEntries(UTILITY_AI_SPECS.map((s) => [s.path, s.priceUsd])),
   };
 
@@ -3759,6 +4011,38 @@ ${entries}
           resource: `${config.publicBaseUrl}${SIGNED_PRICE_ATTESTATION_PATH}` as `${string}://${string}`,
         },
       },
+      [`POST ${MCP_SECURITY_EVAL_PATH}`]: {
+        price: MCP_SECURITY_EVAL_PRICE_USD,
+        network: config.network,
+        config: {
+          description:
+            "Self-Serve Automated MCP & x402 Security Evaluator probing TLS/headers, RFC 9727 API Catalog, /.well-known/x402.json, MCP schema/annotations quality, and HTTP 402 fail-closed posture with Ed25519 attestation ($0.25 USDC).",
+          mimeType: "application/json",
+          maxTimeoutSeconds: 60,
+          discoverable: true,
+          inputSchema: {
+            bodyType: "json",
+            bodyFields: {
+              targetUrl: {
+                type: "string",
+                required: true,
+                description: "Public https:// MCP or x402 server URL to evaluate (alias: serverUrl)",
+              },
+              tier: {
+                type: "string",
+                required: false,
+                description: "standard | comprehensive (default standard)",
+              },
+              timeoutMs: {
+                type: "number",
+                required: false,
+                description: "Per-probe timeout in ms (1000-15000, default 5000)",
+              },
+            },
+          },
+          resource: `${config.publicBaseUrl}${MCP_SECURITY_EVAL_PATH}` as `${string}://${string}`,
+        },
+      },
       ...Object.fromEntries(
         UTILITY_AI_SPECS.map((spec) => [
           `${spec.method} ${spec.path}`,
@@ -3795,22 +4079,55 @@ ${entries}
       return;
     }
 
-    // Rail 05: RapidAPI / Web2 API Marketplace Proxy-Secret Settlement
-    // When RAPIDAPI_PROXY_SECRET is configured, verified RapidAPI gateway requests bypass HTTP 402
-    // so credit-card & monthly-subscription developers on RapidAPI can call all 50 endpoints seamlessly.
-    const rapidSecret = process.env.RAPIDAPI_PROXY_SECRET?.trim();
-    const providedRapidSecret = req.header("X-RapidAPI-Proxy-Secret")?.trim();
-    if (rapidSecret && providedRapidSecret) {
-      const a = Buffer.from(rapidSecret, "utf8");
-      const b = Buffer.from(providedRapidSecret, "utf8");
-      if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
-        res.setHeader("X-Payment-Verified", "true");
-        res.setHeader("X-PAYMENT-RAIL", "rapidapi-subscription");
-        res.locals.paymentRail = "rapidapi-subscription";
-        res.locals.payer = req.header("X-RapidAPI-User")?.trim() || "rapidapi-subscriber";
-        next();
-        return;
+    // Pre-settlement Paid-on-Proof validation for MCP Security Evaluator:
+    // Reject malformed URLs or private/SSRF targets with HTTP 400 BEFORE any payment settlement ($0 charged).
+    if (normalizedPath === MCP_SECURITY_EVAL_PATH && reqMethodUpper === "POST") {
+      const rawBody = req.body as Record<string, unknown> | undefined;
+      const hasExplicitUrl =
+        rawBody &&
+        typeof rawBody === "object" &&
+        !Array.isArray(rawBody) &&
+        ("targetUrl" in rawBody || "serverUrl" in rawBody);
+      if (hasExplicitUrl) {
+        const preParsed = McpEvalRequestSchema.safeParse(rawBody);
+        if (!preParsed.success) {
+          res.status(400).json({
+            error: "INVALID_REQUEST_BODY",
+            message: "MCP Security Eval request failed pre-settlement validation; payment was not settled.",
+            charged: false,
+            chargeOnError: false,
+            chargeReason: "Pre-settlement schema validation failed ($0 charged).",
+            issues: preParsed.error.issues,
+          });
+          return;
+        }
+        try {
+          await assertSafePublicUrlWithDns(preParsed.data.targetUrl, options.dnsLookup);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : "Target URL blocked by SSRF protection";
+          res.status(400).json({
+            error: "SSRF_BLOCKED",
+            message: `${msg}; payment was not settled.`,
+            charged: false,
+            chargeOnError: false,
+            chargeReason: "Pre-settlement SSRF protection rejected private/disallowed target ($0 charged).",
+          });
+          return;
+        }
       }
+    }
+
+    // Rail 05: RapidAPI & APIHub Marketplace Proxy-Secret Settlement
+    // When RAPIDAPI_PROXY_SECRET or APIHUB_PROXY_SECRET is configured, verified marketplace gateway
+    // requests bypass HTTP 402 so credit-card & monthly-subscription developers can call all endpoints seamlessly.
+    const proxyAuth = matchMarketplaceProxySecret(req);
+    if (proxyAuth.matched) {
+      res.setHeader("X-Payment-Verified", "true");
+      res.setHeader("X-PAYMENT-RAIL", proxyAuth.rail);
+      res.locals.paymentRail = proxyAuth.rail;
+      res.locals.payer = proxyAuth.payer;
+      next();
+      return;
     }
 
     // Payer-Bound Idempotency-Key Replay Protection across all paid x402 endpoints:
@@ -4497,6 +4814,18 @@ ${entries}
                 quorumMet: true,
               },
             },
+            [MCP_SECURITY_EVAL_PATH]: {
+              body: {
+                targetUrl: `${config.publicBaseUrl}/mcp`,
+                tier: "standard",
+              },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                service: "mcp-security-eval",
+                overallScore: 96,
+                grade: "A+",
+              },
+            },
             ...Object.fromEntries(
               UTILITY_AI_SPECS.map((s) => [
                 s.path,
@@ -4535,6 +4864,7 @@ ${entries}
           const v2PaymentRequired = {
             x402Version: 2,
             error: canonicalV2Error,
+            chargeOnError: false,
             resource: {
               url: v2ResourceUrl,
               description: String(first.description || ""),
@@ -4636,6 +4966,7 @@ ${entries}
           res.setHeader("X-PAYMENT-REQUIRED", encodedV2);
           return originalJson({
             ...b,
+            chargeOnError: false,
             howToCall: {
               method: "POST",
               url: `${config.publicBaseUrl}${normalizedPath}`,
@@ -4653,6 +4984,7 @@ ${entries}
         }
         return originalJson({
           ...b,
+          chargeOnError: false,
           alternativePaymentRails: [buildAlternativeEthRailInfo(tierPriceUsd)],
         });
       }
@@ -4717,6 +5049,19 @@ ${entries}
         auditedAt: result.attestation.auditedAt,
       });
 
+      try {
+        scoreLedger.record({
+          service: "token-risk-audit",
+          subject: result.target.address,
+          chain: result.target.chain,
+          riskScore: result.risk.score,
+          verdict: mapToLedgerVerdict(result.risk.verdict),
+          requestInput: parsed.data,
+        });
+      } catch {
+        // Non-blocking ledger write
+      }
+
       res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
       res.setHeader("X-Oracle-Cache", result.billing.cacheHit ? "HIT" : "MISS");
       res.status(200).json(result);
@@ -4764,6 +5109,19 @@ ${entries}
         isUpgradeableProxy: result.securitySignals.isUpgradeableProxy,
         auditedAt: result.attestation.auditedAt,
       });
+
+      try {
+        scoreLedger.record({
+          service: "deep-honeypot-audit",
+          subject: result.target.address,
+          chain: result.target.chain,
+          riskScore: result.risk.score,
+          verdict: mapToLedgerVerdict(result.risk.verdict),
+          requestInput: parsed.data,
+        });
+      } catch {
+        // Non-blocking ledger write
+      }
 
       res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
       res.setHeader("X-Oracle-Cache", result.billing.cacheHit ? "HIT" : "MISS");
@@ -5528,6 +5886,18 @@ ${entries}
         return;
       }
       const result = await runSolanaTokenAudit(parsed.data);
+      try {
+        scoreLedger.record({
+          service: "solana-token-audit",
+          subject: result.mint,
+          chain: "solana",
+          riskScore: result.riskScore,
+          verdict: mapToLedgerVerdict(result.riskVerdict),
+          requestInput: parsed.data,
+        });
+      } catch {
+        // Non-blocking ledger write
+      }
       res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
       res.status(200).json(result);
     } catch (err) {
@@ -6311,6 +6681,92 @@ ${entries}
           return;
         }
         next(new UpstreamDataUnavailableError("signed-price-attestation", msg, 15));
+      }
+    }
+  );
+
+  // ---------------------------------------------------------------------------
+  // Self-Serve Automated MCP & x402 Security Evaluator: POST /api/v1/mcp-security-eval ($0.25 USDC)
+  // ---------------------------------------------------------------------------
+  app.post(
+    MCP_SECURITY_EVAL_PATH,
+    async (req: Request, res: Response, next: NextFunction) => {
+      const t0 = Date.now();
+      try {
+        const parsed = McpEvalRequestSchema.safeParse(req.body ?? {});
+        if (!parsed.success) {
+          res.status(400).json({
+            error: "INVALID_REQUEST_BODY",
+            message: "MCP Security Eval request failed schema validation; payment was not settled.",
+            charged: false,
+            chargeOnError: false,
+            chargeReason: "Schema validation failed ($0 charged).",
+            issues: parsed.error.issues,
+          });
+          return;
+        }
+
+        try {
+          await assertSafePublicUrlWithDns(parsed.data.targetUrl, options.dnsLookup);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : "Target URL blocked by SSRF protection";
+          res.status(400).json({
+            error: "SSRF_BLOCKED",
+            message: `${msg}; payment was not settled.`,
+            charged: false,
+            chargeOnError: false,
+            chargeReason: "SSRF protection rejected private/disallowed target ($0 charged).",
+          });
+          return;
+        }
+
+        const result = await runMcpSecurityEval(parsed.data, {
+          attestationSigner,
+          payTo: config.payTo,
+          publicBaseUrl: config.publicBaseUrl,
+          endpointPath: MCP_SECURITY_EVAL_PATH,
+          fetchImpl: options.outboundFetch,
+          dnsLookup: options.dnsLookup,
+        });
+
+        try {
+          const ledgerVerdict: ScoreLedgerVerdict =
+            result.overallScore >= 80 ? "PASS" : result.overallScore >= 60 ? "WARN" : "FAIL";
+          scoreLedger.record({
+            service: "mcp-security-eval",
+            subject: result.targetUrl,
+            chain: "mcp",
+            riskScore: Math.max(0, Math.min(100, 100 - result.overallScore)),
+            verdict: ledgerVerdict,
+            requestInput: parsed.data,
+          });
+        } catch {
+          // Non-blocking ledger write
+        }
+
+        res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
+        res.setHeader("X-Attestation-Signature", result.ed25519Attestation.signature);
+        res.setHeader("X-Attestation-Key-Id", result.ed25519Attestation.keyId);
+        res.setHeader("X-Attestation-Payload-Hash", result.ed25519Attestation.payloadHash);
+        res.status(200).json(result);
+      } catch (err) {
+        if (err instanceof SsrfBlockedError) {
+          res.status(400).json({
+            error: "SSRF_BLOCKED",
+            message: `${err.message}; payment was not settled.`,
+            charged: false,
+            chargeOnError: false,
+            chargeReason: "SSRF protection rejected target ($0 charged).",
+          });
+          return;
+        }
+        next(
+          new UpstreamDataUnavailableError(
+            "mcp-security-eval",
+            err instanceof Error ? err.message : "MCP security evaluation failed",
+            15
+          )
+        );
       }
     }
   );

@@ -584,10 +584,18 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         "defi_yield_radar",
         "dex_liquidity_quote",
         "get_oracle_status",
+        "mcp_security_eval",
         "preview_token_audit",
         "web_extract_md",
         "whale_flow_signal",
       ]);
+      for (const tool of tools.tools) {
+        expect(typeof tool.title).toBe("string");
+        expect((tool.title ?? "").length).toBeGreaterThan(0);
+        expect(tool.annotations?.readOnlyHint).toBe(true);
+        expect(tool.outputSchema).toBeDefined();
+        expect(tool.outputSchema?.type).toBe("object");
+      }
 
       const healthCall = await unpaidClient.callTool({ name: "get_oracle_status", arguments: {} });
       const healthText = (healthCall.content as Array<{ type: string; text: string }>)[0].text;
@@ -774,7 +782,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     const x402Res = await fetch(`${baseUrl}/.well-known/x402.json`);
     expect(x402Res.status).toBe(200);
     const x402Json = (await x402Res.json()) as { endpoints: unknown[] };
-    expect(x402Json.endpoints.length).toBe(58);
+    expect(x402Json.endpoints.length).toBe(59);
 
     const llmsFullRes = await fetch(`${baseUrl}/llms-full.txt`);
     expect(llmsFullRes.status).toBe(200);
@@ -1786,7 +1794,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     const mcpJson = (await mcpRes.json()) as {
       result: { tools: Array<{ name: string; description: string; inputSchema: { examples?: unknown[] } }> };
     };
-    expect(mcpJson.result.tools.length).toBe(41);
+    expect(mcpJson.result.tools.length).toBe(42);
     const samplesRes = await fetch(`${baseUrl}/api/v1/samples`);
     expect(samplesRes.status).toBe(200);
     const samplesJson = (await samplesRes.json()) as { mode: string; samples: Record<string, unknown> };
@@ -1824,7 +1832,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     expect(x402Json.idempotency.header).toBe("Idempotency-Key");
     expect(x402Json.idempotency.preventsDoubleCharge).toBe(true);
     expect(x402Json.markdownNegotiation.acceptHeader).toBe("text/markdown");
-    expect(x402Json.endpoints.length).toBe(58);
+    expect(x402Json.endpoints.length).toBe(59);
     for (const ep of x402Json.endpoints) {
       expect(ep.whenToUse?.startsWith("USE ")).toBe(true);
       expect(ep.exampleRequest).toBeDefined();
@@ -2843,14 +2851,14 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       const paidOpenApiPaths = Object.entries(openapiJson.paths).filter(([, v]) =>
         Boolean((v.post ?? v.get)?.["x-x402-pricing"])
       );
-      expect(paidOpenApiPaths.length).toBe(58);
+      expect(paidOpenApiPaths.length).toBe(59);
 
       // Verify 100% price consistency between /.well-known/x402.json and /openapi.json across all paid endpoints
       const wkX402Res = await fetch(`${v16BaseUrl}/.well-known/x402.json`);
       const wkX402Json = (await wkX402Res.json()) as {
         endpoints: Array<{ resource: string; pricing: { priceUsd: string; maxAmountRequired: string } }>;
       };
-      expect(wkX402Json.endpoints.length).toBe(58);
+      expect(wkX402Json.endpoints.length).toBe(59);
       for (const ep of wkX402Json.endpoints) {
         const pathname = new URL(ep.resource).pathname;
         const oaPricing = (openapiJson.paths[pathname]?.post ?? openapiJson.paths[pathname]?.get)?.["x-x402-pricing"];
@@ -3326,7 +3334,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       const mcpToolsJson = (await mcpToolsRes.json()) as {
         result: { tools: Array<{ name: string }> };
       };
-      expect(mcpToolsJson.result.tools.length).toBe(41);
+      expect(mcpToolsJson.result.tools.length).toBe(42);
       expect(mcpToolsJson.result.tools.some((t) => t.name === "arb_spread_scanner")).toBe(true);
 
       const x402WrappedFetch = wrapFetchWithPayment(fetch, signer);
@@ -3534,7 +3542,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         fetch(`${v19Url}/.well-known/jwks.json`).then((r) => r.json()),
       ]);
       expect(x402Res.version).toBe(1);
-      expect(x402Res.resources.length).toBe(58);
+      expect(x402Res.resources.length).toBe(59);
       expect(x402Res.jwksUrl).toContain("/.well-known/jwks.json");
       expect(jwksRes.keys[0].alg).toBe("EdDSA");
 
@@ -3773,8 +3781,9 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         plans: Array<{ priceUsdc: number; bonusPercent: number }>;
         quote: { depositUsdc: number; bonusPercent: number; totalCreditUsd: number; depositInstructions: { step1: string } };
       };
-      expect(quoteJson.paidEndpointCount).toBe(58);
+      expect(quoteJson.paidEndpointCount).toBe(59);
       expect(quoteJson.plans.map((p) => [p.priceUsdc, p.bonusPercent])).toEqual([
+        [1, 0],
         [10, 5],
         [25, 10],
         [50, 15],
@@ -3787,8 +3796,8 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       const plansRes = await fetch(`${p0Url}/api/v1/credits/plans`);
       expect(plansRes.status).toBe(200);
       const plansJson = (await plansRes.json()) as { description: string; paidEndpointCount: number };
-      expect(plansJson.paidEndpointCount).toBe(58);
-      expect(plansJson.description).toContain("58 BaseGuard");
+      expect(plansJson.paidEndpointCount).toBe(59);
+      expect(plansJson.description).toContain("59 BaseGuard");
       expect(plansJson.description).not.toContain("22 BaseGuard");
 
       // (b2) POST /api/v1/credits/topup enforces mandatory EIP-191 payer signature & 24h block-age window
@@ -3874,7 +3883,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         result: { tools: Array<{ name: string; description: string; inputSchema: { examples?: unknown[] } }> };
       };
       const toolNames = new Set(mcpListJson.result.tools.map((t) => t.name));
-      expect(mcpListJson.result.tools.length).toBe(41);
+      expect(mcpListJson.result.tools.length).toBe(42);
       for (const requiredTool of [
         "cex_arb_scanner",
         "perp_funding_radar",
@@ -4748,7 +4757,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       const mcpListJson = (await mcpList.json()) as {
         result: { tools: Array<{ name: string; description: string }> };
       };
-      expect(mcpListJson.result.tools.length).toBe(41);
+      expect(mcpListJson.result.tools.length).toBe(42);
       const names = new Set(mcpListJson.result.tools.map((t) => t.name));
       expect(names.has("polymarket_arb_detector")).toBe(true);
       expect(names.has("perp_liquidation_radar")).toBe(true);
@@ -5494,12 +5503,12 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       priceQuorumVenues = 3;
 
       // -----------------------------------------------------------------------
-      // (6) Discovery (58 paid endpoints) & Remote MCP /mcp (41 tools)
+      // (6) Discovery (59 paid endpoints) & Remote MCP /mcp (42 tools)
       // -----------------------------------------------------------------------
       const x402Wk = await (await fetch(`${p2Url}/.well-known/x402.json`)).json() as {
         endpoints: Array<{ resource: string }>;
       };
-      expect(x402Wk.endpoints.length).toBe(58);
+      expect(x402Wk.endpoints.length).toBe(59);
 
       const mcpListRes = await fetch(`${p2Url}/mcp`, {
         method: "POST",
@@ -5510,7 +5519,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       const mcpTools = ((await mcpListRes.json()) as {
         result: { tools: Array<{ name: string }> };
       }).result.tools;
-      expect(mcpTools.length).toBe(41);
+      expect(mcpTools.length).toBe(42);
       const toolNames = new Set(mcpTools.map((t) => t.name));
       for (const expectedTool of [
         "mev_slippage_simulator",
@@ -6574,15 +6583,15 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       mcpToolCount: number;
     };
     expect(rootJson.version).toBe("2.5.0");
-    expect(rootJson.paidEndpointCount).toBe(58);
-    expect(rootJson.mcpToolCount).toBe(41);
+    expect(rootJson.paidEndpointCount).toBe(59);
+    expect(rootJson.mcpToolCount).toBe(42);
 
     const llmsRes = await fetch(`${baseUrl}/llms.txt`);
     expect(llmsRes.status).toBe(200);
     const llmsText = await llmsRes.text();
     expect(llmsText).toContain("v2.5.0");
-    expect(llmsText).toContain("58 Paid APIs");
-    expect(llmsText).toContain("41 Remote MCP Tools");
+    expect(llmsText).toContain("59 Paid APIs");
+    expect(llmsText).toContain("42 Remote MCP Tools");
     expect(llmsText).not.toContain("v1.9.0");
     expect(llmsText).not.toContain("22-Service");
 
@@ -6590,8 +6599,8 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     expect(oaRes.status).toBe(200);
     const oaJson = (await oaRes.json()) as { info: { version: string; description: string } };
     expect(oaJson.info.version).toBe("2.5.0");
-    expect(oaJson.info.description).toContain("58 pay-per-call");
-    expect(oaJson.info.description).toContain("41 Remote MCP tools");
+    expect(oaJson.info.description).toContain("59 pay-per-call");
+    expect(oaJson.info.description).toContain("42 Remote MCP tools");
 
     // (2) Data Honesty & dataAgeMs on P2 Smart-Money SWR and CEX SWR
     clearP2SwrCacheForTests();
@@ -7689,7 +7698,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       expect(methodHtml).not.toMatch(forbiddenVendors);
 
       expect(rootJson.version).toBe("2.5.0");
-      expect(rootJson.paidEndpointCount).toBe(58);
+      expect(rootJson.paidEndpointCount).toBe(59);
       expect(rootHtml).not.toContain("32%");
       expect(rootHtml).not.toContain("46 paid");
       expect(rootHtml).toContain("+5% / +10% / +15%");
@@ -7877,5 +7886,337 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     expect(crossedArb.bestBuyVenue).toBe("kraken");
     expect(crossedArb.bestSellVenue).toBe("okx");
     expect(crossedArb.bestBuyVenue).not.toBe(crossedArb.bestSellVenue);
+  });
+
+  it("Wave 1 Integration: RFC 9727 api-catalog, mcp-registry-auth, hash-chained /ledger, $0.25 /api/v1/mcp-security-eval, $1 micro-credit tier + allowlist snippets, upgraded /mcp tools/list, chargeOnError: false & X-APIHub-Secret", async () => {
+    const wave1PayTo = "0x1111111111111111111111111111111111111111";
+    const wave1Fac = await startLocalFacilitator({ network: "base-sepolia" });
+    const wave1DataDir = mkdtempSync(join(tmpdir(), "baseguard-wave1-"));
+    const prevRegistryAuth = process.env.MCP_REGISTRY_AUTH_TXT;
+    const prevApiHubSecret = process.env.APIHUB_PROXY_SECRET;
+    delete process.env.MCP_REGISTRY_AUTH_TXT;
+    process.env.APIHUB_PROXY_SECRET = "apihub-test-secret-wave1";
+
+    // Mock outbound fetch for evaluating a synthetic public MCP/x402 server
+    const mockEvalFetch: typeof fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const headers = {
+        "Content-Type": "application/json",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains; preload",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'",
+        "X-Frame-Options": "DENY",
+      };
+      if (url.endsWith("/.well-known/x402.json")) {
+        return new Response(
+          JSON.stringify({
+            x402Version: 2,
+            chargeOnError: false,
+            resources: [
+              {
+                resource: "https://target-mcp.example.com/api/v1/audit",
+                method: "POST",
+                payTo: wave1PayTo,
+                maxAmountRequired: "10000",
+                outputSchema: { type: "object" },
+              },
+            ],
+          }),
+          { status: 200, headers }
+        );
+      }
+      if (url.endsWith("/.well-known/api-catalog")) {
+        return new Response(
+          JSON.stringify({ linkset: [{ anchor: "https://target-mcp.example.com/api/v1" }] }),
+          { status: 200, headers: { ...headers, "Content-Type": "application/linkset+json" } }
+        );
+      }
+      if (url.endsWith("/.well-known/agent.json")) {
+        return new Response(
+          JSON.stringify({ name: "TargetAgent", url: "https://target-mcp.example.com", skills: [{ id: "audit" }] }),
+          { status: 200, headers }
+        );
+      }
+      if (url.endsWith("/api/v1/audit")) {
+        return new Response(
+          JSON.stringify({
+            x402Version: 2,
+            chargeOnError: false,
+            accepts: [{ payTo: wave1PayTo, maxAmountRequired: "10000" }],
+          }),
+          { status: 402, headers: { ...headers, "PAYMENT-REQUIRED": "e30=" } }
+        );
+      }
+      if (url.endsWith("/mcp") && (init?.method || "GET").toUpperCase() === "POST") {
+        const parsedBody = JSON.parse(String(init?.body || "{}")) as { id?: number; method?: string };
+        if (parsedBody.method === "initialize") {
+          return new Response(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: parsedBody.id ?? 1,
+              result: {
+                protocolVersion: "2025-06-18",
+                serverInfo: { name: "target-mcp", version: "1.0.0" },
+              },
+            }),
+            { status: 200, headers: { ...headers, "Mcp-Session-Id": "sess-123" } }
+          );
+        }
+        if (parsedBody.method === "tools/list") {
+          return new Response(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: parsedBody.id ?? 2,
+              result: {
+                tools: [
+                  {
+                    name: "check_status",
+                    title: "Check Status",
+                    description: "Checks target server health and returns structured status metadata.",
+                    annotations: { readOnlyHint: true, destructiveHint: false },
+                    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+                    outputSchema: { type: "object", properties: { ok: { type: "boolean" } } },
+                  },
+                ],
+              },
+            }),
+            { status: 200, headers }
+          );
+        }
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
+    }) as typeof fetch;
+
+    const mockDnsLookup = async (hostname: string) => {
+      if (hostname === "target-mcp.example.com") {
+        return [{ address: "93.184.216.34", family: 4 }];
+      }
+      return [{ address: "127.0.0.1", family: 4 }];
+    };
+
+    const wave1Config = loadConfig({
+      PORT: "0",
+      PUBLIC_BASE_URL: "http://127.0.0.1:4930",
+      X402_PAY_TO: wave1PayTo,
+      X402_NETWORK: "base-sepolia",
+      FACILITATOR_URL: wave1Fac.url,
+      METRICS_LOG_PATH: join(wave1DataDir, "metrics.jsonl"),
+      BASE_RPC_URL: "http://127.0.0.1:1",
+    });
+    const { app: wave1App } = createApp({
+      config: wave1Config,
+      inspector: createMockInspector(),
+      dataDir: wave1DataDir,
+      outboundFetch: mockEvalFetch,
+      dnsLookup: mockDnsLookup,
+    });
+    const wave1Server = await new Promise<Server>((resolvePromise) => {
+      const s = wave1App.listen(0, "127.0.0.1", () => resolvePromise(s));
+    });
+    const wave1Addr = wave1Server.address();
+    if (!wave1Addr || typeof wave1Addr === "string") throw new Error("Failed to bind Wave 1 server");
+    const wave1Url = `http://127.0.0.1:${wave1Addr.port}`;
+
+    try {
+      // (1) RFC 9727 /.well-known/api-catalog + Link header on /
+      const rootRes = await fetch(`${wave1Url}/`, { headers: { Accept: "application/json" } });
+      expect(rootRes.status).toBe(200);
+      expect(rootRes.headers.get("link") ?? "").toContain('rel="api-catalog"');
+      expect(rootRes.headers.get("link") ?? "").toContain("/.well-known/api-catalog");
+
+      const catalogRes = await fetch(`${wave1Url}/.well-known/api-catalog`);
+      expect(catalogRes.status).toBe(200);
+      expect(catalogRes.headers.get("content-type") ?? "").toContain("application/linkset+json");
+      const catalogJson = (await catalogRes.json()) as { linkset: Array<{ anchor: string; mcp: Array<{ href: string }> }> };
+      expect(Array.isArray(catalogJson.linkset)).toBe(true);
+      expect(catalogJson.linkset.length).toBeGreaterThanOrEqual(1);
+      expect(catalogJson.linkset[0].mcp[0].href).toContain("/mcp");
+
+      // (2) /.well-known/mcp-registry-auth (404 when unset, 200 text/plain when set)
+      const reg404 = await fetch(`${wave1Url}/.well-known/mcp-registry-auth`);
+      expect(reg404.status).toBe(404);
+      process.env.MCP_REGISTRY_AUTH_TXT = "v=MCPv1; k=ed25519; p=testpubkey123";
+      const reg200 = await fetch(`${wave1Url}/.well-known/mcp-registry-auth`);
+      expect(reg200.status).toBe(200);
+      expect(reg200.headers.get("content-type") ?? "").toContain("text/plain");
+      expect((await reg200.text()).trim()).toBe("v=MCPv1; k=ed25519; p=testpubkey123");
+
+      // (3) /.well-known/x402.json declares chargeOnError: false
+      const x402Res = await fetch(`${wave1Url}/.well-known/x402.json`);
+      expect(x402Res.status).toBe(200);
+      const x402Json = (await x402Res.json()) as {
+        chargeOnError: boolean;
+        paidOnProof: boolean;
+        endpoints: Array<{ resource: string; chargeOnError?: boolean }>;
+      };
+      expect(x402Json.chargeOnError).toBe(false);
+      expect(x402Json.paidOnProof).toBe(true);
+      expect(x402Json.endpoints.some((e) => e.resource.endsWith("/api/v1/mcp-security-eval"))).toBe(true);
+
+      // (4) $1.00 micro-credit tier in /api/v1/credits/plans, /api/v1/credits/quote, and /credits HTML
+      const plansRes = await fetch(`${wave1Url}/api/v1/credits/plans`);
+      expect(plansRes.status).toBe(200);
+      const plansJson = (await plansRes.json()) as {
+        autoRecharge: boolean;
+        alertThresholds: number[];
+        plans: Array<{ id: string; priceUsdc: number; badge?: string }>;
+        spendSafety: { autoRecharge: boolean };
+      };
+      expect(plansJson.autoRecharge).toBe(false);
+      expect(plansJson.spendSafety.autoRecharge).toBe(false);
+      expect(plansJson.alertThresholds).toEqual([50, 80, 100]);
+      const microPlan = plansJson.plans.find((p) => p.id === "micro-1");
+      expect(microPlan).toBeDefined();
+      expect(microPlan?.priceUsdc).toBe(1);
+
+      const microQuoteRes = await fetch(`${wave1Url}/api/v1/credits/quote`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ planId: "micro-1" }),
+      });
+      expect(microQuoteRes.status).toBe(200);
+      const microQuoteJson = (await microQuoteRes.json()) as {
+        quote: { planId: string; depositUsdc: number; totalCreditUsd: number; autoRecharge: boolean };
+      };
+      expect(microQuoteJson.quote.planId).toBe("micro-1");
+      expect(microQuoteJson.quote.depositUsdc).toBe(1);
+      expect(microQuoteJson.quote.totalCreditUsd).toBe(1);
+      expect(microQuoteJson.quote.autoRecharge).toBe(false);
+
+      const creditsHtmlRes = await fetch(`${wave1Url}/credits`);
+      expect(creditsHtmlRes.status).toBe(200);
+      const creditsHtml = await creditsHtmlRes.text();
+      expect(creditsHtml).toContain("Micro Starter");
+      expect(creditsHtml).toContain("autoRecharge: false");
+      expect(creditsHtml).toContain("agent-allowlist-snippets");
+      expect(creditsHtml).toContain("BASEGUARD_AGENTKIT_POLICY");
+
+      // (5) Remote MCP /mcp tools/list includes title, annotations, outputSchema, and mcp_security_eval
+      const mcpListRes = await fetch(`${wave1Url}/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 77, method: "tools/list" }),
+      });
+      expect(mcpListRes.status).toBe(200);
+      const mcpListJson = (await mcpListRes.json()) as {
+        result: {
+          tools: Array<{
+            name: string;
+            title?: string;
+            annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean; openWorldHint?: boolean };
+            outputSchema?: { type?: string };
+          }>;
+        };
+      };
+      expect(mcpListJson.result.tools.length).toBe(42);
+      const mcpEvalTool = mcpListJson.result.tools.find((t) => t.name === "mcp_security_eval");
+      expect(mcpEvalTool).toBeDefined();
+      for (const tool of mcpListJson.result.tools) {
+        expect(typeof tool.title).toBe("string");
+        expect((tool.title ?? "").length).toBeGreaterThan(0);
+        expect(typeof tool.annotations?.readOnlyHint).toBe("boolean");
+        expect(tool.annotations?.destructiveHint).toBe(false);
+        expect(tool.outputSchema?.type).toBe("object");
+      }
+
+      // (6) POST /api/v1/mcp-security-eval: unpaid -> 402 ($0.25), private IP SSRF -> 400 pre-settlement, paid -> 200 w/ Ed25519
+      const unpaidEvalRes = await fetch(`${wave1Url}/api/v1/mcp-security-eval`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetUrl: "https://target-mcp.example.com/mcp" }),
+      });
+      expect(unpaidEvalRes.status).toBe(402);
+      const unpaidEvalJson = (await unpaidEvalRes.json()) as {
+        chargeOnError: boolean;
+        accepts: Array<{ maxAmountRequired: string }>;
+      };
+      expect(unpaidEvalJson.chargeOnError).toBe(false);
+      expect(unpaidEvalJson.accepts[0].maxAmountRequired).toBe("250000");
+
+      const ssrfEvalRes = await fetch(`${wave1Url}/api/v1/mcp-security-eval`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetUrl: "http://127.0.0.1:8080/mcp" }),
+      });
+      expect(ssrfEvalRes.status).toBe(400);
+      const ssrfEvalJson = (await ssrfEvalRes.json()) as { error: string; charged: boolean; chargeOnError: boolean };
+      expect(ssrfEvalJson.error).toBe("SSRF_BLOCKED");
+      expect(ssrfEvalJson.charged).toBe(false);
+      expect(ssrfEvalJson.chargeOnError).toBe(false);
+
+      // Paid via X-APIHub-Secret header AND using serverUrl alias!
+      const paidEvalRes = await fetch(`${wave1Url}/api/v1/mcp-security-eval`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-APIHub-Secret": "apihub-test-secret-wave1",
+        },
+        body: JSON.stringify({ serverUrl: "https://target-mcp.example.com/mcp", tier: "standard" }),
+      });
+      expect(paidEvalRes.status).toBe(200);
+      expect(paidEvalRes.headers.get("x-payment-rail")).toBe("apihub-subscription");
+      const paidEvalJson = (await paidEvalRes.json()) as {
+        service: string;
+        overallScore: number;
+        grade: string;
+        ed25519Attestation: { signature: string; algorithm: string };
+      };
+      expect(paidEvalJson.service).toBe("mcp-security-eval");
+      expect(paidEvalJson.overallScore).toBeGreaterThanOrEqual(80);
+      expect(["A+", "A", "B"]).toContain(paidEvalJson.grade);
+      expect(paidEvalJson.ed25519Attestation.algorithm).toBe("Ed25519");
+      expect(paidEvalJson.ed25519Attestation.signature.length).toBeGreaterThan(20);
+
+      // (7) Public Score–Outcome Ledger: GET /ledger, GET /api/v1/ledger, GET /api/v1/ledger/verify
+      // Also run a paid token-risk-audit to verify multi-service hash chaining
+      const paidTokenAuditRes = await fetch(`${wave1Url}/api/v1/token-risk-audit`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-APIHub-Secret": "apihub-test-secret-wave1",
+        },
+        body: JSON.stringify({ address: SAFE_TOKEN, chain: "base-sepolia" }),
+      });
+      expect(paidTokenAuditRes.status).toBe(200);
+
+      const ledgerJsonRes = await fetch(`${wave1Url}/api/v1/ledger`);
+      expect(ledgerJsonRes.status).toBe(200);
+      const ledgerJson = (await ledgerJsonRes.json()) as {
+        totalRecorded: number;
+        chainValid: boolean;
+        byService: Record<string, number>;
+        recentEntries: Array<{ seq: number; service: string; entryHash: string }>;
+      };
+      expect(ledgerJson.totalRecorded).toBeGreaterThanOrEqual(2);
+      expect(ledgerJson.chainValid).toBe(true);
+      expect(ledgerJson.byService["mcp-security-eval"]).toBeGreaterThanOrEqual(1);
+      expect(ledgerJson.byService["token-risk-audit"]).toBeGreaterThanOrEqual(1);
+
+      const ledgerVerifyRes = await fetch(`${wave1Url}/api/v1/ledger/verify`);
+      expect(ledgerVerifyRes.status).toBe(200);
+      const ledgerVerifyJson = (await ledgerVerifyRes.json()) as {
+        valid: boolean;
+        checkedCount: number;
+        firstBrokenSeq: number | null;
+      };
+      expect(ledgerVerifyJson.valid).toBe(true);
+      expect(ledgerVerifyJson.checkedCount).toBeGreaterThanOrEqual(2);
+      expect(ledgerVerifyJson.firstBrokenSeq).toBeNull();
+
+      const ledgerHtmlRes = await fetch(`${wave1Url}/ledger`);
+      expect(ledgerHtmlRes.status).toBe(200);
+      expect(ledgerHtmlRes.headers.get("content-type") ?? "").toContain("text/html");
+      const ledgerHtml = await ledgerHtmlRes.text();
+      expect(ledgerHtml).toContain("CHAIN VERIFIED");
+      expect(ledgerHtml).toContain("mcp-security-eval");
+    } finally {
+      if (prevRegistryAuth === undefined) delete process.env.MCP_REGISTRY_AUTH_TXT;
+      else process.env.MCP_REGISTRY_AUTH_TXT = prevRegistryAuth;
+      if (prevApiHubSecret === undefined) delete process.env.APIHUB_PROXY_SECRET;
+      else process.env.APIHUB_PROXY_SECRET = prevApiHubSecret;
+      await new Promise<void>((resolvePromise) => wave1Server.close(() => resolvePromise()));
+      await wave1Fac.close();
+      rmSync(wave1DataDir, { recursive: true, force: true });
+    }
   });
 });
