@@ -927,6 +927,16 @@ export function createApp(options: CreateAppOptions): {
     res.send(renderFaviconSvg());
   });
 
+  // MCP Registry HTTP domain-ownership proof (xyz.baseguard namespace).
+  // Public half of the Ed25519 publisher key; private half stays offline.
+  app.get("/.well-known/mcp-registry-auth", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(
+      "v=MCPv1; k=ed25519; p=iIu+7NzVnVFqAhOzk5TjomCXQFBHSyLbj9uPC7safrM=\n"
+    );
+  });
+
   app.get("/.well-known/agent-card.json", (_req: Request, res: Response) => {
     res.setHeader("Cache-Control", "public, max-age=300");
     res.json(buildAgentCard(config));
