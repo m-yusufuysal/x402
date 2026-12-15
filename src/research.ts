@@ -170,7 +170,7 @@ console.log(audit.securitySignals.implementationScanned, audit.risk.score, audit
         heading: "1. Zero-Approval Settlement via EIP-3009 & HTTP 402",
         paragraphs: [
           "Unlike legacy ERC-20 billing that requires an agent to first broadcast an on-chain approve() transaction (exposing the wallet to unlimited-allowance drainers), EIP-3009 allows the agent to sign an off-chain EIP-712 typed message authorizing an exact micro-USDC transfer (e.g., 10,000 atomic units = $0.01) bound to a single-use 32-byte nonce and tight validBefore timestamp.",
-          "BaseGuard additionally supports a secondary Native ETH / WETH rail via the X-PAYMENT-ETH-TX header for MEV/sniper bots holding only ETH on Base, enforced by a persistent disk-backed replay guard.",
+          "BaseGuard additionally supports a secondary Native ETH / WETH rail via the X-PAYMENT-ETH-TX header for agents holding only ETH on Base, enforced by a persistent disk-backed replay guard.",
         ],
       },
       {
@@ -230,7 +230,7 @@ curl -s ${baseUrl}/.well-known/x402.json | jq '.idempotency, .endpoints[0]'`,
       "Base L2 Sequencer Block Architecture (Chain ID 8453)",
     ],
     abstract:
-      "Autonomous sniper and arbitrage bots lose significant capital to thin-liquidity pools where a 24-hour volume-to-liquidity ratio exceeding 25x or pool depth below $10,000 USD enables single-block sandwich extraction and flashloan price skew. We formalize the constant-product price-impact bound and show how BaseGuard's L3_EVM_SIMULATION + L4_MEV_LIQUIDITY + gasShield blocks negative-EV swaps pre-sign.",
+      "Automated agents can lose significant capital to thin-liquidity pools where a 24-hour volume-to-liquidity ratio exceeding 25x or pool depth below $10,000 USD enables single-block sandwich extraction and flashloan price skew. We formalize the constant-product price-impact bound and show how BaseGuard's L3_EVM_SIMULATION + L4_MEV_LIQUIDITY + gasShield blocks negative-EV swaps pre-sign.",
     keyFindings: [
       { metric: "Flashloan Trap Liquidity Threshold", value: "< $10,000 USD or Vol24h/Liq > 25x", source: "BaseGuard L4_MEV_LIQUIDITY Heuristic" },
       { metric: "Revert Gas Saved per Blocked Honeypot", value: "$0.15–$0.35 USD per avoided L2 revert", source: "BaseGuard gasShield Telemetry" },
@@ -296,7 +296,7 @@ curl -s ${baseUrl}/.well-known/x402.json | jq '.idempotency, .endpoints[0]'`,
         a: "BaseGuard evaluates thinLiquidityTrap, poolImbalanceRisk, sandwichSlippageRisk, delegateCallRisk, callbackReentrancyRisk, and flashloanManipulationRisk in a single deterministic JSON object.",
       },
       {
-        q: "How does gasShield protect Base trading bots?",
+        q: "How does gasShield help automated agents on Base?",
         a: "gasShield estimates revertProbability and estimatedSavedGasUsd, setting blockFailedExecution=true whenever pre-execution eth_call simulation or bytecode risk indicates an imminent failed transaction.",
       },
     ],

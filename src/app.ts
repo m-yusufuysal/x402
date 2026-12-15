@@ -1107,6 +1107,13 @@ export function createApp(options: CreateAppOptions): {
     res.status(200).send(renderLedgerPageHtml(scoreLedger.getSummary(limit)));
   });
 
+  app.get("/alert-history", (_req: Request, res: Response) => {
+    const summary = scoreLedger.getSummary(50) as unknown as Record<string, unknown>;
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.status(200).send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Timestamped Alert History — BaseGuard</title><meta name="description" content="Timestamped, hash-chained record of BaseGuard risk alerts and score outcomes. Informational only; no profit guarantee."></head><body><main><h1>Timestamped Alert History</h1><p>BaseGuard records risk scores and alert outcomes in an append-only, hash-chained ledger anchored by daily SHA-256 Merkle roots. Records are never backdated or rewritten; the public record starts on 2026-12-15 and calibration progress is reported honestly (target sample n=457).</p><p>Machine-readable record: <a href="/api/v1/ledger">/api/v1/ledger</a> · Chain verification: <a href="/api/v1/ledger/verify">/api/v1/ledger/verify</a> · Human view: <a href="/ledger">/ledger</a> · <a href="/methodology">Methodology</a></p><p>Alerts are informational risk warnings only — no custody, no order routing, no trading bot, no profit guarantee, no personalized investment advice.</p><pre>${JSON.stringify(summary, null, 2).replace(/</g, "&lt;")}</pre><footer>Support: <a href="mailto:support@baseguard.xyz">support@baseguard.xyz</a></footer></main></body></html>`);
+  });
+
   app.get("/api/v1/ledger", (req: Request, res: Response) => {
     const limitRaw = Number(req.query.limit ?? 50);
     const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(200, Math.floor(limitRaw)) : 50;
@@ -1456,6 +1463,7 @@ ${entries}
     res.setHeader("Cache-Control", "public, max-age=86400");
     res.send(
       [
+        `Contact: mailto:support@baseguard.xyz`,
         `Contact: https://github.com/m-yusufuysal/x402/security`,
         `Canonical: ${config.publicBaseUrl}/.well-known/security.txt`,
         `Policy: ${config.publicBaseUrl}/trust`,
@@ -2023,7 +2031,7 @@ ${entries}
             },
             {
               name: "arb_spread_scanner",
-              description: `USE WHEN hunting cross-DEX Base arbitrage spreads and generating a Morpho Blue 0%-fee flashloan blueprint (85%/15% profit share). Input: {tokenAddress, tradeSizeUsd?, chain?}. Output: {bestBuy, bestSell, grossSpreadBps, estimatedNetProfitUsd, actionable, executionBlueprint, ed25519Attestation}. Latency ~220ms. Cost: ${config.arbSpreadScannerPriceUsd} USDC.`,
+              description: `USE WHEN hunting cross-DEX Base arbitrage spreads and generating a Morpho Blue 0%-fee flashloan cost simulation data. Input: {tokenAddress, tradeSizeUsd?, chain?}. Output: {bestBuy, bestSell, grossSpreadBps, estimatedNetProfitUsd, actionable, executionBlueprint, ed25519Attestation}. Latency ~220ms. Cost: ${config.arbSpreadScannerPriceUsd} USDC.`,
               inputSchema: {
                 type: "object",
                 required: ["tokenAddress"],
@@ -2851,6 +2859,11 @@ ${entries}
       `  <p style="margin:0;font-size:0.86rem;color:var(--mint-cream);">`,
       `    <code>autoRecharge: ${String(safety.autoRecharge)}</code> &middot; Alert thresholds: <code>${safety.alertThresholds.join("%, ")}%</code> used &middot; ${safety.unusedCreditPolicy}`,
       `  </p>`,
+      `</section>`,
+      `<section class="card" id="alert-tiers" style="margin-top:22px;">`,
+      `  <div class="step-label">Risk Alert Subscriptions</div>`,
+      `  <h2 style="margin:6px 0 8px;font-size:1.08rem;">Alerts Starter $19/mo · Alerts Pro $29/mo</h2>`,
+      `  <p style="margin:0;font-size:0.86rem;">Informational risk alerts only: liquidation clusters, funding extremes, catalyst events and token-risk warnings. BaseGuard is security and market-data software with prepaid internal credits — no custody, no order routing, no trading bot, no profit guarantee and no personalized investment advice. Card checkout is not open yet; current channels are Telegram Stars and USDC prepaid credits. Support: <a href="mailto:support@baseguard.xyz">support@baseguard.xyz</a></p>`,
       `</section>`,
       renderAgentAllowlistSnippetsHtml(config.publicBaseUrl, config.payTo),
     ].join("\n");

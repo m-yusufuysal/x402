@@ -25,7 +25,7 @@
 BaseGuard **v2.5.0** exposes **59 pay-per-request endpoints** (`$0.001–$0.25 USDC`) and **42 Remote MCP tools** (all annotated with `title`, `annotations`, and `outputSchema`). Pay in **USDC on Base Mainnet (`eip155:8453`)** via `HTTP 402` (`x402 v2`), prepaid USDC API keys (starting at `$1 USDC`), RapidAPI, or Apify Store — while audits & data cover **Base, EVM & Solana** — with **Paid-on-Proof HTTP 503** (`chargeOnError: false` — `$0` settled on upstream errors) and **RFC 8785 JCS + Ed25519** signed receipts.
 
 ```
-Agent / Trading Bot / LLM
+Agent / Application / LLM
   ├── x402 v2 (Base Mainnet USDC)  ──┐
   ├── Prepaid API Key (X-API-Key)  ──┼──▶ https://baseguard.xyz ──▶ 59 APIs + 42 MCP Tools
   ├── RapidAPI / Apify Store       ──┤                                  ├── Paid-on-Proof (503 = $0)

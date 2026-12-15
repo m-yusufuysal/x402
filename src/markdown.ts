@@ -140,7 +140,7 @@ export function renderDocsMarkdown(config: AppConfig): string {
   return [
     `# ${config.agentName} — API & Integration Documentation (v${config.agentVersion})`,
     ``,
-    `> Zero-API-key HTTP 402 (x402) documentation for autonomous AI agents, trading bots, and MCP clients on Base (\`${config.network}\`, Chain ID \`${config.networkMeta.chainId}\`).`,
+    `> Zero-API-key HTTP 402 (x402) documentation for autonomous AI agents, automated agents, and MCP clients on Base (\`${config.network}\`, Chain ID \`${config.networkMeta.chainId}\`).`,
     ``,
     `## Authentication & Payment Rails`,
     `1. **Primary Rail — x402 v1 USDC (EIP-3009):** Send \`POST\` to any paid endpoint without payment to receive HTTP \`402 Payment Required\` with exact USDC terms (\`${config.networkMeta.usdcAddress}\` -> \`${config.payTo}\`). Retry with signed \`X-PAYMENT\` header.`,
@@ -192,7 +192,7 @@ export function renderGuidesIndexMarkdown(config: AppConfig): string {
   return [
     `# ${config.agentName} — Engineering Guides`,
     ``,
-    `> Step-by-step integration guides for autonomous DeFi agents, MCP clients, and x402 trading bots on Base.`,
+    `> Step-by-step integration guides for autonomous DeFi agents, MCP clients, and x402 API clients on Base.`,
     ``,
     ...GEO_GUIDES.flatMap((g, idx) => [
       `## ${idx + 1}. ${g.title}`,

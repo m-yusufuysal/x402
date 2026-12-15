@@ -257,7 +257,7 @@ export function buildAgentCard(config: AppConfig) {
         id: "batch-risk-audit",
         name: "Parallel Batch Token Risk Audit (up to 10 tokens)",
         description: BATCH_ENDPOINT_DESCRIPTION,
-        tags: ["batch", "sniper", "portfolio", "high-throughput", "base", "x402", "erc20"],
+        tags: ["batch", "portfolio", "high-throughput", "base", "x402", "erc20"],
         pricing: {
           model: "pay-per-call",
           protocol: "x402",
@@ -284,7 +284,7 @@ export function buildAgentCard(config: AppConfig) {
         id: "launch-radar",
         name: "Live Base New Token Safety Radar",
         description: LAUNCH_RADAR_DESCRIPTION,
-        tags: ["launch-radar", "sniper", "new-tokens", "liquidity", "base", "x402"],
+        tags: ["launch-radar", "new-tokens", "liquidity", "base", "x402"],
         pricing: { model: "pay-per-call", protocol: "x402", amountUsd: config.launchRadarPriceUsd, currency: "USDC", network: config.network },
         inputModes: ["application/json"],
         outputModes: ["application/json"],
@@ -312,7 +312,7 @@ export function buildAgentCard(config: AppConfig) {
       },
       {
         id: "wallet-alpha-profile",
-        name: "Base Smart-Money & Whale Wallet Profiler",
+        name: "Base Whale Wallet Activity Profiler",
         description: WALLET_ALPHA_DESCRIPTION,
         tags: ["whale", "smart-money", "wallet-profile", "base", "x402"],
         pricing: { model: "pay-per-call", protocol: "x402", amountUsd: config.walletAlphaPriceUsd, currency: "USDC", network: config.network },
@@ -1281,7 +1281,7 @@ export function buildLlmsTxt(config: AppConfig): string {
 > Powered by the **BaseGuard 6-Layer Proprietary Consensus Engine** (\`L1_BYTECODE_VM\`, \`L2_PROXY_IMPL\`, \`L3_EVM_SIMULATION\`, \`L4_MEV_LIQUIDITY\`, \`L5_DEPLOYER_GRAPH\`, \`L6_THREAT_CONSENSUS\`).
 > Dual-rail settlement on Base: Primary **${CATALOG_PROTOCOL} (Base USDC EIP-3009)** + Secondary **Native ETH / WETH (\`X-PAYMENT-ETH-TX\`)**. Audits & data cover Base, EVM & Solana. Zero API keys.
 
-## Why Trading, Sniper, MEV & Arbitrage Bots Use BaseGuard
+## Why Agents and Developers Use BaseGuard for Risk Checks
 - **Gas-Shield & MEV Protection**: Every \`token-risk-audit\` and \`deep-honeypot-audit\` returns deterministic \`gasShield\` (\`revertProbability\`, \`estimatedSavedGasUsd\`, \`blockFailedExecution\`) and \`mevAndFlashloanSignals\` (\`thinLiquidityTrap\`, \`poolImbalanceRisk\`, \`sandwichSlippageRisk\`, \`delegateCallRisk\`, \`callbackReentrancyRisk\`, \`flashloanManipulationRisk\`).
 - **6-Layer Proprietary Consensus Engine**: Combines \`L1_BYTECODE_VM\` (PUSH-aware opcode/selector VM), \`L2_PROXY_IMPL\` (EIP-1967 implementation scan), \`L3_EVM_SIMULATION\` (live transfer/swap tax simulation), \`L4_MEV_LIQUIDITY\` (multi-DEX reserves & flashloan traps), \`L5_DEPLOYER_GRAPH\` (deployer history & top-10 bundle concentration), and \`L6_THREAT_CONSENSUS\` (OFAC/AML/phishing consensus).
 - **Transparent CFO / ROI Receipt (\`ownerJustification\`)**: Every paid response includes \`ownerJustification\` (\`costUsd\`, \`protectedAgainst\`, \`humanReadableReason\`, \`attestationRef\`) so autonomous agents can transparently justify micro-spends to human owners.
@@ -1314,7 +1314,7 @@ ${RESEARCH_ARTICLES.map((a) => `  - ${a.shortTitle}: \`${config.publicBaseUrl}/r
 9. **Quick-Vet Pre-Trade Gate ($0.003 USDC):** \`POST ${config.publicBaseUrl}${QUICK_VET_PATH}\` — Ultra-fast \`ALLOW\`/\`CAUTION\`/\`BLOCK\` verdict with proxy, mint & blacklist flags.
 10. **Prediction Market Odds ($0.003 USDC):** \`POST ${config.publicBaseUrl}${PREDICTION_ODDS_PATH}\` — Live implied probabilities, yes/no odds & 24h volume search.
 11. **Whale Flow Signal ($0.003 USDC):** \`POST ${config.publicBaseUrl}${WHALE_FLOW_SIGNAL_PATH}\` — 5m/1h/24h buy/sell pressure, volume-to-liquidity velocity & accumulation/distribution signal (20s hot cache).
-12. **Cross-DEX Arb Spread Scanner (${config.arbSpreadScannerPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${ARB_SPREAD_SCANNER_PATH}\` — Multi-pool Base DEX spread scanner & permissionless Morpho Blue 0%-fee flashloan executor blueprint (85%/15% profit share, 12s hot cache).
+12. **Cross-DEX Arb Spread Scanner (${config.arbSpreadScannerPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${ARB_SPREAD_SCANNER_PATH}\` — Multi-pool Base DEX spread scanner & permissionless Morpho Blue 0%-fee flashloan cost simulation data (12s hot cache).
 13. **URL Phishing & Drainer Check ($0.005 USDC):** \`POST ${config.publicBaseUrl}${URL_PHISHING_PATH}\` — SSRF-hardened dApp HTTPS/HSTS/CSP, homograph brand spoofing & wallet-drainer script verifier.
 14. **x402 Endpoint Trust Check ($0.005 USDC):** \`POST ${config.publicBaseUrl}${X402_TRUST_PATH}\` — SSRF-safe third-party x402 liveness, HTTP 402 schema validity & \`payTo\` sanctions verifier.
 15. **Clean Web Text Extractor ($0.005 USDC):** \`POST ${config.publicBaseUrl}${CLEAN_EXTRACT_PATH}\` — SSRF-safe HTML-to-clean-text extractor with indirect prompt-injection screening & token savings telemetry.
@@ -1322,14 +1322,14 @@ ${RESEARCH_ARTICLES.map((a) => `  - ${a.shortTitle}: \`${config.publicBaseUrl}/r
 17. **Wallet OFAC & AML Compliance (${config.compliancePriceUsd} USDC):** \`POST ${config.publicBaseUrl}${COMPLIANCE_ENDPOINT_PATH}\` — \`L6_THREAT_CONSENSUS\` OFAC sanctions, AML/mixer, cybercrime & malicious deployer screening.
 18. **Pre-Sign Tx & Drainer Firewall (${config.txFirewallPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${TX_FIREWALL_PATH}\` — Decodes \`approve\`/\`setApprovalForAll\`/\`permit\`/\`transferFrom\`, detects unlimited \`MAX_UINT256\` approvals, screens spenders via \`L6_THREAT_CONSENSUS\`, and simulates \`eth_call\` reverts.
 19. **Wallet Alpha & Whale Profiler (${config.walletAlphaPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${WALLET_ALPHA_PATH}\` — Base smart-money/whale/smart-account classifier (ETH/USDC balance, nonce, contract detection, sanctions flags).
-20. **Deep 6-Layer Sniper & MEV Audit (${config.deepPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${DEEP_ENDPOINT_PATH}\` — Full 6-layer \`consensusLayers\` (\`L1\`–\`L6\`), live transfer/swap simulation, DEX reserves, deployer graph, \`gasShield\`, \`mevAndFlashloanSignals\`, \`ownerJustification\`.
+20. **Deep 6-Layer Token Risk Audit (${config.deepPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${DEEP_ENDPOINT_PATH}\` — Full 6-layer \`consensusLayers\` (\`L1\`–\`L6\`), live transfer/swap simulation, DEX reserves, deployer graph, \`gasShield\`, \`mevAndFlashloanSignals\`, \`ownerJustification\`.
 21. **Live Base Launch Radar (${config.launchRadarPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${LAUNCH_RADAR_PATH}\` — Liquidity-filtered active Base new token radar with flashloan trap screening.
 22. **Parallel Batch Audit (${config.batchPriceUsd} USDC — up to 10 tokens):** \`POST ${config.publicBaseUrl}${BATCH_ENDPOINT_PATH}\` — Concurrent batch scanning (20% unit discount, <30ms cached).
 23. **Full ${CATALOG_PAID_ENDPOINT_COUNT}-Endpoint & ${CATALOG_REMOTE_MCP_TOOL_COUNT}-Tool Suite:** Includes CEX Arbitrage / Perp Funding / Technical Signals / Macro Pulse ($0.002–$0.003), Pre-Trade Bundle ($0.006), Polymarket Arb Detector ($0.01), Perp Liquidation Radar ($0.008), MEV Slippage Simulator ($0.008), Smart-Money Activity Profiler ($0.015), Crypto Catalyst Signal ($0.008), Institutional Signed Compliance Certificate & Signed Price Attestation ($0.05 Ed25519 JCS), Self-Serve MCP & x402 Security Evaluator ($0.25 Ed25519), plus AI/NLP/Solana/Utility endpoints. See \`GET ${config.publicBaseUrl}/.well-known/x402\` and \`POST ${config.publicBaseUrl}/mcp\` for all ${CATALOG_PAID_ENDPOINT_COUNT} paid endpoints and ${CATALOG_REMOTE_MCP_TOOL_COUNT} MCP tools.
 
 ## Dual Payment Rails (\`${config.network}\`, Chain ID \`${config.networkMeta.chainId}\`)
 - **Rail 1 (Primary — ${CATALOG_PROTOCOL} Base USDC):** Sign EIP-3009 \`TransferWithAuthorization\` for USDC (\`${config.networkMeta.usdcAddress}\`) to \`${config.payTo}\` via \`PAYMENT-SIGNATURE\` / \`X-PAYMENT\` header (Coinbase CDP Facilitator).
-- **Rail 2 (Secondary — Native ETH / WETH):** For MEV/sniper bots holding only ETH or WETH (\`0x4200000000000000000000000000000000000006\`), transfer the USD-equivalent ETH or WETH to \`${config.payTo}\` on Base and pass the confirmed tx hash in the \`X-PAYMENT-ETH-TX\` header (replay-protected, single-use).
+- **Rail 2 (Secondary — Native ETH / WETH):** For agents holding only ETH or WETH (\`0x4200000000000000000000000000000000000006\`), transfer the USD-equivalent ETH or WETH to \`${config.payTo}\` on Base and pass the confirmed tx hash in the \`X-PAYMENT-ETH-TX\` header (replay-protected, single-use).
 
 ### Request Body
 \`\`\`json
@@ -1380,15 +1380,15 @@ export function buildOpenApiSpec(config: AppConfig) {
       title: config.agentName,
       version: CATALOG_VERSION,
       description:
-        `${CATALOG_PAID_ENDPOINT_COUNT} pay-per-call ${CATALOG_PROTOCOL} APIs + ${CATALOG_REMOTE_MCP_TOOL_COUNT} Remote MCP tools (${CATALOG_PRICE_RANGE} on Base Mainnet; audits & data cover Base, EVM & Solana): Multi-Exchange CEX Arbitrage, Perp Funding & Liquidation Radar, Polymarket Arbitrage, MEV Slippage & Smart-Money Profiling, Institutional Signed Compliance & Price Attestations ($0.05 Ed25519 JCS), Self-Serve MCP & x402 Security Evaluator ($0.25 Ed25519), Token Risk & Honeypot Audits, AI Image ($0.015), AI NLP Suite ($0.003), Solana & Base RPC ($0.001), LLM Router, DeFi Yield Radar & Sub-2ms Utilities.`,
+        `${CATALOG_PAID_ENDPOINT_COUNT} pay-per-call ${CATALOG_PROTOCOL} APIs + ${CATALOG_REMOTE_MCP_TOOL_COUNT} Remote MCP tools (${CATALOG_PRICE_RANGE} on Base Mainnet; audits & data cover Base, EVM & Solana): Market Data, Perp Funding & Liquidation Alerts, Prediction-Market Data, Slippage Risk & Wallet Activity Profiling, Institutional Signed Compliance & Price Attestations ($0.05 Ed25519 JCS), Self-Serve MCP & x402 Security Evaluator ($0.25 Ed25519), Token Risk & Honeypot Audits, AI Image ($0.015), AI NLP Suite ($0.003), Solana & Base RPC ($0.001), LLM Router, DeFi Yield Radar & Sub-2ms Utilities.`,
       "x-logo": `${config.publicBaseUrl}/logo.png?v=3`,
       "x-service-name": config.agentName,
       "x-guidance":
-        "Utility ($0.001): GET /api/v1/ping|/uuid|/random|/time|/ip; POST /api/v1/echo|/hash|/keccak|/base64|/slug|/wordcount. AI ($0.003): POST /api/v1/llm-chat|/ai-summarize|/ai-rewrite|/ai-sentiment|/ai-keywords|/ai-classify|/ai-outline. Security & Trading ($0.001-$0.02): POST /api/v1/quick-vet|/token-risk-audit|/deep-honeypot-audit|/live-token-price|/base-gas-oracle|/solana-token-audit.",
+        "Utility ($0.001): GET /api/v1/ping|/uuid|/random|/time|/ip; POST /api/v1/echo|/hash|/keccak|/base64|/slug|/wordcount. AI ($0.003): POST /api/v1/llm-chat|/ai-summarize|/ai-rewrite|/ai-sentiment|/ai-keywords|/ai-classify|/ai-outline. Security & Market Data ($0.001-$0.02): POST /api/v1/quick-vet|/token-risk-audit|/deep-honeypot-audit|/live-token-price|/base-gas-oracle|/solana-token-audit.",
       "x-tags": ["x402", "utility", "crypto", "trading", "ai", "random", "security", "defi", "usdc", "base", "solana"],
       contact: {
         name: "BaseGuard Security",
-        email: "security@baseguard.xyz",
+        email: "support@baseguard.xyz",
         url: `${config.publicBaseUrl}/llms.txt`,
       },
     },
@@ -2784,7 +2784,7 @@ export function buildAiPluginManifest(config: AppConfig) {
       url: `${config.publicBaseUrl}/openapi.json`,
     },
     logo_url: `${config.publicBaseUrl}/favicon.svg`,
-    contact_email: "security@baseguard.dev",
+    contact_email: "support@baseguard.xyz",
     legal_info_url: `${config.publicBaseUrl}/llms.txt`,
   };
 }
@@ -2885,7 +2885,7 @@ export function buildWellKnownX402(config: AppConfig) {
       exampleResponse: { signal: "ACCUMULATION", whaleActivityScore: 72, buyPressureRatio: 0.612, volumeToLiquidityRatio: 0.5898 },
     },
     [ARB_SPREAD_SCANNER_PATH]: {
-      whenToUse: `USE WHEN scanning cross-DEX Base arbitrage spreads across active pools (>= $5k liquidity) and generating a permissionless Morpho Blue 0%-fee flashloan blueprint with 85%/15% profit share (${config.arbSpreadScannerPriceUsd}).`,
+      whenToUse: `USE WHEN scanning cross-DEX Base arbitrage spreads across active pools (>= $5k liquidity) and generating a permissionless Morpho Blue 0%-fee flashloan cost simulation data (${config.arbSpreadScannerPriceUsd}).`,
       exampleRequest: { tokenAddress: "0x4200000000000000000000000000000000000006", tradeSizeUsd: 5000, chain: config.network },
       exampleResponse: { poolCount: 4, grossSpreadBps: 100, estimatedNetSpreadBps: 37.38, estimatedNetProfitUsd: 18.67, actionable: true },
     },
@@ -3107,7 +3107,7 @@ import { wrapFetchWithPayment, createSigner } from "x402-fetch";
 const signer = await createSigner("${config.network}", process.env.BUYER_PRIVATE_KEY as \`0x\${string}\`);
 const fetchWithPay = wrapFetchWithPayment(fetch, signer);
 
-// Deep 6-Layer Sniper & MEV Audit (${config.deepPriceUsd})
+// Deep 6-Layer Token Risk Audit (${config.deepPriceUsd})
 const res = await fetchWithPay("${config.publicBaseUrl}${DEEP_ENDPOINT_PATH}", {
   method: "POST",
   headers: { "Content-Type": "application/json" },

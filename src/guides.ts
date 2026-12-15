@@ -200,7 +200,7 @@ if res["compliance"]["isSanctioned"] or res["compliance"]["recommendedAction"] =
       },
       {
         name: "Batch scan up to 10 tokens for $0.08 USDC",
-        text: "Sniper and portfolio bots call POST /api/v1/batch-risk-audit for a 20% discount and parallel cached execution.",
+        text: "Automated agents call POST /api/v1/batch-risk-audit for a 20% discount and parallel cached execution.",
       },
     ],
     benchmarkRows: [
@@ -226,7 +226,7 @@ if res["compliance"]["isSanctioned"] or res["compliance"]["recommendedAction"] =
     title: "Detecting Fresh Deployers, Serial Ruggers & Top-10 Insider Bundles on Base in <50ms",
     shortTitle: "Deployer Rug-History & Insider Bundle Detection",
     description:
-      "How BaseGuard L4_MEV_LIQUIDITY and L5_DEPLOYER_GRAPH combine deployer wallet history, malicious-deployer consensus, top-10 insider bundle concentration, LP lock %, and flashloan trap ratios for Base sniper and arbitrage bots.",
+      "How BaseGuard L4_MEV_LIQUIDITY and L5_DEPLOYER_GRAPH combine deployer wallet history, malicious-deployer consensus, top-10 insider bundle concentration, LP lock %, and flashloan trap ratios for automated agents screening Base tokens.",
     answerNugget:
       "To catch stealth rug-pulls before liquidity is drained, BaseGuard's $0.05 deep-honeypot-audit runs L5_DEPLOYER_GRAPH and L4_MEV_LIQUIDITY to inspect creator tx history (flagging fresh deployers <15 txs), prior malicious contracts deployed, top-10 insider bundle %, LP lock %, and flashloan volume-to-liquidity trap ratios in one cached JSON verdict.",
     endpointPath: DEEP_ENDPOINT_PATH,
@@ -249,7 +249,7 @@ if res["compliance"]["isSanctioned"] or res["compliance"]["recommendedAction"] =
       ["Fresh Deployer Threshold", "<15 lifetime Base txs (L5_DEPLOYER_GRAPH)", "Not checked"],
       ["Insider Bundle Detection", "Top-10 % + LP Lock % + bundleRiskLevel", "Manual explorer review"],
       ["Flashloan Trap Detection", "USD Liquidity <$10k or Vol/Liq >25x", "Price-only feeds"],
-      ["Total Cost per Sniper Check", "$0.05 USDC or ETH/WETH (vs $500+ rug loss)", "Manual tooling"],
+      ["Total Cost per Risk Check", "$0.05 USDC or ETH/WETH (vs $500+ rug loss)", "Manual tooling"],
     ],
     codeTitle: "Inspecting consensusLayers.deployerGraph in Deep Audit Response",
     codeSnippet: (baseUrl) => `// POST ${baseUrl}${DEEP_ENDPOINT_PATH} ($0.05 USDC via x402 or X-PAYMENT-ETH-TX)
@@ -301,7 +301,7 @@ export function renderGuidesIndexHtml(config: AppConfig): string {
       <section class="hero">
         <span class="tag">GEO TECHNICAL GUIDES // ZERO FLUFF</span>
         <h1>Engineering Guides for Autonomous Base Agents</h1>
-        <p class="lead">Copy-paste integration guides, verifiable benchmarks, and machine-readable specs for Claude Code, Cursor, Antigravity, Coinbase AgentKit, ElizaOS, and Python trading bots.</p>
+        <p class="lead">Copy-paste integration guides, verifiable benchmarks, and machine-readable specs for Claude Code, Cursor, Antigravity, Coinbase AgentKit, ElizaOS, and Python API clients.</p>
         <div class="grid">${cards}</div>
       </section>
     `,
@@ -401,7 +401,7 @@ version: ${CATALOG_VERSION}
 description: ${CATALOG_PAID_ENDPOINT_COUNT} pay-per-call ${CATALOG_PROTOCOL} APIs (${CATALOG_PRICE_RANGE} on Base) and ${CATALOG_REMOTE_MCP_TOOL_COUNT} Remote MCP tools covering Base/Solana token security, honeypot simulation, CEX/Polymarket arbitrage, liquidation radar, and MCP security evaluation.
 ---
 
-# BaseGuard ${CATALOG_PROTOCOL} Security & Trading Oracle (v${CATALOG_VERSION})
+# BaseGuard ${CATALOG_PROTOCOL} Security & Market Data Oracle (v${CATALOG_VERSION})
 
 - **Base URL:** \`${baseUrl}\`
 - **Remote MCP:** \`${baseUrl}/mcp\` (${CATALOG_REMOTE_MCP_TOOL_COUNT} Remote MCP tools)
@@ -416,7 +416,7 @@ description: ${CATALOG_PAID_ENDPOINT_COUNT} pay-per-call ${CATALOG_PROTOCOL} API
 5. \`POST ${baseUrl}${QUICK_VET_PATH}\` ($0.003): Ultra-fast micro-priced pre-trade token gate (\`ALLOW\`/\`CAUTION\`/\`BLOCK\`).
 6. \`POST ${baseUrl}${PREDICTION_ODDS_PATH}\` ($0.003): Live prediction market implied yes/no probabilities & 24h volume.
 7. \`POST ${baseUrl}${WHALE_FLOW_SIGNAL_PATH}\` ($0.003): 5m/1h/24h buy/sell order-flow pressure, volume/liquidity velocity & whale accumulation signal (20s hot cache).
-8. \`POST ${baseUrl}${ARB_SPREAD_SCANNER_PATH}\` (${config.arbSpreadScannerPriceUsd}): Cross-DEX Base arbitrage spread scanner & Morpho Blue 0%-fee flashloan executor blueprint (85%/15% profit share, 12s hot cache).
+8. \`POST ${baseUrl}${ARB_SPREAD_SCANNER_PATH}\` (${config.arbSpreadScannerPriceUsd}): Cross-DEX Base arbitrage spread scanner & Morpho Blue 0%-fee flashloan cost simulation data (12s hot cache).
 9. \`POST ${baseUrl}${URL_PHISHING_PATH}\` ($0.005): SSRF-hardened Web3 dApp phishing & wallet-drainer verifier.
 10. \`POST ${baseUrl}${X402_TRUST_PATH}\` ($0.005): Third-party x402 endpoint liveness, schema & \`payTo\` sanctions verifier.
 11. \`POST ${baseUrl}${CLEAN_EXTRACT_PATH}\` ($0.005): SSRF-safe HTML-to-clean-text extractor with prompt-injection defense.
@@ -604,7 +604,7 @@ export function buildBenchmarksJson(params: {
     pricingUsdc: {
       standardAudit: config.priceUsd,
       walletCompliance: config.compliancePriceUsd,
-      deepHoneypotAndSniper: config.deepPriceUsd,
+      deepHoneypotAudit: config.deepPriceUsd,
       batchUpTo10: config.batchPriceUsd,
     },
     traffic: {

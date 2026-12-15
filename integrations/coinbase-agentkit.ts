@@ -113,7 +113,7 @@ export class BaseGuardActionProvider {
       {
         name: "baseguard_arb_spread_scanner",
         description:
-          "Scan cross-DEX Base arbitrage spreads across active pools (>= $5k liquidity) and get a permissionless Morpho Blue 0%-fee flashloan blueprint with 85%/15% profit share ($0.003 USDC via x402).",
+          "Scan cross-DEX Base arbitrage spreads across active pools (>= $5k liquidity) and get a permissionless Morpho Blue 0%-fee flashloan cost simulation data ($0.003 USDC via x402).",
         schema: z.object({
           tokenAddress: EvmAddr.describe("Target Base ERC-20 token contract address"),
           tradeSizeUsd: z.number().min(100).max(1_000_000).optional().default(5000),
