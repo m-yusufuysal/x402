@@ -534,6 +534,9 @@ function renderAppShell(params: {
         <a href="${TELEGRAM_RADAR_BOT_URL}" target="_blank" rel="noopener noreferrer">Telegram Pro Bot</a> ·
         <a href="/docs">Docs</a> ·
         <a href="/alert-history">Alert History</a> ·
+        <a href="/terms">Terms</a> ·
+        <a href="/refund">Refund Policy</a> ·
+        <a href="/privacy">Privacy</a> ·
         Support: <a href="mailto:support@baseguard.xyz">support@baseguard.xyz</a>
       </div>
     </footer>

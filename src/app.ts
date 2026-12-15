@@ -53,6 +53,7 @@ import {
 } from "./ledger.js";
 import {
   renderPrivacyPolicyHtml,
+  renderRefundPolicyHtml,
   renderSupportPageHtml,
   renderTermsOfServiceHtml,
 } from "./legal-pages.js";
@@ -1037,7 +1038,7 @@ export function createApp(options: CreateAppOptions): {
     res.status(200).type("text/plain; charset=utf-8").send(token);
   });
 
-  // Legal & Directory Submission Pages (Privacy, Terms, Support)
+  // Legal & Directory Submission Pages (Privacy, Terms, Refund, Support)
   app.get("/privacy", (_req: Request, res: Response) => {
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Cache-Control", "public, max-age=300");
@@ -1048,6 +1049,12 @@ export function createApp(options: CreateAppOptions): {
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Cache-Control", "public, max-age=300");
     res.status(200).send(renderTermsOfServiceHtml());
+  });
+
+  app.get("/refund", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.status(200).send(renderRefundPolicyHtml());
   });
 
   app.get("/support", (_req: Request, res: Response) => {
