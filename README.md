@@ -10,17 +10,18 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 [![npm](https://img.shields.io/npm/v/@baseguard1324/x402-oracle?style=flat-square&logo=npm&color=cb3837)](https://www.npmjs.com/package/@baseguard1324/x402-oracle)
 [![x402scan](https://img.shields.io/badge/x402scan-62%2F62%20verified-00c853?style=flat-square)](https://www.x402scan.com/server/8293a3eb-60f0-4a81-9045-d9138cc116b1)
-[![MCP](https://img.shields.io/badge/MCP-41%20remote%20tools-6366f1?style=flat-square)](https://glama.ai/mcp/connectors/xyz.baseguard/x402-token-risk-oracle)
+[![Glama MCP](https://glama.ai/mcp/connectors/xyz.baseguard/x402-token-risk-oracle/badges/score.svg)](https://glama.ai/mcp/connectors/xyz.baseguard/x402-token-risk-oracle)
+[![MCP](https://img.shields.io/badge/MCP-42%20remote%20tools-6366f1?style=flat-square)](https://glama.ai/mcp/connectors/xyz.baseguard/x402-token-risk-oracle)
 [![Apify](https://img.shields.io/badge/Apify%20Store-5%20Actors-00b894?style=flat-square)](https://apify.com/baseguardxx)
 [![Telegram](https://img.shields.io/badge/Telegram-%40BaseGuardRadarBot-26A5E4?style=flat-square&logo=telegram)](https://t.me/BaseGuardRadarBot)
 
-[Live Catalog](https://baseguard.xyz) · [OpenAPI Spec](https://baseguard.xyz/openapi.json) · [x402 Manifest](https://baseguard.xyz/.well-known/x402.json) · [JWKS Public Key](https://baseguard.xyz/.well-known/jwks.json) · [Starter Bot](https://github.com/m-yusufuysal/crypto-arbitrage-rug-shield-bot)
+[Live Catalog](https://baseguard.xyz) · [Public Ledger](https://baseguard.xyz/ledger) · [Security Audit](https://baseguard.xyz/security-audit) · [Methodology](https://baseguard.xyz/methodology) · [OpenAPI Spec](https://baseguard.xyz/openapi.json) · [x402 Manifest](https://baseguard.xyz/.well-known/x402.json) · [Agent Skills](https://github.com/m-yusufuysal/baseguard-skills)
 
 </div>
 
 ---
 
-BaseGuard exposes **58 pay-per-request endpoints** (`$0.001–$0.05 USDC`) and **41 Remote MCP tools** on **Base** and **Solana**. Agents pay natively via `HTTP 402` (x402 v2), prepaid USDC API keys, RapidAPI, or Apify Store — with **Paid-on-Proof HTTP 503** (`$0` settled on upstream errors) and **RFC 8785 JCS + Ed25519** signed receipts.
+BaseGuard exposes **59 pay-per-request endpoints** (`$0.001–$0.25 USDC`) and **42 Remote MCP tools** (all annotated with `title`, `annotations`, and `outputSchema`) on **Base** and **Solana**. Agents pay natively via `HTTP 402` (x402 v2), prepaid USDC API keys (starting at `$1 USDC`), RapidAPI, or Apify Store — with **Paid-on-Proof HTTP 503** (`chargeOnError: false` — `$0` settled on upstream errors) and **RFC 8785 JCS + Ed25519** signed receipts.
 
 ```
 Agent / Trading Bot / LLM
