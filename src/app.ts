@@ -5,9 +5,16 @@ import { verifyTypedData, type Hex } from "viem";
 import { paymentMiddleware } from "x402-express";
 import { createAttestationSigner } from "./attestation.js";
 import {
+  AlertSubscriptionStore,
   renderVerifyReceiptPageHtml,
   verifyReceiptInput,
+  type AlertSubscriptionTierId,
 } from "./alert-subscriptions.js";
+import {
+  CreemFulfillmentStore,
+  createCreemWebhookHandler,
+  resolveCreemWebhookSecret,
+} from "./creem-webhook.js";
 import {
   LatencyTracker,
   buildReliabilityProofReport,
@@ -578,6 +585,8 @@ export function createApp(options: CreateAppOptions): {
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
+  // Creem webhook signature is HMAC over the RAW body: parse it raw, first.
+  app.use("/webhooks/creem", express.raw({ type: "*/*", limit: "256kb" }));
   app.use(express.json({ limit: "64kb" }));
 
   const paidMicroUsdcMap: Record<string, number> = {
@@ -6968,6 +6977,41 @@ ${entries}
     resolveCardCheckoutConfig()
   );
   app.use("/api/v1/card-checkout", createCardCheckoutRouter(cardCheckout));
+
+  // Creem MoR webhook + fulfillment. Fail-closed without
+  // CREEM_WEBHOOK_SECRET; checkout buttons stay behind
+  // CREEM_CHECKOUT_ENABLED (default off) until store approval.
+  const alertSubscriptionStore = new AlertSubscriptionStore();
+  const creemFulfillmentStore = new CreemFulfillmentStore(
+    resolvePersistentFilePath(
+      process.env.CREEM_FULFILLMENT_STATE_PATH,
+      "baseguard-creem-fulfillment.json",
+      dataDir
+    )
+  );
+  for (const record of creemFulfillmentStore.list()) {
+    if (record.kind === "subscription" && record.status === "active" && record.customerEmail) {
+      alertSubscriptionStore.activateSubscription({
+        userId: `email:${record.customerEmail}`,
+        tierId: record.productId as AlertSubscriptionTierId,
+      });
+    }
+  }
+  app.post(
+    "/webhooks/creem",
+    createCreemWebhookHandler({
+      ledger: paymentLedger,
+      creditStore,
+      alertStore: alertSubscriptionStore,
+      fulfillmentStore: creemFulfillmentStore,
+      secret: resolveCreemWebhookSecret(),
+      notifySupport: (subject, body) => {
+        // No outbound mail transport in-process; the pending-activation
+        // record is durable and this log line is the support draft.
+        console.warn(`[creem-webhook][support-draft] ${subject}\n${body}`);
+      },
+    })
+  );
 
   // Telegram Scanner, CEX Arb & Pro Subscription Bot webhook (/telegram/webhook)
   const { store: telegramStore } = registerTelegramBot(app, {

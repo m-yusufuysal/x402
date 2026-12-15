@@ -453,6 +453,65 @@ export class PrepaidCreditStore {
     };
   }
 
+  /**
+   * Credits a card (Creem MoR) purchase to an existing API-key account,
+   * identified by key hash only — raw keys never travel in webhook metadata.
+   * No volume bonus: the $20 pack credits exactly $20. Idempotency is the
+   * caller's job (ledger UNIQUE claim before this is invoked).
+   */
+  creditCardPurchase(input: {
+    referenceId: string;
+    amountMicroUsd: number;
+    apiKeyHash: string;
+  }): { ok: boolean; balanceMicroUsd: number; lotId?: string } {
+    const acct = this.accounts.get(input.apiKeyHash.trim().toLowerCase());
+    if (!acct) return { ok: false, balanceMicroUsd: 0 };
+    const amount = Math.round(input.amountMicroUsd);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return { ok: false, balanceMicroUsd: acct.balanceMicroUsd };
+    }
+    if (!Array.isArray(acct.lots)) acct.lots = hydrateAccountLots(acct, acct.keyHash);
+    const lot: CreditLot = {
+      lotId: `lot_creem_${Date.now()}_${randomBytes(3).toString("hex")}`,
+      txHash: input.referenceId,
+      depositedMicroUsd: amount,
+      bonusMicroUsd: 0,
+      initialTotalMicroUsd: amount,
+      consumedMicroUsd: 0,
+      remainingMicroUsd: amount,
+      createdAt: new Date().toISOString(),
+    };
+    acct.lots.push(lot);
+    acct.balanceMicroUsd += amount;
+    acct.totalDepositedMicroUsd += amount;
+    this.save();
+    return { ok: true, balanceMicroUsd: acct.balanceMicroUsd, lotId: lot.lotId };
+  }
+
+  /**
+   * Removes unused credits granted by a refunded card purchase. Consumed
+   * credits are not clawed back (refund policy); returns what was removed.
+   */
+  clawbackCardPurchase(input: {
+    referenceId: string;
+    apiKeyHash: string;
+  }): { removedMicroUsd: number; balanceMicroUsd: number } {
+    const acct = this.accounts.get(input.apiKeyHash.trim().toLowerCase());
+    if (!acct) return { removedMicroUsd: 0, balanceMicroUsd: 0 };
+    if (!Array.isArray(acct.lots)) acct.lots = hydrateAccountLots(acct, acct.keyHash);
+    let removed = 0;
+    for (const lot of acct.lots) {
+      if (lot.txHash !== input.referenceId) continue;
+      removed += lot.remainingMicroUsd;
+      lot.consumedMicroUsd += lot.remainingMicroUsd;
+      lot.remainingMicroUsd = 0;
+    }
+    removed = Math.min(removed, acct.balanceMicroUsd);
+    acct.balanceMicroUsd -= removed;
+    if (removed > 0) this.save();
+    return { removedMicroUsd: removed, balanceMicroUsd: acct.balanceMicroUsd };
+  }
+
   getAccount(rawKey: string): ApiKeyAccount | null {
     return this.accounts.get(hashApiKey(rawKey)) ?? null;
   }

@@ -48,53 +48,25 @@ export interface CardCheckoutProduct {
   transferable: false;
   refundable: true;
   disputeReserveBps: number;
+  creemProductId: string;
 }
 
 export const CARD_CHECKOUT_PRODUCTS: Readonly<Record<string, CardCheckoutProduct>> = Object.freeze({
-  credits_10: {
-    id: "credits_10",
-    name: "BaseGuard API Credits — $10 Pack",
+  api_credits_20: {
+    id: "api_credits_20",
+    name: "BaseGuard API Credits — $20 Pack",
     description:
       "Non-transferable metered API service credits for automated Web3 & MCP security endpoints. Zero stored-value or escrow.",
     productType: "non_transferable_service_credit",
     billingInterval: "one_time",
-    amountMicroUsd: 10_000_000,
-    priceUsd: "$10",
+    amountMicroUsd: 20_000_000,
+    priceUsd: "$20",
     creditAccount: "liability:prepaid_credits",
     purpose: "credits",
     transferable: false,
     refundable: true,
     disputeReserveBps: DISPUTE_RESERVE_BPS,
-  },
-  credits_25: {
-    id: "credits_25",
-    name: "BaseGuard API Credits — $25 Pack",
-    description:
-      "Non-transferable metered API service credits for automated Web3 & MCP security endpoints. Zero stored-value or escrow.",
-    productType: "non_transferable_service_credit",
-    billingInterval: "one_time",
-    amountMicroUsd: 25_000_000,
-    priceUsd: "$25",
-    creditAccount: "liability:prepaid_credits",
-    purpose: "credits",
-    transferable: false,
-    refundable: true,
-    disputeReserveBps: DISPUTE_RESERVE_BPS,
-  },
-  credits_50: {
-    id: "credits_50",
-    name: "BaseGuard API Credits — $50 Pack",
-    description:
-      "Non-transferable metered API service credits for automated Web3 & MCP security endpoints. Zero stored-value or escrow.",
-    productType: "non_transferable_service_credit",
-    billingInterval: "one_time",
-    amountMicroUsd: 50_000_000,
-    priceUsd: "$50",
-    creditAccount: "liability:prepaid_credits",
-    purpose: "credits",
-    transferable: false,
-    refundable: true,
-    disputeReserveBps: DISPUTE_RESERVE_BPS,
+    creemProductId: "prod_1MJJF1lSNLLMTfrCgl4hCH",
   },
   alerts_19: {
     id: "alerts_19",
@@ -110,6 +82,7 @@ export const CARD_CHECKOUT_PRODUCTS: Readonly<Record<string, CardCheckoutProduct
     transferable: false,
     refundable: true,
     disputeReserveBps: DISPUTE_RESERVE_BPS,
+    creemProductId: "prod_6Z4K2YfgzJnfqIUifGDV0F",
   },
   alerts_29: {
     id: "alerts_29",
@@ -125,21 +98,23 @@ export const CARD_CHECKOUT_PRODUCTS: Readonly<Record<string, CardCheckoutProduct
     transferable: false,
     refundable: true,
     disputeReserveBps: DISPUTE_RESERVE_BPS,
+    creemProductId: "prod_5swsHGO5W7xwzGDChm41HN",
   },
-  security_report_49: {
-    id: "security_report_49",
-    name: "BaseGuard Signed Security Report ($49)",
+  signed_report_79: {
+    id: "signed_report_79",
+    name: "BaseGuard Signed Token-Risk Report ($79)",
     description:
       "Automated, deterministic Ed25519-signed smart contract & MCP security report artifact. Pure software output; not human consulting or financial advice.",
     productType: "automated_security_report",
     billingInterval: "one_time",
-    amountMicroUsd: 49_000_000,
-    priceUsd: "$49",
+    amountMicroUsd: 79_000_000,
+    priceUsd: "$79",
     creditAccount: "revenue:automated_security_report",
     purpose: "api_call",
     transferable: false,
     refundable: true,
     disputeReserveBps: DISPUTE_RESERVE_BPS,
+    creemProductId: "prod_2hEJ8s2QHNmB8mUs6NWlZQ",
   },
 });
 
@@ -1048,34 +1023,40 @@ export interface CreemCheckoutProduct {
   label: string;
   priceLabel: string;
   checkoutUrl: string;
+  creemProductId: string;
+  amountMicroUsd: number;
 }
 
-export const CREEM_CHECKOUT_PRODUCTS: ReadonlyArray<CreemCheckoutProduct> = Object.freeze([
-  {
-    id: "alerts_19",
-    label: "Alerts Starter",
-    priceLabel: "$19/mo",
-    checkoutUrl: "https://www.creem.io/payment/prod_6Z4K2YfgzJnfqIUifGDV0F",
-  },
-  {
-    id: "alerts_29",
-    label: "Alerts + Radar Pro",
-    priceLabel: "$29/mo",
-    checkoutUrl: "https://www.creem.io/payment/prod_5swsHGO5W7xwzGDChm41HN",
-  },
-  {
-    id: "signed_report_79",
-    label: "Signed Token-Risk Report",
-    priceLabel: "$79",
-    checkoutUrl: "https://www.creem.io/payment/prod_2hEJ8s2QHNmB8mUs6NWlZQ",
-  },
-  {
-    id: "api_credits_20",
-    label: "API Credits",
-    priceLabel: "$20",
-    checkoutUrl: "https://www.creem.io/payment/prod_1MJJF1lSNLLMTfrCgl4hCH",
-  },
-]);
+const CREEM_LABELS: Record<CreemCheckoutProduct["id"], string> = {
+  alerts_19: "Alerts Starter",
+  alerts_29: "Alerts + Radar Pro",
+  signed_report_79: "Signed Token-Risk Report",
+  api_credits_20: "API Credits",
+};
+
+/** Derived from CARD_CHECKOUT_PRODUCTS — the single catalog source. */
+export const CREEM_CHECKOUT_PRODUCTS: ReadonlyArray<CreemCheckoutProduct> = Object.freeze(
+  (Object.keys(CREEM_LABELS) as CreemCheckoutProduct["id"][]).map((id) => {
+    const product = CARD_CHECKOUT_PRODUCTS[id];
+    return {
+      id,
+      label: CREEM_LABELS[id],
+      priceLabel: product.billingInterval === "monthly" ? `${product.priceUsd}/mo` : product.priceUsd,
+      checkoutUrl: `https://www.creem.io/payment/${product.creemProductId}`,
+      creemProductId: product.creemProductId,
+      amountMicroUsd: product.amountMicroUsd,
+    };
+  })
+);
+
+export function findCardProductByCreemId(
+  creemProductId: string
+): CardCheckoutProduct | null {
+  return (
+    Object.values(CARD_CHECKOUT_PRODUCTS).find((p) => p.creemProductId === creemProductId) ??
+    null
+  );
+}
 
 export function isCreemCheckoutEnabled(
   env: NodeJS.ProcessEnv = process.env
