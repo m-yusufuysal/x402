@@ -3,6 +3,7 @@
   "version": "2.0.0",
   "description": "46 pay-per-call x402 v2 Base & Solana AI APIs ($0.001-$0.02): token security, LLM router, AI image/NLP, Base/Solana RPC & MCP server.",
   "type": "module",
+  "license": "MIT",
   "main": "dist/server.js",
   "bin": {
     "baseguard-mcp": "./dist/mcp-server.js",

@@ -88,7 +88,7 @@ const NEXT_CALL_GRAPH: Record<string, NextCallSuggestion[]> = {
     {
       endpoint: "https://baseguard.xyz/api/v1/token-risk-audit",
       method: "POST",
-      priceUsd: "$0.003",
+      priceUsd: "$0.004",
       reason: "Verify contract is not a honeypot or upgradeable rug before executing a swap.",
     },
     {
@@ -144,7 +144,7 @@ const NEXT_CALL_GRAPH: Record<string, NextCallSuggestion[]> = {
     {
       endpoint: "https://baseguard.xyz/api/v1/solana-token-audit",
       method: "POST",
-      priceUsd: "$0.003",
+      priceUsd: "$0.004",
       reason: "Check mint/freeze authority and rug risk on discovered Solana SPL tokens.",
     },
     {
@@ -158,7 +158,7 @@ const NEXT_CALL_GRAPH: Record<string, NextCallSuggestion[]> = {
     {
       endpoint: "https://baseguard.xyz/api/v1/token-risk-audit",
       method: "POST",
-      priceUsd: "$0.003",
+      priceUsd: "$0.004",
       reason: "Run deterministic bytecode & honeypot audit on newly launched Base tokens.",
     },
     {

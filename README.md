@@ -74,8 +74,8 @@ curl -s -X POST https://baseguard.xyz/api/v1/pre-trade-bundle \
 | `POST /api/v1/perp-funding-radar` | `$0.003` | Perpetual swap funding rates & annualized APR leaderboard |
 | `POST /api/v1/market-technical-signals` | `$0.003` | 1H RSI(14), EMA20/50, MACD, Bollinger %B, ATR(14) & `BUY`/`SELL`/`HOLD` score |
 | `POST /api/v1/live-token-price` | `$0.002` | Multi-chain token USD price, liquidity & 24h volume with fallback routing |
-| `POST /api/v1/token-risk-audit` | `$0.003` | Deterministic Base contract bytecode, EIP-1967 proxy & rug-risk audit |
-| `POST /api/v1/solana-token-audit` | `$0.003` | Solana SPL mint/freeze authority & liquidity rug audit |
+| `POST /api/v1/token-risk-audit` | `$0.004` | Deterministic Base contract bytecode, EIP-1967 proxy & rug-risk audit |
+| `POST /api/v1/solana-token-audit` | `$0.004` | Solana SPL mint/freeze authority & liquidity rug audit |
 
 <details>
 <summary><strong>View all 58 paid endpoints (Security, AI, RPC & Utilities)</strong></summary>
