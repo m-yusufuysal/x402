@@ -221,7 +221,7 @@ export const UTILITY_AI_SPECS: UtilityAiSpec[] = [
     description:
       "Extracts ranked keywords, named entities, and crypto token tickers from any text ($0.003 USDC via x402).",
     tags: ["ai", "keywords", "crypto", "nlp"],
-    bazaarSampleBody: { text: "USDC settlements on Base and Solana via x402 enable autonomous DeFi trading bots." },
+    bazaarSampleBody: { text: "USDC settlements on Base and Solana via x402 enable automated agents to pay for data and risk checks." },
     bazaarOutputExample: { keywords: ["USDC", "Base", "Solana", "x402", "DeFi"], tickers: ["USDC", "SOL"] },
   },
   {

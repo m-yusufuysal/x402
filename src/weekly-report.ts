@@ -202,7 +202,7 @@ ${canonicalRows}
 ${radarRows}
 
 ## 3. Reproducible Autonomous Agent Verification (x402 v2 / MCP)
-Any autonomous trading, sniper, or security agent can run these exact checks on any Base contract without API keys ($0.002–$0.05 USDC via x402 v2/v1 or ETH/WETH):
+Any automated or security agent can run these exact checks on any Base contract without API keys ($0.002–$0.05 USDC via x402 v2/v1 or ETH/WETH):
 
 \`\`\`bash
 # 1. Inspect free unredacted samples first ($0.00):

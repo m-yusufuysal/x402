@@ -748,7 +748,7 @@ export function renderShell(params: {
       <div class="nav-links">
         <a href="/radar" style="color:var(--matrix-glow);font-weight:700;">Live Radar</a>
         <a href="/credits" style="color:var(--caramel-gold);font-weight:700;">Prepaid Credits</a>
-        <a href="/trading-bots">Trading Bots</a>
+        <a href="/trading-bots">Agent Integration</a>
         <a href="/directory">Directory</a>
         <a href="/docs">Docs</a>
         <a href="/guides">Guides</a>
@@ -775,7 +775,9 @@ export function renderShell(params: {
         <a href="https://glama.ai/mcp/connectors/xyz.baseguard/x402-token-risk-oracle" target="_blank" rel="noopener">glama mcp</a> ·
         <a href="https://www.x402scan.com/server/8293a3eb-60f0-4a81-9045-d9138cc116b1" target="_blank" rel="noopener">x402scan</a> ·
         <a href="https://www.npmjs.com/package/@baseguard1324/x402-oracle" target="_blank" rel="noopener">npm</a> ·
-        <a href="https://github.com/m-yusufuysal/x402" target="_blank" rel="noopener">github</a>
+        <a href="https://github.com/m-yusufuysal/x402" target="_blank" rel="noopener">github</a> ·
+        <a href="/alert-history">alert history</a> ·
+        Support: <a href="mailto:support@baseguard.xyz">support@baseguard.xyz</a>
       </div>
     </footer>
   </div>
@@ -939,23 +941,23 @@ export function renderLandingHtml(
     { method: "POST", path: COMPLIANCE_ENDPOINT_PATH, name: "OFAC & AML Wallet Compliance", price: config.compliancePriceUsd, category: "security", categoryLabel: "Security", desc: "L6 sanctions, mixer, cybercrime, phishing & malicious-deployer counterparty screening.", sampleBody: { wallet: config.payTo, chain: "base" } },
     { method: "POST", path: URL_PHISHING_PATH, name: "Web3 URL Phishing & Drainer Check", price: "$0.005", category: "security", categoryLabel: "Security", desc: "SSRF-hardened dApp HTTPS/HSTS/CSP, homograph brand spoofing & drainer script detector.", sampleBody: { url: baseUrl } },
     { method: "POST", path: X402_TRUST_PATH, name: "x402 Endpoint Trust Verifier", price: "$0.005", category: "security", categoryLabel: "Security", desc: "Verifies any third-party x402 API's liveness, 402 schema validity & payTo sanctions before paying.", sampleBody: { url: `${baseUrl}/api/v1/ping` } },
-    // Trading, DeFi & Alpha
-    { method: "POST", path: LIVE_TOKEN_PRICE_PATH, name: "Live Token Price & Pool Depth", price: "$0.002", category: "trading", categoryLabel: "Trading & Alpha", desc: "Multi-source Base & EVM real-time USD price, 24h change, volume & deepest DEX liquidity (SWR cached).", featured: true, sampleBody: { address: "0x4200000000000000000000000000000000000006", chain: "base" } },
-    { method: "POST", path: DEX_LIQUIDITY_QUOTE_PATH, name: "DEX Slippage & Liquidity Quote", price: "$0.002", category: "trading", categoryLabel: "Trading & Alpha", desc: "Constant-product slippage (bps), price impact %, execution risk & maxRecommendedTradeUsd.", sampleBody: { address: "0x4200000000000000000000000000000000000006", tradeUsd: 5000 } },
-    { method: "POST", path: WHALE_FLOW_SIGNAL_PATH, name: "Whale Order-Flow Signal", price: "$0.003", category: "trading", categoryLabel: "Trading & Alpha", desc: "5m/1h/24h buy/sell pressure, volume-to-liquidity velocity & accumulation/selloff score.", sampleBody: { address: "0x4200000000000000000000000000000000000006", chain: "base" } },
-    { method: "POST", path: ARB_SPREAD_SCANNER_PATH, name: "Cross-DEX Arb & Flashloan Scanner", price: config.arbSpreadScannerPriceUsd, category: "trading", categoryLabel: "Trading & Alpha", desc: "Scans Base DEX spreads (>= $5k pools) with Morpho Blue 0%-fee flashloan execution blueprint.", sampleBody: { token: "0x4200000000000000000000000000000000000006", minLiquidityUsd: 10000 } },
-    { method: "POST", path: ARB_SIMULATE_PATH, name: "Flashloan Arb eth_call Simulator", price: "$0.001", category: "trading", categoryLabel: "Trading & Alpha", desc: "Builds executeArb calldata & simulates against Base Mainnet with zero-revert verification.", sampleBody: { loanToken: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", midToken: "0x4200000000000000000000000000000000000006" } },
-    { method: "POST", path: DEFI_YIELD_RADAR_PATH, name: "DeFi Yield Radar", price: "$0.004", category: "trading", categoryLabel: "Trading & Alpha", desc: "Risk-adjusted Base & multi-chain DeFi yield rankings by TVL, stablecoin safety & organic base APY.", sampleBody: { chain: "base", minTvlUsd: 100000, limit: 5 } },
-    { method: "POST", path: LAUNCH_RADAR_PATH, name: "Base New-Token Launch Radar", price: config.launchRadarPriceUsd, category: "trading", categoryLabel: "Trading & Alpha", desc: "Liquidity-filtered active Base launches with automatic flashloan-trap & safety screening.", sampleBody: { limit: 5, minLiquidityUsd: 10000 } },
-    { method: "POST", path: WALLET_ALPHA_PATH, name: "Smart-Money & Whale Wallet Profiler", price: config.walletAlphaPriceUsd, category: "trading", categoryLabel: "Trading & Alpha", desc: "Classifies WHALE, ACTIVE_TRADER, SMART_ACCOUNT & FRESH_WALLET with live ETH/USDC balances.", sampleBody: { wallet: config.payTo, chain: "base" } },
-    { method: "POST", path: PREDICTION_ODDS_PATH, name: "Prediction Market Odds", price: "$0.003", category: "trading", categoryLabel: "Trading & Alpha", desc: "Live prediction market implied yes/no probabilities, 24h volume & topic search.", sampleBody: { query: "bitcoin", limit: 5 } },
-    { method: "POST", path: POLYMARKET_ARB_DETECTOR_PATH, name: "Polymarket CLOB Ask Dislocation Detector", price: POLYMARKET_ARB_DETECTOR_PRICE_USD, category: "trading", categoryLabel: "Trading & Alpha", desc: "Detects Polymarket CLOB ask dislocations (executable ask spread, pre-slippage), overpriced books & spread dislocations ranked by net edge % after fees (SWR cached).", featured: true, sampleBody: { query: "bitcoin", minLiquidityUsd: 5000, minEdgePct: 0.2, limit: 10 } },
-    { method: "POST", path: PERP_LIQUIDATION_RADAR_PATH, name: "Perp Liquidation Cluster Radar", price: PERP_LIQUIDATION_RADAR_PRICE_USD, category: "trading", categoryLabel: "Trading & Alpha", desc: "Live perpetual futures funding + open interest liquidation risk score (0-100), squeeze direction & long/short cluster estimates.", featured: true, sampleBody: { symbols: ["BTC", "ETH", "SOL", "DOGE"], minRiskScore: 0 } },
-    { method: "POST", path: MEV_SLIPPAGE_SIMULATOR_PATH, name: "MEV Sandwich & Slippage Simulator", price: MEV_SLIPPAGE_SIMULATOR_PRICE_USD, category: "trading", categoryLabel: "Trading & Alpha", desc: "Constant-product AMM price impact, sandwich profit exposure, MEV risk tier, order-splitting chunks & private-RPC advice.", featured: true, sampleBody: { tokenAddress: "0x4200000000000000000000000000000000000006", tradeSizeUsd: 25000, chain: "base", side: "buy", maxSlippageBps: 100 } },
-    { method: "POST", path: SMART_MONEY_PNL_PATH, name: "Smart-Money Wallet PnL & Copy Signal", price: SMART_MONEY_PNL_PRICE_USD, category: "trading", categoryLabel: "Trading & Alpha", desc: "Scores Base & Solana wallets with smartMoneyScore (0-100), estimated win-rate %, archetype & FOLLOW/WATCH/IGNORE signal.", featured: true, sampleBody: { wallet: config.payTo, chain: "base" } },
-    { method: "POST", path: CRYPTO_CATALYST_SIGNAL_PATH, name: "Real-Time Crypto Catalyst Signal", price: CRYPTO_CATALYST_SIGNAL_PRICE_USD, category: "trading", categoryLabel: "Trading & Alpha", desc: "Extracts tickers, bullish/bearish direction, impactScore (0-100) & catalystType from real-time crypto news feeds.", sampleBody: { symbol: "BTC", limit: 8 } },
+    // Market Data & Risk
+    { method: "POST", path: LIVE_TOKEN_PRICE_PATH, name: "Live Token Price & Pool Depth", price: "$0.002", category: "trading", categoryLabel: "Market Data & Risk", desc: "Multi-source Base & EVM real-time USD price, 24h change, volume & deepest DEX liquidity (SWR cached).", featured: true, sampleBody: { address: "0x4200000000000000000000000000000000000006", chain: "base" } },
+    { method: "POST", path: DEX_LIQUIDITY_QUOTE_PATH, name: "DEX Slippage & Liquidity Quote", price: "$0.002", category: "trading", categoryLabel: "Market Data & Risk", desc: "Constant-product slippage (bps), price impact %, execution risk & maxRecommendedTradeUsd.", sampleBody: { address: "0x4200000000000000000000000000000000000006", tradeUsd: 5000 } },
+    { method: "POST", path: WHALE_FLOW_SIGNAL_PATH, name: "Whale Order-Flow Data", price: "$0.003", category: "trading", categoryLabel: "Market Data & Risk", desc: "5m/1h/24h buy/sell pressure, volume-to-liquidity velocity & accumulation/selloff score.", sampleBody: { address: "0x4200000000000000000000000000000000000006", chain: "base" } },
+    { method: "POST", path: ARB_SPREAD_SCANNER_PATH, name: "Cross-DEX Spread & Flashloan Cost Data", price: config.arbSpreadScannerPriceUsd, category: "trading", categoryLabel: "Market Data & Risk", desc: "Scans Base DEX spreads (>= $5k pools) with Morpho Blue 0%-fee flashloan cost simulation data.", sampleBody: { token: "0x4200000000000000000000000000000000000006", minLiquidityUsd: 10000 } },
+    { method: "POST", path: ARB_SIMULATE_PATH, name: "Flashloan Cost eth_call Simulator", price: "$0.001", category: "trading", categoryLabel: "Market Data & Risk", desc: "Simulates flashloan cost scenarios against Base Mainnet with zero-revert verification.", sampleBody: { loanToken: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", midToken: "0x4200000000000000000000000000000000000006" } },
+    { method: "POST", path: DEFI_YIELD_RADAR_PATH, name: "DeFi Yield Radar", price: "$0.004", category: "trading", categoryLabel: "Market Data & Risk", desc: "Risk-adjusted Base & multi-chain DeFi yield rankings by TVL, stablecoin safety & organic base APY.", sampleBody: { chain: "base", minTvlUsd: 100000, limit: 5 } },
+    { method: "POST", path: LAUNCH_RADAR_PATH, name: "Base New-Token Launch Radar", price: config.launchRadarPriceUsd, category: "trading", categoryLabel: "Market Data & Risk", desc: "Liquidity-filtered active Base launches with automatic flashloan-trap & safety screening.", sampleBody: { limit: 5, minLiquidityUsd: 10000 } },
+    { method: "POST", path: WALLET_ALPHA_PATH, name: "Whale Wallet Activity Profiler", price: config.walletAlphaPriceUsd, category: "trading", categoryLabel: "Market Data & Risk", desc: "Classifies WHALE, ACTIVE_TRADER, SMART_ACCOUNT & FRESH_WALLET with live ETH/USDC balances.", sampleBody: { wallet: config.payTo, chain: "base" } },
+    { method: "POST", path: PREDICTION_ODDS_PATH, name: "Prediction Market Odds", price: "$0.003", category: "trading", categoryLabel: "Market Data & Risk", desc: "Live prediction market implied yes/no probabilities, 24h volume & topic search.", sampleBody: { query: "bitcoin", limit: 5 } },
+    { method: "POST", path: POLYMARKET_ARB_DETECTOR_PATH, name: "Polymarket CLOB Ask Dislocation Detector", price: POLYMARKET_ARB_DETECTOR_PRICE_USD, category: "trading", categoryLabel: "Market Data & Risk", desc: "Detects Polymarket CLOB ask dislocations (executable ask spread, pre-slippage), overpriced books & spread dislocations ranked by net edge % after fees (SWR cached).", featured: true, sampleBody: { query: "bitcoin", minLiquidityUsd: 5000, minEdgePct: 0.2, limit: 10 } },
+    { method: "POST", path: PERP_LIQUIDATION_RADAR_PATH, name: "Perp Liquidation Cluster Radar", price: PERP_LIQUIDATION_RADAR_PRICE_USD, category: "trading", categoryLabel: "Market Data & Risk", desc: "Live perpetual futures funding + open interest liquidation risk score (0-100), squeeze direction & long/short cluster estimates.", featured: true, sampleBody: { symbols: ["BTC", "ETH", "SOL", "DOGE"], minRiskScore: 0 } },
+    { method: "POST", path: MEV_SLIPPAGE_SIMULATOR_PATH, name: "MEV Sandwich & Slippage Simulator", price: MEV_SLIPPAGE_SIMULATOR_PRICE_USD, category: "trading", categoryLabel: "Market Data & Risk", desc: "Constant-product AMM price impact, sandwich profit exposure, MEV risk tier, order-splitting chunks & private-RPC advice.", featured: true, sampleBody: { tokenAddress: "0x4200000000000000000000000000000000000006", tradeSizeUsd: 25000, chain: "base", side: "buy", maxSlippageBps: 100 } },
+    { method: "POST", path: SMART_MONEY_PNL_PATH, name: "Wallet Activity & PnL Estimate", price: SMART_MONEY_PNL_PRICE_USD, category: "trading", categoryLabel: "Market Data & Risk", desc: "Scores Base & Solana wallets with smartMoneyScore (0-100), estimated win-rate %, archetype & activity classification.", featured: true, sampleBody: { wallet: config.payTo, chain: "base" } },
+    { method: "POST", path: CRYPTO_CATALYST_SIGNAL_PATH, name: "Real-Time Crypto Catalyst Data", price: CRYPTO_CATALYST_SIGNAL_PRICE_USD, category: "trading", categoryLabel: "Market Data & Risk", desc: "Extracts tickers, bullish/bearish direction, impactScore (0-100) & catalystType from real-time crypto news feeds.", sampleBody: { symbol: "BTC", limit: 8 } },
     { method: "POST", path: SIGNED_COMPLIANCE_CERTIFICATE_PATH, name: "Institutional Signed Compliance Certificate", price: SIGNED_COMPLIANCE_CERTIFICATE_PRICE_USD, category: "security", categoryLabel: "Security", desc: "Canonical RFC 8785 JCS + Ed25519 signed sanctions & counterparty clearance certificate (valid 15m) with verifiable JWKS proof.", featured: true, sampleBody: { wallet: config.payTo, chain: "base", purpose: "TREASURY_SETTLEMENT" } },
-    { method: "POST", path: SIGNED_PRICE_ATTESTATION_PATH, name: "Institutional Signed Price Attestation", price: SIGNED_PRICE_ATTESTATION_PRICE_USD, category: "trading", categoryLabel: "Trading & Alpha", desc: "Canonical RFC 8785 JCS + Ed25519 signed multi-venue quorum (>=2 exchanges) median spot price oracle proof (valid 60s).", featured: true, sampleBody: { symbol: "BTC" } },
+    { method: "POST", path: SIGNED_PRICE_ATTESTATION_PATH, name: "Institutional Signed Price Attestation", price: SIGNED_PRICE_ATTESTATION_PRICE_USD, category: "trading", categoryLabel: "Market Data & Risk", desc: "Canonical RFC 8785 JCS + Ed25519 signed multi-venue quorum (>=2 exchanges) median spot price oracle proof (valid 60s).", featured: true, sampleBody: { symbol: "BTC" } },
     { method: "POST", path: MCP_SECURITY_EVAL_PATH, name: "Self-Serve MCP & x402 Security Evaluator", price: MCP_SECURITY_EVAL_PRICE_USD, category: "security", categoryLabel: "Security", desc: "Audits any public MCP server or x402 API for TLS/headers, RFC 9727 API Catalog, /.well-known/x402.json, MCP schema/annotations & HTTP 402 fail-closed posture (Ed25519 attested).", featured: true, sampleBody: { targetUrl: `${baseUrl}/mcp`, tier: "standard" } },
     // AI, LLM & Web/PDF Data
     { method: "POST", path: LLM_CHAT_PATH, name: "Multi-Provider LLM Chat Router", price: LLM_CHAT_PRICE_USD, category: "ai", categoryLabel: "AI & LLM", desc: "API-key-free DeepSeek + free fallback LLM chat completions with Paid-on-Proof 503 protection.", featured: true, sampleBody: { model: "deepseek-chat", messages: [{ role: "user", content: "Summarize x402 in 1 sentence." }] } },
@@ -982,7 +984,7 @@ export function renderLandingHtml(
               : "utility";
       const catLabel =
         cat === "trading"
-          ? "Trading & Alpha"
+          ? "Market Data & Risk"
           : cat === "data"
             ? "RPC & Data"
             : cat === "ai"
@@ -1463,7 +1465,7 @@ const audit = await res.json();
       </div>
 
       <div class="terminal-box">
-        <div class="terminal-head"><span>3. SECONDARY RAIL: NATIVE ETH / WETH (FOR MEV &amp; SNIPER BOTS WITHOUT USDC)</span><span>X-PAYMENT-ETH-TX</span></div>
+        <div class="terminal-head"><span>3. SECONDARY RAIL: NATIVE ETH / WETH (FOR AGENTS WITHOUT USDC)</span><span>X-PAYMENT-ETH-TX</span></div>
         <div class="terminal-body">
           <pre><code># 1. Transfer required ETH or Base WETH (0x4200000000000000000000000000000000000006)
 #    to payTo treasury: ${escapeHtml(config.payTo)} on ${escapeHtml(config.network)}
@@ -1497,7 +1499,7 @@ Content-Type: application/json
   return renderShell({
     title: "Agent Integration Docs — BaseGuard Pre-Execution Risk Engine",
     description:
-      "Connect trading, sniper, flashloan, and MEV bots to BaseGuard via x402 USDC, Native ETH/WETH (X-PAYMENT-ETH-TX), MCP, AgentKit, ElizaOS, and Python.",
+      "Connect automated agents and applications to BaseGuard risk checks via x402 USDC, Native ETH/WETH (X-PAYMENT-ETH-TX), MCP, AgentKit, ElizaOS, and Python.",
     canonicalUrl: `${baseUrl}/docs`,
     baseUrl,
     network: config.network,
@@ -1781,12 +1783,12 @@ export function renderRadarHtml(config: AppConfig, recentFeed: RecentFeedItem[])
       <span class="tag">LIVE BASE + SOLANA TOKEN RISK &amp; FLASHLOAN ARB RADAR</span>
       <h1>Real-Time Token Security &amp; <em>Zero-Revert Arbitrage Radar.</em></h1>
       <p class="lead">
-        Monitor live Base token risk audits, probe Solana SPL rug-check endpoints, simulate 0%-fee Morpho Blue flashloan spreads, or grab a self-serve <strong>$5 / $9 / $25 Prepaid API Key</strong> for your trading bot.
+        Monitor live Base token risk audits, probe Solana SPL rug-check endpoints, simulate 0%-fee Morpho Blue flashloan spreads, or grab a self-serve <strong>$5 / $9 / $25 Prepaid API Key</strong> for your application.
       </p>
       <div class="trust-badges">
         <span class="trust-badge"><b>●</b> ${CATALOG_PAID_ENDPOINT_COUNT} Paid ${CATALOG_PROTOCOL} APIs</span>
         <span class="trust-badge"><b>✓</b> Base Mainnet USDC Settlement</span>
-        <span class="trust-badge"><b>✓</b> 0% Morpho Flashloan Executor</span>
+        <span class="trust-badge"><b>✓</b> Morpho Flashloan Cost Data</span>
         <span class="trust-badge"><b>✓</b> $5/$9/$25 Prepaid API Keys</span>
       </div>
     </section>
@@ -1883,9 +1885,9 @@ export function renderTradingBotsHtml(config: AppConfig): string {
   const bodyHtml = `
     <section class="hero">
       <span class="tag">GROK · CLAUDE · OPENCLAW · ELIZAOS · COINBASE AGENTKIT</span>
-      <h1>Connect Any AI Trading Bot to <em>BaseGuard Pre-Trade Risk Gate.</em></h1>
+      <h1>Connect Any AI Agent to <em>BaseGuard Pre-Signing Risk Checks.</em></h1>
       <p class="lead">
-        Drop BaseGuard directly into xAI Grok bots, Claude MCP workflows, or autonomous Base &amp; Solana sniper bots. Every trade runs a <strong>$0.003–$0.004 pre-execution rug &amp; honeypot check</strong> before signing a swap.
+        Drop BaseGuard directly into xAI Grok bots, Claude MCP workflows, or automated agents that need pre-signing risk checks. Every trade runs a <strong>$0.003–$0.004 pre-execution rug &amp; honeypot check</strong> before signing a swap.
       </p>
       <div class="trust-badges">
         <span class="trust-badge"><b>●</b> Grok / OpenAI Tools JSON (/api/v1/grok-tools.json)</span>
@@ -1895,10 +1897,10 @@ export function renderTradingBotsHtml(config: AppConfig): string {
     </section>
 
     <section>
-      <h2>1. xAI Grok / OpenAI Function-Calling Trading Bot (Python)</h2>
+      <h2>1. xAI Grok / OpenAI Function-Calling Agent (Python)</h2>
       <div class="terminal-box">
         <div class="terminal-head">
-          <span>PRE-TRADE SAFETY GATE FOR GROK / OPENAI TRADING BOTS</span>
+          <span>PRE-SIGNING SAFETY CHECKS FOR GROK / OPENAI AGENTS</span>
           <span>GET ${baseUrl}/api/v1/grok-tools.json</span>
         </div>
         <div class="terminal-body">
@@ -1940,9 +1942,9 @@ def safe_to_buy(token_address: str, chain: str = "base", api_key: str = "bg_live
   `;
 
   return renderShell({
-    title: "AI Trading Bot Integration (Grok, Claude, OpenClaw, Base & Solana) — BaseGuard",
+    title: "AI Agent Integration (Grok, Claude, OpenClaw) — BaseGuard",
     description:
-      "Connect xAI Grok bots, Claude MCP, and Base/Solana trading bots to BaseGuard pre-trade rug-check, honeypot firewall, and flashloan simulation APIs.",
+      "Connect xAI Grok bots, Claude MCP, and automated agents to BaseGuard pre-signing rug-check, honeypot firewall, and flashloan simulation APIs.",
     canonicalUrl: `${baseUrl}/trading-bots`,
     baseUrl,
     network: config.network,
@@ -1950,7 +1952,7 @@ def safe_to_buy(token_address: str, chain: str = "base", api_key: str = "bg_live
       {
         "@context": "https://schema.org",
         "@type": "TechArticle",
-        headline: "BaseGuard AI Trading Bot Integration (Grok, Claude, MCP, x402)",
+        headline: "BaseGuard AI Agent Integration (Grok, Claude, MCP, x402)",
         url: `${baseUrl}/trading-bots`,
       },
     ],
@@ -2076,6 +2078,14 @@ export function renderMethodologyHtml(config: AppConfig): string {
           <h3>Estimated Pressure Zones</h3>
           <p class="muted"><strong>How it works:</strong> <code>perp-liquidation-radar</code> combines live perpetual funding rates, annualized APR skew, open interest, and 24h price range heuristics to estimate likely long/short liquidation cluster zones and squeeze risk (0–100).</p>
           <p class="muted"><strong>What it does NOT guarantee:</strong> Cluster prices are modeled heuristic estimates — not exact proprietary exchange liquidation orderbooks or guaranteed price magnets.</p>
+        </div>
+      </div>
+
+      <div class="card">
+          <span class="tag">05 // CALIBRATION &amp; TIMESTAMPED HISTORY</span>
+          <h3>Honest Calibration Counter</h3>
+          <p class="muted">Risk scores are deterministic heuristics, not calibrated probabilities yet. Outcomes are labeled mechanically and recorded in an append-only, hash-chained ledger anchored by daily SHA-256 Merkle roots; records are never backdated. Calibration progress is reported against a target sample of n=457 — until that sample exists, no calibration claim is made. See the <a href="/alert-history">timestamped alert history</a> and <a href="/ledger">public ledger</a>.</p>
+          <p class="muted">Alerts are informational risk warnings only: no custody, no order routing, no trading bot, no profit guarantee, no personalized investment advice. Support: <a href="mailto:support@baseguard.xyz">support@baseguard.xyz</a></p>
         </div>
       </div>
 

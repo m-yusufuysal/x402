@@ -453,7 +453,7 @@ export const URL_PHISHING_DESCRIPTION =
 export const TX_FIREWALL_DESCRIPTION =
   "Pre-sign transaction calldata & approval drainer firewall on Base ($0.005 USDC via x402 or ETH/WETH). Decodes approve/setApprovalForAll/permit/transferFrom, flags MAX_UINT256 unlimited approvals, screens spenders via L6 Threat Consensus, and runs live eth_call revert simulation. Try free real sample: GET https://baseguard.xyz/api/v1/samples.";
 export const LAUNCH_RADAR_DESCRIPTION =
-  "Live Base new token safety radar ($0.008 USDC via x402 or ETH/WETH). Returns liquidity-filtered active Base launches with flashloan trap screening and safety verdicts for sniper and trading agents.";
+  "Live Base new token safety radar ($0.008 USDC via x402 or ETH/WETH). Returns liquidity-filtered active Base launches with flashloan trap screening and safety verdicts for automated agents that screen new tokens.";
 export const X402_TRUST_DESCRIPTION =
   "Third-party x402 endpoint trust & compliance verifier ($0.005 USDC via x402 or ETH/WETH). Probes SSRF-safe public URLs for HTTP 402 x402 schema validity, latency, and payTo wallet sanctions screening before your agent sends funds.";
 export const CLEAN_EXTRACT_DESCRIPTION =
@@ -466,9 +466,9 @@ export const COMPLIANCE_ENDPOINT_DESCRIPTION =
 export const PAID_ENDPOINT_DESCRIPTION =
   "Deterministic pre-execution risk & gas-shield audit on Base ($0.004 USDC via x402 or ETH/WETH via X-PAYMENT-ETH-TX). Runs L1_BYTECODE_VM + L2_PROXY_IMPL (EIP-1967 implementation scan, SELFDESTRUCT/DELEGATECALL, privileged selectors, gasShield revert probability, mevAndFlashloanSignals) with SHA-256 attestation and ownerJustification receipt.";
 export const DEEP_ENDPOINT_DESCRIPTION =
-  "Institutional 6-layer pre-trade sniper, MEV & flashloan audit on Base ($0.01 USDC via x402 or ETH/WETH via X-PAYMENT-ETH-TX). Runs BaseGuard 6-Layer Proprietary Consensus Engine (L1_BYTECODE_VM, L2_PROXY_IMPL, L3_EVM_SIMULATION, L4_MEV_LIQUIDITY, L5_DEPLOYER_GRAPH, L6_THREAT_CONSENSUS) returning gasShield, mevAndFlashloanSignals, consensusLayers, SHA-256 attestation, and ownerJustification receipt.";
+  "6-layer pre-signing token risk audit on Base ($0.01 USDC via x402 or ETH/WETH via X-PAYMENT-ETH-TX). Runs BaseGuard 6-Layer Proprietary Consensus Engine (L1_BYTECODE_VM, L2_PROXY_IMPL, L3_EVM_SIMULATION, L4_MEV_LIQUIDITY, L5_DEPLOYER_GRAPH, L6_THREAT_CONSENSUS) returning gasShield, mevAndFlashloanSignals, consensusLayers, SHA-256 attestation, and ownerJustification receipt.";
 export const BATCH_ENDPOINT_DESCRIPTION =
-  "High-throughput parallel batch pre-execution risk & gas-shield audit for up to 10 Base contracts in one x402 call ($0.02 USDC — 50% discount vs individual calls, or ETH/WETH via X-PAYMENT-ETH-TX). Built for sniper, MEV, and arbitrage bots needing <30ms cached verdicts with SHA-256 attestation.";
+  "High-throughput parallel batch pre-execution risk & gas-shield audit for up to 10 Base contracts in one x402 call ($0.02 USDC — 50% discount vs individual calls, or ETH/WETH via X-PAYMENT-ETH-TX). Built for automated agents needing <30ms cached verdicts with SHA-256 attestation.";
 
 export const BATCH_ENDPOINT_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["inputSchema"]> = {
   bodyType: "json",

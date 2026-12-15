@@ -1,6 +1,6 @@
 ---
 name: baseguard-x402
-description: Autonomous pay-per-call Base DeFi security, market-data, and arbitrage micro-API suite (18 x402 v2 endpoints from $0.001-$0.08 USDC + 20 Remote MCP tools + LIVE permissionless Morpho 0%-fee Flashloan Arb Executor). Use whenever an AI agent or trading bot needs Basename lookup, live token price, DEX slippage, whale flow, cross-DEX arb spreads, Base gas, honeypot/proxy audits, tx firewall, OFAC compliance, or phishing checks on Base Mainnet without API keys.
+description: Autonomous pay-per-call Base DeFi security, market-data, and market-data and risk-alert API suite (59 x402 v2 endpoints + 42 Remote MCP tools). Use whenever an AI agent or automated agent needs Basename lookup, live token price, DEX slippage, whale flow, cross-DEX arb spreads, Base gas, honeypot/proxy audits, tx firewall, OFAC compliance, or phishing checks on Base Mainnet without API keys.
 ---
 
 # BaseGuard v1.7.0 — Base DeFi Security, Market-Data & Arbitrage x402 Skill
@@ -22,7 +22,7 @@ description: Autonomous pay-per-call Base DeFi security, market-data, and arbitr
 | `POST /api/v1/quick-vet` | `$0.003` | Ultra-fast pre-swap risk score (`ALLOW` / `CAUTION` / `BLOCK`) |
 | `POST /api/v1/prediction-market-odds` | `$0.003` | Live prediction market odds & implied probabilities |
 | `POST /api/v1/whale-flow-signal` | `$0.003` | 5m/1h/24h buy/sell pressure, volume-to-liquidity & accumulation signal |
-| `POST /api/v1/arb-spread-scanner` | `$0.003` | Cross-DEX Base spread scanner + LIVE Flashloan Executor blueprint |
+| `POST /api/v1/arb-spread-scanner` | `$0.003` | Cross-DEX Base spread data + flashloan cost simulation |
 | `POST /api/v1/url-phishing-check` | `$0.005` | SSRF-hardened dApp / claim-site phishing & drainer detection |
 | `POST /api/v1/x402-trust-check` | `$0.005` | Pre-flight x402 endpoint liveness, price & schema trust audit |
 | `POST /api/v1/clean-extract` | `$0.005` | Prompt-injection-guarded clean Markdown web extraction |

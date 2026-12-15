@@ -6,7 +6,7 @@
     "description": "50 pay-per-call x402 v2 APIs + 27 MCP tools for autonomous agents: Multi-Exchange CEX Arbitrage, Perp Funding Radar, RSI/MACD/EMA Technical Signals & Crypto Macro Pulse (BTC/ETH/SOL/DOGE/XRP), Token Risk & Honeypot Audits, AI Image ($0.015), AI NLP Suite ($0.003), Solana & Base RPC ($0.001), LLM Router, DeFi Yield Radar & Sub-2ms Utilities ($0.001\u2013$0.02).",
     "x-logo": "https://baseguard.xyz/logo.png?v=3",
     "x-service-name": "BaseGuard Token Risk Oracle",
-    "x-guidance": "Utility ($0.001): GET /api/v1/ping|/uuid|/random|/time|/ip; POST /api/v1/echo|/hash|/keccak|/base64|/slug|/wordcount. AI ($0.003): POST /api/v1/llm-chat|/ai-summarize|/ai-rewrite|/ai-sentiment|/ai-keywords|/ai-classify|/ai-outline. Security & Trading ($0.001-$0.02): POST /api/v1/quick-vet|/token-risk-audit|/deep-honeypot-audit|/live-token-price|/base-gas-oracle|/solana-token-audit.",
+    "x-guidance": "Utility ($0.001): GET /api/v1/ping|/uuid|/random|/time|/ip; POST /api/v1/echo|/hash|/keccak|/base64|/slug|/wordcount. AI ($0.003): POST /api/v1/llm-chat|/ai-summarize|/ai-rewrite|/ai-sentiment|/ai-keywords|/ai-classify|/ai-outline. Security & Market Data ($0.001-$0.02): POST /api/v1/quick-vet|/token-risk-audit|/deep-honeypot-audit|/live-token-price|/base-gas-oracle|/solana-token-audit.",
     "x-tags": [
       "x402",
       "utility",
@@ -22,7 +22,7 @@
     ],
     "contact": {
       "name": "BaseGuard Security",
-      "email": "security@baseguard.xyz",
+      "email": "support@baseguard.xyz",
       "url": "https://baseguard.xyz/llms.txt"
     }
   },
@@ -533,7 +533,7 @@
       "post": {
         "operationId": "deepHoneypotAudit",
         "summary": "Deep honeypot transfer simulation, Uniswap/Aerodrome liquidity & owner concentration audit ($0.01 USDC via x402)",
-        "description": "Institutional 6-layer pre-trade sniper, MEV & flashloan audit on Base ($0.01 USDC via x402 or ETH/WETH via X-PAYMENT-ETH-TX). Runs BaseGuard 6-Layer Proprietary Consensus Engine (L1_BYTECODE_VM, L2_PROXY_IMPL, L3_EVM_SIMULATION, L4_MEV_LIQUIDITY, L5_DEPLOYER_GRAPH, L6_THREAT_CONSENSUS) returning gasShield, mevAndFlashloanSignals, consensusLayers, SHA-256 attestation, and ownerJustification receipt.",
+        "description": "6-layer pre-signing token risk audit on Base ($0.01 USDC via x402 or ETH/WETH via X-PAYMENT-ETH-TX). Runs BaseGuard 6-Layer Proprietary Consensus Engine (L1_BYTECODE_VM, L2_PROXY_IMPL, L3_EVM_SIMULATION, L4_MEV_LIQUIDITY, L5_DEPLOYER_GRAPH, L6_THREAT_CONSENSUS) returning gasShield, mevAndFlashloanSignals, consensusLayers, SHA-256 attestation, and ownerJustification receipt.",
         "x-x402-pricing": {
           "priceUsd": "$0.01",
           "maxAmountRequired": "10000",
@@ -1019,7 +1019,7 @@
       "post": {
         "operationId": "batchRiskAudit",
         "summary": "Parallel batch risk audit for up to 10 Base tokens ($0.02 USDC via x402)",
-        "description": "High-throughput parallel batch pre-execution risk & gas-shield audit for up to 10 Base contracts in one x402 call ($0.02 USDC \u2014 50% discount vs individual calls, or ETH/WETH via X-PAYMENT-ETH-TX). Built for sniper, MEV, and arbitrage bots needing <30ms cached verdicts with SHA-256 attestation.",
+        "description": "High-throughput parallel batch pre-execution risk & gas-shield audit for up to 10 Base contracts in one x402 call ($0.02 USDC \u2014 50% discount vs individual calls, or ETH/WETH via X-PAYMENT-ETH-TX). Built for automated agents needing <30ms cached verdicts with SHA-256 attestation.",
         "x-x402-pricing": {
           "priceUsd": "$0.02",
           "maxAmountRequired": "20000",
@@ -1892,7 +1892,7 @@
       "post": {
         "operationId": "launchRadar",
         "summary": "Live Base new token safety radar with liquidity & flashloan trap screening ($0.05 USDC)",
-        "description": "Live Base new token safety radar ($0.008 USDC via x402 or ETH/WETH). Returns liquidity-filtered active Base launches with flashloan trap screening and safety verdicts for sniper and trading agents.",
+        "description": "Live Base new token safety radar ($0.008 USDC via x402 or ETH/WETH). Returns liquidity-filtered active Base launches with flashloan trap screening and safety verdicts for automated agents that screen new tokens.",
         "x-x402-pricing": {
           "priceUsd": "$0.008",
           "maxAmountRequired": "8000",

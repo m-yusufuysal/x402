@@ -500,7 +500,7 @@ function renderAppShell(params: {
 <body>
   <div class="page-wrap">
     <div class="status-strip">
-      <div><span class="dot-live"></span>BASEGUARD LIVE SIGNAL TERMINAL // ${escapeHtml(params.config.network.toUpperCase())} (${params.config.networkMeta.chainId})</div>
+      <div><span class="dot-live"></span>BASEGUARD LIVE RISK ALERT TERMINAL // ${escapeHtml(params.config.network.toUpperCase())} (${params.config.networkMeta.chainId})</div>
       <div>SELF-SERVE PREPAID USDC KEYS · $0.002/REFRESH · ZERO SUBSCRIPTION LOCK-IN</div>
     </div>
     <nav>
@@ -523,7 +523,7 @@ function renderAppShell(params: {
     ${params.bodyHtml}
     <footer>
       <div>
-        <div>BASEGUARD AUTONOMOUS TRADING &amp; RISK INFRASTRUCTURE // BASE MAINNET</div>
+        <div>BASEGUARD SECURITY, MARKET DATA &amp; RISK ALERTS // BASE MAINNET</div>
         <div style="font-size:0.74rem;color:var(--muted-sage);margin-top:4px;">Informational market telemetry only — not financial advice or guaranteed executable arbitrage.</div>
       </div>
       <div>
@@ -532,7 +532,9 @@ function renderAppShell(params: {
         <a href="/security-audit">Security Audit</a> ·
         <a href="/methodology">Methodology</a> ·
         <a href="${TELEGRAM_RADAR_BOT_URL}" target="_blank" rel="noopener noreferrer">Telegram Pro Bot</a> ·
-        <a href="/docs">Docs</a>
+        <a href="/docs">Docs</a> ·
+        <a href="/alert-history">Alert History</a> ·
+        Support: <a href="mailto:support@baseguard.xyz">support@baseguard.xyz</a>
       </div>
     </footer>
   </div>
@@ -698,7 +700,7 @@ export function renderLiveRadarHtml(config: AppConfig): string {
     <section class="hero-bar">
       <div>
         <span id="access-pill" class="pill pill-gold">FREE PREVIEW · TOP #1–#2 LOCKED</span>
-        <h1>BaseGuard <em>Live Alpha Radar</em></h1>
+        <h1>BaseGuard <em>Live Risk Radar</em></h1>
         <p class="hero-sub">Real-time indicative cross-exchange bid/ask spreads, estimated perpetual funding &amp; liquidation clusters, prediction market pricing dislocations, and crypto catalysts. <strong>$0.002/refresh deducted when unlocked with API Key</strong>.</p>
       </div>
       <div class="hero-actions">
@@ -1060,9 +1062,9 @@ export function renderLiveRadarHtml(config: AppConfig): string {
   `;
 
   return renderAppShell({
-    title: "BaseGuard Live Alpha Radar — CEX Arbitrage, Perp Liquidations, Polymarket & Catalysts",
+    title: "BaseGuard Live Risk Radar — Liquidation, Funding & Catalyst Alerts",
     description:
-      "Live self-serve crypto arbitrage & liquidation radar powered by BaseGuard x402 prepaid API keys.",
+      "Live self-serve liquidation, funding and token-risk alerts powered by BaseGuard x402 prepaid API keys.",
     canonicalUrl: `${config.publicBaseUrl}/radar`,
     config,
     activeNav: "radar",
@@ -1210,7 +1212,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
     <section class="hero">
       <span class="pill pill-green">SELF-SERVE BASE USDC CHECKOUT · INSTANT API KEY</span>
       <h1>Prepaid <em>USDC API Credits</em></h1>
-      <p>Fund a single <code>bg_live_...</code> API key with Base Mainnet USDC. Unlock all 8 rows per tab on <a href="/radar">/radar</a> ($0.002/refresh) and access all 58 BaseGuard paid APIs with up to +15% deposit bonus and zero monthly lock-in.</p>
+      <p>Fund a single <code>bg_live_...</code> API key with Base Mainnet USDC. Unlock all 8 rows per tab on <a href="/radar">/radar</a> ($0.002/refresh) and access all 59 BaseGuard paid APIs with up to +15% deposit bonus and zero monthly lock-in.</p>
     </section>
 
     <section class="plans-grid" aria-label="Prepaid Credit Plans">

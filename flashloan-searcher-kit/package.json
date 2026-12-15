@@ -1,7 +1,7 @@
 {
   "name": "baseguard-flashloan-searcher-kit",
   "version": "1.0.0",
-  "description": "Open-source Base Mainnet 0%-fee Morpho Blue flashloan arbitrage searcher kit using BaseGuardPublicArbExecutor (85% caller / 15% protocol atomic profit share).",
+  "description": "Open-source Base Mainnet 0%-fee Morpho Blue flashloan arbitrage searcher kit using BaseGuardPublicArbExecutor (85% caller / 15% protocol atomic informational data).",
   "type": "module",
   "scripts": {
     "scan": "tsx src/searcher.ts",
