@@ -33,13 +33,14 @@ function renderLegalShell(title: string, subtitle: string, bodyHtml: string): st
       <a href="/methodology">Methodology</a>
       <a href="/privacy">Privacy</a>
       <a href="/terms">Terms</a>
+      <a href="/refund">Refund Policy</a>
       <a href="/support">Support</a>
     </nav>
     <h1>${title}</h1>
     <p class="sub">${subtitle}</p>
     ${bodyHtml}
     <div class="footer">
-      BaseGuard · Effective Date: December 15, 2026 · <a href="https://baseguard.xyz" style="color:#79c0ff;">https://baseguard.xyz</a>
+      BaseGuard · Effective Date: December 15, 2026 · <a href="/terms" style="color:#79c0ff;">Terms</a> · <a href="/refund" style="color:#79c0ff;">Refund Policy</a> · <a href="/privacy" style="color:#79c0ff;">Privacy</a> · Support: <a href="mailto:support@baseguard.xyz" style="color:#79c0ff;">support@baseguard.xyz</a> · <a href="https://baseguard.xyz" style="color:#79c0ff;">https://baseguard.xyz</a>
     </div>
   </div>
 </body>
@@ -105,7 +106,53 @@ export function renderTermsOfServiceHtml(): string {
     <p>Blockchain transactions and digital asset markets carry substantial risk of loss. Smart contract audits, honeypot simulations, and market spreads are point-in-time automated assessments and cannot guarantee safety or future execution prices. BaseGuard is not liable for trading losses, smart contract exploits, or indirect damages arising from use of the service.</p>
 
     <h2>5. Contact</h2>
-    <p>Questions regarding these terms may be submitted through <a href="/support" style="color:#79c0ff;">https://baseguard.xyz/support</a>.</p>
+    <p>Questions regarding these terms may be submitted through <a href="/support" style="color:#79c0ff;">https://baseguard.xyz/support</a> or by email to <a href="mailto:support@baseguard.xyz" style="color:#79c0ff;">support@baseguard.xyz</a>. Cancellations and refunds are governed by our <a href="/refund" style="color:#79c0ff;">Refund Policy</a>.</p>
+    `
+  );
+}
+
+export function renderRefundPolicyHtml(): string {
+  return renderLegalShell(
+    "Refund Policy",
+    "Cancellation and refund terms for BaseGuard subscriptions, signed reports, and prepaid API credits.",
+    `
+    <div class="card">
+      <strong>Summary:</strong> You can cancel a subscription at any time and keep access until the end of the paid period. Unused prepaid credits are refundable and are removed from your balance when a credit purchase is refunded. Signed reports are fully refundable before delivery; after delivery we review refund requests case by case. To request a refund, email <a href="mailto:support@baseguard.xyz" style="color:#79c0ff;">support@baseguard.xyz</a>.
+    </div>
+
+    <h2>1. Subscriptions (Alert / Alert + Radar)</h2>
+    <ul>
+      <li><strong>Cancellation:</strong> You may cancel your monthly subscription at any time. Cancellation stops future renewals; your access continues until the end of the current paid billing period. We do not charge cancellation fees.</li>
+      <li><strong>Refunds:</strong> Subscription payments are generally non-refundable for periods already delivered, because alerts and dashboard access are provided continuously during the period. If you were charged in error, charged twice, or could not access the service due to a fault on our side, contact us within 14 days of the charge and we will refund the affected charge.</li>
+      <li><strong>Renewals:</strong> If a renewal charge occurs after you cancelled, or you forgot to cancel and have not used the renewed period, contact us within 14 days and we will review and, where the period was unused, refund it.</li>
+    </ul>
+
+    <h2>2. Prepaid API Credits</h2>
+    <ul>
+      <li><strong>Unused credits:</strong> Prepaid credits that have not been consumed are refundable. When a credit purchase is refunded, the corresponding unused credits are removed from your balance.</li>
+      <li><strong>Consumed credits:</strong> Credits already spent on API or MCP calls are not refundable, except where a call failed on our side; failed paid calls are not charged under our Paid-on-Proof policy (<code>chargeOnError: false</code>).</li>
+      <li><strong>Account closure:</strong> If you close your account, unused credit balances are refundable on request to the original payment method or, for USDC top-ups, on-chain to the originating wallet after a signed wallet-owner request.</li>
+      <li>Credits are non-transferable, can only be spent inside BaseGuard, and cannot be redeemed for cash other than through a refund of the original purchase as described here.</li>
+    </ul>
+
+    <h2>3. Signed Token-Risk Reports</h2>
+    <ul>
+      <li><strong>Before delivery:</strong> A signed report order that has not yet been delivered is fully refundable.</li>
+      <li><strong>After delivery:</strong> Because a delivered report is a completed digital product, refunds after delivery are reviewed case by case — for example if the report was generated for the wrong token due to our error, is materially incomplete, or could not be verified. A report's risk score or conclusion, by itself, is not grounds for a refund; scores follow our published <a href="/methodology" style="color:#79c0ff;">methodology</a> and cannot be purchased or altered.</li>
+    </ul>
+
+    <h2>4. How Refunds Are Paid</h2>
+    <ul>
+      <li><strong>Method:</strong> Approved refunds are returned to the original payment method used for the purchase (for card payments, the original card via our payment provider; for USDC payments, on-chain to the originating wallet).</li>
+      <li><strong>Timing:</strong> We review refund requests within 5 business days. Once approved, card refunds typically appear within 5–10 business days depending on your bank; on-chain USDC refunds are sent after wallet-ownership verification.</li>
+      <li><strong>Fees:</strong> We do not charge refund processing fees. Network fees for on-chain refunds, if any, are disclosed before the refund is sent.</li>
+    </ul>
+
+    <h2>5. How to Request a Refund</h2>
+    <p>Email <a href="mailto:support@baseguard.xyz" style="color:#79c0ff;">support@baseguard.xyz</a> with the email address or wallet used for the purchase, the date and amount of the charge, and a short description of the issue. We may ask for the order or transaction reference to locate the payment. Please contact us before initiating a chargeback so we can resolve the issue directly.</p>
+
+    <h2>6. Fair Use</h2>
+    <p>We may decline refund requests that are abusive or fraudulent, for example repeated refund requests after full use of a subscription period or consumption of credits. Nothing in this policy limits any non-waivable consumer rights you may have under applicable law.</p>
     `
   );
 }
