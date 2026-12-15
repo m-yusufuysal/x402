@@ -5,6 +5,15 @@ import { verifyTypedData, type Hex } from "viem";
 import { paymentMiddleware } from "x402-express";
 import { createAttestationSigner } from "./attestation.js";
 import {
+  renderVerifyReceiptPageHtml,
+  verifyReceiptInput,
+} from "./alert-subscriptions.js";
+import {
+  LatencyTracker,
+  buildReliabilityProofReport,
+  renderStatusPageHtml,
+} from "./status-surface.js";
+import {
   CardCheckoutManager,
   createCardCheckoutRouter,
   resolveCardCheckoutConfig,
@@ -1045,6 +1054,48 @@ export function createApp(options: CreateAppOptions): {
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Cache-Control", "public, max-age=300");
     res.status(200).send(renderSupportPageHtml());
+  });
+
+  // Zero-PII Rolling Latency Tracker + Live Reliability Proof Surface (/status & /api/v1/status)
+  const latencyTracker = new LatencyTracker();
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    const startMs = performance.now();
+    res.on("finish", () => {
+      latencyTracker.record(performance.now() - startMs, res.statusCode);
+    });
+    next();
+  });
+
+  const getReliabilityReport = () =>
+    buildReliabilityProofReport({
+      latency: latencyTracker.getSnapshot(),
+      paymentReconciliation: paymentLedger.getReconciliationReport(),
+      creditLiability: creditStore.getLiabilityReport(),
+      scoreLedger: scoreLedger.getSummary(10),
+    });
+
+  app.get("/api/v1/status", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.status(200).json(getReliabilityReport());
+  });
+
+  app.get("/status", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    res.status(200).send(renderStatusPageHtml(getReliabilityReport()));
+  });
+
+  // Shareable Independent Signed Receipt Verifier (/verify-receipt & POST /api/v1/verify-receipt)
+  app.get("/verify-receipt", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.status(200).send(renderVerifyReceiptPageHtml(config.publicBaseUrl));
+  });
+
+  app.post("/api/v1/verify-receipt", (req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    const result = verifyReceiptInput(req.body, attestationSigner.getJwks());
+    res.status(result.valid ? 200 : 400).json(result);
   });
 
   // Hash-Chained Public Score–Outcome Ledger (HTML, JSON summary, JSON verifier)
