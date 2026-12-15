@@ -80,7 +80,7 @@ export function backupCorruptJsonFile(
   return backupPath;
 }
 
-export type RedeemedTxPurpose = "credits" | "telegram-pro";
+export type RedeemedTxPurpose = "credits" | "telegram-pro" | "report";
 
 export interface RedeemedTxRecord {
   txHash: string;

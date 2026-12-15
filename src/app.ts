@@ -66,6 +66,7 @@ import {
   renderSupportPageHtml,
   renderTermsOfServiceHtml,
 } from "./legal-pages.js";
+import { REPORT_TIERS, renderReportHtml, reportSignMessage, type ReportTierId } from "./report-page.js";
 import {
   MCP_SECURITY_EVAL_ATOMIC_USDC,
   MCP_SECURITY_EVAL_PATH,
@@ -2906,6 +2907,100 @@ ${entries}
       ? baseHtml.replace("</main>", `${extraSection}\n</main>`)
       : `${baseHtml}\n${extraSection}`;
     res.send(injectedHtml);
+  });
+
+  app.get("/report", (req: Request, res: Response) => {
+    funnelTracker.track("page_view", extractAttributionSource(req), "/report");
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=60");
+    res.send(renderReportHtml(config));
+  });
+
+  app.post("/api/v1/report/preview", async (req: Request, res: Response) => {
+    const address = typeof req.body?.address === "string" ? req.body.address.trim() : "";
+    if (!/^0x[a-fA-F0-9]{40}$/.test(address)) {
+      res.status(400).json({ error: "INVALID_ADDRESS", message: "Provide a Base token contract address (0x...)." });
+      return;
+    }
+    try {
+      const result = await auditContractRisk({
+        address, network: config.network, paymentNetwork: config.network,
+        includeBytecodeMetrics: false, priceUsd: "$0", payer: null, inspector, cache,
+      });
+      res.json({
+        preview: true, address: result.target.address, chain: result.target.chain,
+        symbol: result.tokenMetadata.symbol, riskScore: result.risk.score,
+        verdict: result.risk.verdict,
+        upgrade: "Full findings: Snapshot $29. Deep audit + Ed25519-signed attestation: Signed Report $79. See /report.",
+      });
+    } catch {
+      res.status(502).json({ error: "PREVIEW_FAILED", message: "Preview could not be generated; try again or email support@baseguard.xyz." });
+    }
+  });
+
+  app.post("/api/v1/report/purchase", async (req: Request, res: Response) => {
+    const tierId = req.body?.tier as ReportTierId;
+    const tier = REPORT_TIERS[tierId];
+    const address = typeof req.body?.address === "string" ? req.body.address.trim() : "";
+    const txHash = typeof req.body?.txHash === "string" ? req.body.txHash.trim() : "";
+    const signature = typeof req.body?.signature === "string" ? req.body.signature.trim() : "";
+    if (!tier || !/^0x[a-fA-F0-9]{40}$/.test(address) || !txHash || !signature) {
+      res.status(400).json({ error: "INVALID_REQUEST", message: "Provide tier (snapshot|signed), token address, payment txHash and payer signature." });
+      return;
+    }
+    const txLock = sharedRedeemedTxStore.tryAcquireTxLock(txHash);
+    if (!txLock.ok) {
+      res.status(409).json({ error: txLock.reason === "IN_PROGRESS" ? "TX_ALREADY_IN_PROGRESS" : "TX_ALREADY_REDEEMED", message: "This payment has already been redeemed or is being verified." });
+      return;
+    }
+    try {
+      if (creditStore.isTxRedeemed(txHash)) {
+        res.status(409).json({ error: "TX_ALREADY_REDEEMED", message: "This payment has already been redeemed." });
+        return;
+      }
+      const verification = await verifyBaseUsdcDepositTx({ txHash, payTo: config.payTo, fetchImpl: options.outboundFetch });
+      if (!verification.ok) {
+        res.status(402).json({ error: verification.code, message: verification.message, payTo: config.payTo });
+        return;
+      }
+      if (verification.depositedMicroUsd < tier.amountMicroUsd) {
+        res.status(402).json({ error: "UNDERPAID", message: `${tier.label} costs $${tier.priceUsd} USDC; payment was below that. Email support@baseguard.xyz with the tx hash.` });
+        return;
+      }
+      const sigCheck = await verifyPayerOwnershipSignature({
+        payer: verification.payer, txHash, signature,
+        message: reportSignMessage(tierId, address, txHash),
+      });
+      if (!sigCheck.ok) {
+        res.status(403).json({ error: sigCheck.code, message: sigCheck.message });
+        return;
+      }
+      const claimed = sharedRedeemedTxStore.markRedeemed(txHash, "report", verification.payer, {
+        amountMicroUsd: verification.depositedMicroUsd,
+        metadata: { tier: tierId, address: address.toLowerCase() },
+      });
+      if (!claimed) {
+        res.status(409).json({ error: "TX_ALREADY_REDEEMED", message: "This payment has already been redeemed." });
+        return;
+      }
+      const auditParams = {
+        address, network: config.network, paymentNetwork: config.network,
+        includeBytecodeMetrics: true, priceUsd: `$${tier.priceUsd}`,
+        payer: verification.payer, inspector, cache,
+      };
+      const report = tierId === "signed"
+        ? await auditDeepHoneypotRisk(auditParams)
+        : await auditContractRisk(auditParams);
+      funnelTracker.track("report_purchase_success", extractAttributionSource(req), "/report");
+      res.status(201).json({
+        ok: true, tier: tierId, priceUsd: tier.priceUsd, payer: verification.payer,
+        paymentTxHash: txHash, deliveredAt: new Date().toISOString(), report,
+      });
+    } catch {
+      res.status(502).json({ error: "REPORT_FAILED", message: "Payment verified but report generation failed. Email support@baseguard.xyz with the tx hash for manual delivery or refund." });
+    } finally {
+      sharedRedeemedTxStore.releaseTxLock(txHash);
+    }
   });
 
   app.get("/security-audit", (_req: Request, res: Response) => {

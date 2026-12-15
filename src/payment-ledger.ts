@@ -10,7 +10,7 @@ export type PaymentRail =
   | "solana_usdc"
   | "card_mor";
 
-export type PaymentPurpose = "credits" | "telegram-pro" | "api_call";
+export type PaymentPurpose = "credits" | "telegram-pro" | "api_call" | "report";
 
 export type PaymentClaimStatus = "claimed" | "settled" | "refunded" | "disputed";
 
