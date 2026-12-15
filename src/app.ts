@@ -31,6 +31,11 @@ import {
   type ScoreLedgerVerdict,
 } from "./ledger.js";
 import {
+  renderPrivacyPolicyHtml,
+  renderSupportPageHtml,
+  renderTermsOfServiceHtml,
+} from "./legal-pages.js";
+import {
   MCP_SECURITY_EVAL_ATOMIC_USDC,
   MCP_SECURITY_EVAL_PATH,
   MCP_SECURITY_EVAL_PRICE_USD,
@@ -988,6 +993,36 @@ export function createApp(options: CreateAppOptions): {
   app.get(["/mcp/.well-known/glama.json", "/.well-known/glama.json"], (_req: Request, res: Response) => {
     res.setHeader("Cache-Control", "public, max-age=300");
     res.status(200).json(glamaClaimPayload);
+  });
+
+  // OpenAI ChatGPT Apps / Plugins Domain Verification Challenge
+  app.get("/.well-known/openai-apps-challenge", (_req: Request, res: Response) => {
+    const token = process.env.OPENAI_APPS_CHALLENGE?.trim();
+    if (!token) {
+      res.status(404).type("text/plain").send("Not configured");
+      return;
+    }
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.status(200).type("text/plain; charset=utf-8").send(token);
+  });
+
+  // Legal & Directory Submission Pages (Privacy, Terms, Support)
+  app.get("/privacy", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.status(200).send(renderPrivacyPolicyHtml());
+  });
+
+  app.get("/terms", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.status(200).send(renderTermsOfServiceHtml());
+  });
+
+  app.get("/support", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.status(200).send(renderSupportPageHtml());
   });
 
   // Hash-Chained Public Score–Outcome Ledger (HTML, JSON summary, JSON verifier)
