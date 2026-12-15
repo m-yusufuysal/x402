@@ -1,4 +1,5 @@
 import type { AppConfig } from "./config.js";
+import { renderCreemCheckoutButtonsHtml } from "./card-checkout.js";
 import { BASEGUARD_CREDIT_PLANS } from "./credits.js";
 import { runCexArbScanner } from "./cex-trading-services.js";
 import {
@@ -534,6 +535,7 @@ function renderAppShell(params: {
         <a href="${TELEGRAM_RADAR_BOT_URL}" target="_blank" rel="noopener noreferrer">Telegram Pro Bot</a> ·
         <a href="/docs">Docs</a> ·
         <a href="/alert-history">Alert History</a> ·
+        <a href="https://glama.ai/mcp/connectors/xyz.baseguard/x402-token-risk-oracle" target="_blank" rel="noopener">Glama MCP</a> ·
         <a href="/terms">Terms</a> ·
         <a href="/refund">Refund Policy</a> ·
         <a href="/privacy">Privacy</a> ·
@@ -758,6 +760,13 @@ export function renderLiveRadarHtml(config: AppConfig): string {
         <a class="btn btn-primary" href="/credits">Buy Prepaid Credits</a>
         <a class="btn btn-gold" href="${TELEGRAM_RADAR_BOT_URL}" target="_blank" rel="noopener noreferrer">Open Telegram Pro</a>
       </div>
+    </section>
+
+    <section class="card" id="alert-subscriptions" style="margin-top:22px;">
+      <div class="step-label">Risk Alert Subscriptions</div>
+      <h2 style="margin:6px 0 8px;font-size:1.08rem;">Alerts Starter $19/mo · Alerts + Radar Pro $29/mo</h2>
+      <p style="margin:0;font-size:0.86rem;">Informational risk alerts only: liquidation clusters, funding extremes, catalyst events and token-risk warnings. No custody, no order routing, no profit guarantee and no personalized investment advice.</p>
+      ${renderCreemCheckoutButtonsHtml(["alerts_19", "alerts_29"])}
     </section>
   `;
 
