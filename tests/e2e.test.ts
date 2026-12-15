@@ -4282,24 +4282,25 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         clearCexSwrCacheForTests();
         let calls = 0;
         const r1 = await swrFetch("test:btc", async () => ({ v: ++calls }), 15_000, 120_000);
-        expect(r1).toEqual({ data: { v: 1 }, cacheHit: false, staleServed: false, dataAgeMs: 0 });
+        expect(r1).toMatchObject({ data: { v: 1 }, cacheHit: false, staleServed: false, dataAgeMs: 1 });
+        expect(r1.fetchedAtMs).toBeGreaterThan(0);
 
         // Within 15s -> fresh cache hit
         vi.advanceTimersByTime(10_000);
         const r2 = await swrFetch("test:btc", async () => ({ v: ++calls }), 15_000, 120_000);
-        expect(r2).toEqual({ data: { v: 1 }, cacheHit: true, staleServed: false, dataAgeMs: 10_000 });
+        expect(r2).toMatchObject({ data: { v: 1 }, cacheHit: true, staleServed: false, dataAgeMs: 10_000 });
         expect(calls).toBe(1);
 
         // Past 15s, within 120s -> returns stale immediately & refreshes in background
         vi.advanceTimersByTime(10_000); // t=20s
         const r3 = await swrFetch("test:btc", async () => ({ v: ++calls }), 15_000, 120_000);
-        expect(r3).toEqual({ data: { v: 1 }, cacheHit: true, staleServed: true, dataAgeMs: 20_000 });
+        expect(r3).toMatchObject({ data: { v: 1 }, cacheHit: true, staleServed: true, dataAgeMs: 20_000 });
         await vi.advanceTimersByTimeAsync(0); // flush background refresh microtask
         expect(calls).toBe(2);
 
         // Next call immediately gets refreshed value as fresh hit
         const r4 = await swrFetch("test:btc", async () => ({ v: ++calls }), 15_000, 120_000);
-        expect(r4).toEqual({ data: { v: 2 }, cacheHit: true, staleServed: false, dataAgeMs: 0 });
+        expect(r4).toMatchObject({ data: { v: 2 }, cacheHit: true, staleServed: false, dataAgeMs: 1 });
 
         // Past 120s max stale + upstream throws -> stale-if-error returns last known value
         vi.advanceTimersByTime(130_000);
@@ -4311,7 +4312,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
           15_000,
           120_000
         );
-        expect(r5).toEqual({ data: { v: 2 }, cacheHit: true, staleServed: true, dataAgeMs: 130_000 });
+        expect(r5).toMatchObject({ data: { v: 2 }, cacheHit: true, staleServed: true, dataAgeMs: 130_000 });
       } finally {
         vi.useRealTimers();
         clearCexSwrCacheForTests();
@@ -4340,7 +4341,26 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     const p1Fetch: typeof fetch = async (input, _init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
 
-      // 1. Polymarket Gamma API mock
+      // 1. Polymarket Gamma API & CLOB Orderbook mocks
+      if (url.includes("clob.polymarket.com/book")) {
+        const tokenId = new URL(url).searchParams.get("token_id") || "";
+        if (tokenId === "tok-btc-yes") {
+          return new Response(
+            JSON.stringify({ asks: [{ price: "0.46", size: "2000" }] }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        if (tokenId === "tok-btc-no") {
+          return new Response(
+            JSON.stringify({ asks: [{ price: "0.50", size: "2000" }] }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return new Response(JSON.stringify({ asks: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
       if (url.includes("gamma-api.polymarket.com/markets")) {
         if (failPolymarket) {
           return new Response("Service Unavailable", { status: 503 });
@@ -4348,10 +4368,11 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         return new Response(
           JSON.stringify([
             {
-              id: "poly-surebet-1",
+              id: "poly-clob-1",
               question: "Will Bitcoin close above $120k this month?",
               slug: "bitcoin-above-120k",
-              outcomePrices: JSON.stringify(["0.46", "0.50"]), // sum = 0.96 -> BINARY_SUREBET (gross ~4.167%, net ~3.667%)
+              outcomePrices: JSON.stringify(["0.46", "0.50"]),
+              clobTokenIds: JSON.stringify(["tok-btc-yes", "tok-btc-no"]), // CLOB asks 0.46 + 0.50 = 0.96 -> CLOB_ASK_DISLOCATION (gross 4.0%, net 3.5%)
               liquidityNum: 85000,
               volume24hr: 420000,
             },
@@ -4499,11 +4520,11 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       expect(polyJson.query).toBe("bitcoin");
       expect(polyJson.scannedMarkets).toBe(4);
       expect(polyJson.opportunityCount).toBe(3);
-      expect(polyJson.topOpportunity.arbType).toBe("BINARY_SUREBET");
-      expect(polyJson.topOpportunity.grossEdgePct).toBeGreaterThan(4.0);
+      expect(polyJson.topOpportunity.arbType).toBe("CLOB_ASK_DISLOCATION");
+      expect(polyJson.topOpportunity.grossEdgePct).toBeCloseTo(4.0, 2);
       expect(polyJson.topOpportunity.netEdgePct).toBeCloseTo(polyJson.topOpportunity.grossEdgePct - 0.5, 2);
       expect(polyJson.opportunities.map((o) => o.arbType)).toEqual([
-        "BINARY_SUREBET",
+        "CLOB_ASK_DISLOCATION",
         "OVERPRICED_BOOK",
         "HIGH_VOL_DISLOCATION",
       ]);
@@ -4979,16 +5000,26 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         clearP1SwrCacheForTests();
         let polyCalls = 0;
         let polyDown = false;
-        const swrPolyFetch: typeof fetch = async () => {
+        const swrPolyFetch: typeof fetch = async (input) => {
+          const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+          if (url.includes("clob.polymarket.com/book")) {
+            const tokenId = new URL(url).searchParams.get("token_id") || "";
+            const price = tokenId.endsWith("-yes") ? "0.45" : "0.50";
+            return new Response(
+              JSON.stringify({ asks: [{ price, size: "2000" }] }),
+              { status: 200, headers: { "Content-Type": "application/json" } }
+            );
+          }
           polyCalls += 1;
           if (polyDown) return new Response("down", { status: 503 });
           return new Response(
             JSON.stringify([
               {
                 id: `m-${polyCalls}`,
-                question: `BTC surebet v${polyCalls}`,
-                slug: "btc-surebet",
+                question: `BTC CLOB dislocation v${polyCalls}`,
+                slug: "btc-clob-dislocation",
                 outcomePrices: JSON.stringify(["0.45", "0.50"]),
+                clobTokenIds: JSON.stringify([`m-${polyCalls}-yes`, `m-${polyCalls}-no`]),
                 liquidityNum: 50000,
                 volume24hr: 100000,
               },
@@ -6623,7 +6654,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         { fetchImpl: mockSmFetch, bypassCache: false }
       );
       expect(sm1.cacheHit).toBe(false);
-      expect(sm1.dataAgeMs).toBe(0);
+      expect(sm1.dataAgeMs).toBeGreaterThan(0);
       expect(sm1.activityHeuristicScore).toBe(sm1.smartMoneyScore);
       expect(sm1.activityHeuristicIndex).toBe(sm1.estimatedWinRatePct);
       expect(sm1.methodologyNote).toContain("Heuristic on-chain activity profile");
@@ -6640,7 +6671,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       // CEX SWR dataAgeMs
       const cex1 = await swrFetch("test-cex-age", async () => ({ ok: true }), 15_000, 60_000);
       expect(cex1.cacheHit).toBe(false);
-      expect(cex1.dataAgeMs).toBe(0);
+      expect(cex1.dataAgeMs).toBeGreaterThan(0);
       vi.advanceTimersByTime(3_500);
       const cex2 = await swrFetch("test-cex-age", async () => ({ ok: true }), 15_000, 60_000);
       expect(cex2.cacheHit).toBe(true);
@@ -6966,14 +6997,29 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       if (failAllUpstreams) {
         return new Response("upstream down", { status: 503 });
       }
-      // 1) Polymarket Gamma markets (5 actionable binary surebets)
+      // 1) Polymarket CLOB & Gamma markets (5 actionable CLOB ask dislocations)
+      if (url.includes("clob.polymarket.com/book")) {
+        const tokenId = new URL(url).searchParams.get("token_id") || "";
+        const askMap: Record<string, string> = {
+          "m1-yes": "0.42", "m1-no": "0.50",
+          "m2-yes": "0.44", "m2-no": "0.50",
+          "m3-yes": "0.45", "m3-no": "0.50",
+          "m4-yes": "0.46", "m4-no": "0.50",
+          "m5-yes": "0.47", "m5-no": "0.50",
+        };
+        const askPrice = askMap[tokenId];
+        return new Response(
+          JSON.stringify({ asks: askPrice ? [{ price: askPrice, size: "2000" }] : [] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
       if (url.includes("gamma-api.polymarket.com/markets")) {
         const markets = [
-          { id: "m1", question: "Will BTC close above $120k this month?", slug: "btc-120k", outcomePrices: JSON.stringify(["0.42", "0.50"]), liquidity: 95000, volume24hr: 42000 },
-          { id: "m2", question: "Will ETH ETF net inflows exceed $1B?", slug: "eth-etf-1b", outcomePrices: JSON.stringify(["0.44", "0.50"]), liquidity: 80000, volume24hr: 31000 },
-          { id: "m3", question: "SECRET_LOCKED_POLY_ROW_3: SOL flips BNB?", slug: "sol-bnb", outcomePrices: JSON.stringify(["0.45", "0.50"]), liquidity: 65000, volume24hr: 22000 },
-          { id: "m4", question: "SECRET_LOCKED_POLY_ROW_4: Base TVL hits $20B?", slug: "base-tvl-20b", outcomePrices: JSON.stringify(["0.46", "0.50"]), liquidity: 55000, volume24hr: 18000 },
-          { id: "m5", question: "SECRET_LOCKED_POLY_ROW_5: Fed cuts 50bps?", slug: "fed-50bps", outcomePrices: JSON.stringify(["0.47", "0.50"]), liquidity: 45000, volume24hr: 15000 },
+          { id: "m1", question: "Will BTC close above $120k this month?", slug: "btc-120k", outcomePrices: JSON.stringify(["0.42", "0.50"]), clobTokenIds: JSON.stringify(["m1-yes", "m1-no"]), liquidity: 95000, volume24hr: 42000 },
+          { id: "m2", question: "Will ETH ETF net inflows exceed $1B?", slug: "eth-etf-1b", outcomePrices: JSON.stringify(["0.44", "0.50"]), clobTokenIds: JSON.stringify(["m2-yes", "m2-no"]), liquidity: 80000, volume24hr: 31000 },
+          { id: "m3", question: "SECRET_LOCKED_POLY_ROW_3: SOL flips BNB?", slug: "sol-bnb", outcomePrices: JSON.stringify(["0.45", "0.50"]), clobTokenIds: JSON.stringify(["m3-yes", "m3-no"]), liquidity: 65000, volume24hr: 22000 },
+          { id: "m4", question: "SECRET_LOCKED_POLY_ROW_4: Base TVL hits $20B?", slug: "base-tvl-20b", outcomePrices: JSON.stringify(["0.46", "0.50"]), clobTokenIds: JSON.stringify(["m4-yes", "m4-no"]), liquidity: 55000, volume24hr: 18000 },
+          { id: "m5", question: "SECRET_LOCKED_POLY_ROW_5: Fed cuts 50bps?", slug: "fed-50bps", outcomePrices: JSON.stringify(["0.47", "0.50"]), clobTokenIds: JSON.stringify(["m5-yes", "m5-no"]), liquidity: 45000, volume24hr: 15000 },
         ];
         return new Response(JSON.stringify(markets), {
           status: 200,
@@ -7782,17 +7828,17 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       rmSync(fDir, { recursive: true, force: true });
     }
 
-    // 2) redactCategory boundaries: length 1, 2, 3, 4 (locked vs unlocked)
+    // 2) redactCategory boundaries: length 1, 2, 3, 4 (locked vs unlocked — never leaks #1 or #2)
     const r1 = redactCategory(["a"], true, false, 120);
-    expect(r1.items).toEqual(["a"]);
-    expect(r1.lockedTopCount).toBe(0);
-    expect(r1.lockedCount).toBe(0);
+    expect(r1.items).toEqual([]);
+    expect(r1.lockedTopCount).toBe(1);
+    expect(r1.lockedCount).toBe(1);
     expect(r1.dataAgeMs).toBe(120);
 
     const r2 = redactCategory(["a", "b"], true, false);
-    expect(r2.items).toEqual(["a", "b"]);
-    expect(r2.lockedTopCount).toBe(0);
-    expect(r2.lockedCount).toBe(0);
+    expect(r2.items).toEqual([]);
+    expect(r2.lockedTopCount).toBe(2);
+    expect(r2.lockedCount).toBe(2);
 
     const r3 = redactCategory(["a", "b", "c"], true, false);
     expect(r3.items).toEqual(["c"]);

@@ -269,6 +269,7 @@ export interface CryptoCatalystSignalResult {
   cacheHit: boolean;
   staleServed: boolean;
   dataAgeMs: number;
+  fetchedAtMs: number;
   latencyMs: number;
   timestamp: string;
 }
@@ -370,10 +371,23 @@ async function p2SwrFetch<T>(
   freshMs: number,
   staleMs: number,
   bypassCache = false
-): Promise<{ data: T; cacheHit: boolean; staleServed: boolean; dataAgeMs: number }> {
+): Promise<{
+  data: T;
+  cacheHit: boolean;
+  staleServed: boolean;
+  fetchedAtMs: number;
+  dataAgeMs: number;
+}> {
   if (bypassCache) {
+    const fetchedAtMs = Date.now();
     const fresh = await fetcher();
-    return { data: fresh, cacheHit: false, staleServed: false, dataAgeMs: 0 };
+    return {
+      data: fresh,
+      cacheHit: false,
+      staleServed: false,
+      fetchedAtMs,
+      dataAgeMs: Math.max(1, Date.now() - fetchedAtMs),
+    };
   }
 
   const now = Date.now();
@@ -384,7 +398,8 @@ async function p2SwrFetch<T>(
       data: entry.value,
       cacheHit: true,
       staleServed: false,
-      dataAgeMs: Math.max(0, now - entry.fetchedAt),
+      fetchedAtMs: entry.fetchedAt,
+      dataAgeMs: Math.max(1, Date.now() - entry.fetchedAt),
     };
   }
 
@@ -412,21 +427,31 @@ async function p2SwrFetch<T>(
       data: entry.value,
       cacheHit: true,
       staleServed: true,
-      dataAgeMs: Math.max(0, now - entry.fetchedAt),
+      fetchedAtMs: entry.fetchedAt,
+      dataAgeMs: Math.max(1, Date.now() - entry.fetchedAt),
     };
   }
 
   const inFlight = (p2InFlight.get(key) as Promise<T> | undefined) ?? startLiveRefresh();
   try {
     const fresh = await inFlight;
-    return { data: fresh, cacheHit: false, staleServed: false, dataAgeMs: 0 };
+    const stored = p2Cache.get(key) as SwrCacheEntry<T> | undefined;
+    const fetchedAtMs = stored?.fetchedAt ?? Date.now();
+    return {
+      data: fresh,
+      cacheHit: false,
+      staleServed: false,
+      fetchedAtMs,
+      dataAgeMs: Math.max(1, Date.now() - fetchedAtMs),
+    };
   } catch (err) {
     if (entry) {
       return {
         data: entry.value,
         cacheHit: true,
         staleServed: true,
-        dataAgeMs: Math.max(0, Date.now() - entry.fetchedAt),
+        fetchedAtMs: entry.fetchedAt,
+        dataAgeMs: Math.max(1, Date.now() - entry.fetchedAt),
       };
     }
     throw err;
@@ -1104,7 +1129,7 @@ export async function runCryptoCatalystSignal(
   const fetchFn = options?.fetchImpl ?? fetch;
   const bypassCache = options?.bypassCache ?? Boolean(options?.fetchImpl);
 
-  const { data: allCatalysts, cacheHit, staleServed, dataAgeMs } = await p2SwrFetch<CryptoCatalystItem[]>(
+  const { data: allCatalysts, cacheHit, staleServed, fetchedAtMs, dataAgeMs } = await p2SwrFetch<CryptoCatalystItem[]>(
     "crypto-catalysts:rss:v1",
     async () => {
       const feedResults = await Promise.all(
@@ -1190,6 +1215,7 @@ export async function runCryptoCatalystSignal(
     cacheHit,
     staleServed,
     dataAgeMs,
+    fetchedAtMs,
     latencyMs: Date.now() - t0,
     timestamp: new Date().toISOString(),
   };

@@ -146,7 +146,13 @@ export async function swrFetch<T>(
   fetcher: () => Promise<T>,
   freshMs = SWR_DEFAULT_FRESH_MS,
   staleMs = SWR_DEFAULT_STALE_MS
-): Promise<{ data: T; cacheHit: boolean; staleServed: boolean; dataAgeMs: number }> {
+): Promise<{
+  data: T;
+  cacheHit: boolean;
+  staleServed: boolean;
+  fetchedAtMs: number;
+  dataAgeMs: number;
+}> {
   const now = Date.now();
   const entry = cexCache.get(key) as SwrCacheEntry<T> | undefined;
 
@@ -156,7 +162,8 @@ export async function swrFetch<T>(
       data: entry.value,
       cacheHit: true,
       staleServed: false,
-      dataAgeMs: Math.max(0, now - entry.fetchedAt),
+      fetchedAtMs: entry.fetchedAt,
+      dataAgeMs: Math.max(1, Date.now() - entry.fetchedAt),
     };
   }
 
@@ -186,7 +193,8 @@ export async function swrFetch<T>(
       data: entry.value,
       cacheHit: true,
       staleServed: true,
-      dataAgeMs: Math.max(0, now - entry.fetchedAt),
+      fetchedAtMs: entry.fetchedAt,
+      dataAgeMs: Math.max(1, Date.now() - entry.fetchedAt),
     };
   }
 
@@ -196,7 +204,15 @@ export async function swrFetch<T>(
 
   try {
     const fresh = await inFlight;
-    return { data: fresh, cacheHit: false, staleServed: false, dataAgeMs: 0 };
+    const stored = cexCache.get(key) as SwrCacheEntry<T> | undefined;
+    const fetchedAtMs = stored?.fetchedAt ?? Date.now();
+    return {
+      data: fresh,
+      cacheHit: false,
+      staleServed: false,
+      fetchedAtMs,
+      dataAgeMs: Math.max(1, Date.now() - fetchedAtMs),
+    };
   } catch (err) {
     // Stale-if-error last-resort fallback if an older cached value exists
     if (entry) {
@@ -204,7 +220,8 @@ export async function swrFetch<T>(
         data: entry.value,
         cacheHit: true,
         staleServed: true,
-        dataAgeMs: Math.max(0, Date.now() - entry.fetchedAt),
+        fetchedAtMs: entry.fetchedAt,
+        dataAgeMs: Math.max(1, Date.now() - entry.fetchedAt),
       };
     }
     throw err;
@@ -397,11 +414,19 @@ export async function runCexArbScanner(
     };
   };
   if (bypassCache) {
+    const fetchedAtMs = Date.now();
     const data = await compute();
-    return { ...data, cacheHit: false, staleServed: false, dataAgeMs: 0, latencyMs: Date.now() - t0 };
+    return {
+      ...data,
+      cacheHit: false,
+      staleServed: false,
+      fetchedAtMs,
+      dataAgeMs: Math.max(1, Date.now() - fetchedAtMs),
+      latencyMs: Date.now() - t0,
+    };
   }
-  const { data, cacheHit, staleServed, dataAgeMs } = await swrFetch(cacheKey, compute);
-  return { ...data, cacheHit, staleServed, dataAgeMs, latencyMs: Date.now() - t0 };
+  const { data, cacheHit, staleServed, fetchedAtMs, dataAgeMs } = await swrFetch(cacheKey, compute);
+  return { ...data, cacheHit, staleServed, fetchedAtMs, dataAgeMs, latencyMs: Date.now() - t0 };
 }
 
 // =============================================================================

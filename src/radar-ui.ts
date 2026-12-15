@@ -43,7 +43,8 @@ export interface RadarCategoryPayload<T> {
   totalAvailable: number;
   lockedTopCount: number;
   lockedCount: number;
-  dataAgeMs?: number;
+  dataAgeMs: number;
+  fetchedAtMs?: number;
 }
 
 export interface RadarFeedResponse {
@@ -90,10 +91,20 @@ export function redactCategory<T>(
   allItems: T[],
   ok: boolean,
   unlocked: boolean,
-  dataAgeMs?: number
+  dataAgeMs?: number,
+  fetchedAtMs?: number
 ): RadarCategoryPayload<T> {
   const capped = allItems.slice(0, RADAR_UNLOCKED_LIMIT);
-  const ageField = typeof dataAgeMs === "number" && Number.isFinite(dataAgeMs) ? { dataAgeMs } : {};
+  const resolvedAgeMs =
+    typeof fetchedAtMs === "number" && Number.isFinite(fetchedAtMs) && fetchedAtMs > 0
+      ? Math.max(1, Date.now() - fetchedAtMs)
+      : typeof dataAgeMs === "number" && Number.isFinite(dataAgeMs)
+        ? Math.max(1, Math.round(dataAgeMs))
+        : 1;
+  const fetchedField =
+    typeof fetchedAtMs === "number" && Number.isFinite(fetchedAtMs) && fetchedAtMs > 0
+      ? { fetchedAtMs }
+      : {};
   if (unlocked) {
     return {
       ok,
@@ -101,29 +112,23 @@ export function redactCategory<T>(
       totalAvailable: capped.length,
       lockedTopCount: 0,
       lockedCount: 0,
-      ...ageField,
+      dataAgeMs: resolvedAgeMs,
+      ...fetchedField,
     };
   }
-  if (capped.length >= 3) {
-    const lockedTopCount = RADAR_FREE_PREVIEW_LIMIT;
-    const visible = capped.slice(lockedTopCount, lockedTopCount + RADAR_FREE_PREVIEW_LIMIT);
-    return {
-      ok,
-      items: visible,
-      totalAvailable: capped.length,
-      lockedTopCount,
-      lockedCount: Math.max(0, capped.length - visible.length),
-      ...ageField,
-    };
-  }
-  const visible = capped.slice(0, RADAR_FREE_PREVIEW_LIMIT);
+  const lockedTopCount = Math.min(RADAR_FREE_PREVIEW_LIMIT, capped.length);
+  const visible = capped.slice(
+    RADAR_FREE_PREVIEW_LIMIT,
+    RADAR_FREE_PREVIEW_LIMIT + RADAR_FREE_PREVIEW_LIMIT
+  );
   return {
     ok,
     items: visible,
     totalAvailable: capped.length,
-    lockedTopCount: 0,
+    lockedTopCount,
     lockedCount: Math.max(0, capped.length - visible.length),
-    ...ageField,
+    dataAgeMs: resolvedAgeMs,
+    ...fetchedField,
   };
 }
 
@@ -134,9 +139,16 @@ export async function buildRadarFeed(params: {
   balanceMicroUsd: number | null;
   costMicroUsd: number;
   outboundFetch?: typeof fetch;
+  bypassCache?: boolean;
 }): Promise<{ response: RadarFeedResponse; anyCategoryOk: boolean }> {
   const t0 = Date.now();
-  const fetchOpts = params.outboundFetch ? { fetchImpl: params.outboundFetch } : undefined;
+  const fetchOpts =
+    params.outboundFetch || params.bypassCache !== undefined
+      ? {
+          ...(params.outboundFetch ? { fetchImpl: params.outboundFetch } : {}),
+          ...(params.bypassCache !== undefined ? { bypassCache: params.bypassCache } : {}),
+        }
+      : undefined;
 
   const [cexSettled, perpSettled, polySettled, catSettled] = await Promise.allSettled([
     Promise.allSettled(
@@ -155,12 +167,16 @@ export async function buildRadarFeed(params: {
 
   let cexItems: RadarCexArbRow[] = [];
   let cexOk = false;
+  let cexFetchedAtMs = t0;
   if (cexSettled.status === "fulfilled") {
-    cexItems = cexSettled.value
-      .filter(
-        (r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof runCexArbScanner>>> =>
-          r.status === "fulfilled"
-      )
+    const fulfilledCex = cexSettled.value.filter(
+      (r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof runCexArbScanner>>> =>
+        r.status === "fulfilled"
+    );
+    if (fulfilledCex.length > 0) {
+      cexFetchedAtMs = Math.min(...fulfilledCex.map((r) => r.value.fetchedAtMs));
+    }
+    cexItems = fulfilledCex
       .map((r) => ({
         symbol: r.value.symbol,
         venueCount: r.value.venueCount,
@@ -174,7 +190,7 @@ export async function buildRadarFeed(params: {
         spreadBps: r.value.spreadBps,
         estimatedNetBpsAfterFees: r.value.estimatedNetBpsAfterFees,
         actionableArb: r.value.actionableArb,
-        dataAgeMs: r.value.dataAgeMs ?? 0,
+        dataAgeMs: Math.max(1, Date.now() - r.value.fetchedAtMs),
       }))
       .sort((a, b) => b.spreadBps - a.spreadBps);
     cexOk = cexItems.length > 0;
@@ -182,39 +198,42 @@ export async function buildRadarFeed(params: {
 
   let perpItems: PerpLiquidationSignal[] = [];
   let perpOk = false;
+  let perpFetchedAtMs = t0;
   if (perpSettled.status === "fulfilled") {
     perpItems = (perpSettled.value.signals ?? []).map((s) => ({
       ...s,
       actionableSignal: sanitizeRadarCopy(s.actionableSignal),
     }));
+    perpFetchedAtMs = perpSettled.value.fetchedAtMs;
     perpOk = true;
   }
 
   let polyItems: PolymarketArbOpportunity[] = [];
   let polyOk = false;
+  let polyFetchedAtMs = t0;
   if (polySettled.status === "fulfilled") {
     polyItems = (polySettled.value.opportunities ?? []).map((p) => ({
       ...p,
       actionableStrategy: sanitizeRadarCopy(p.actionableStrategy),
     }));
+    polyFetchedAtMs = polySettled.value.fetchedAtMs;
     polyOk = true;
   }
 
   let catalystItems: CryptoCatalystItem[] = [];
   let catOk = false;
-  let catAgeMs = 0;
+  let catFetchedAtMs = t0;
   if (catSettled.status === "fulfilled") {
     catalystItems = catSettled.value.catalysts ?? [];
-    catAgeMs = catSettled.value.dataAgeMs ?? 0;
+    catFetchedAtMs = catSettled.value.fetchedAtMs;
     catOk = true;
   }
 
-  const cexAgeMs =
-    cexItems.length > 0 ? Math.max(...cexItems.map((i) => i.dataAgeMs ?? 0)) : 0;
-  const perpAgeMs =
-    perpSettled.status === "fulfilled" && perpSettled.value.cacheHit ? 1000 : 0;
-  const polyAgeMs =
-    polySettled.status === "fulfilled" && polySettled.value.cacheHit ? 1000 : 0;
+  const now = Date.now();
+  const cexAgeMs = Math.max(1, now - cexFetchedAtMs);
+  const perpAgeMs = Math.max(1, now - perpFetchedAtMs);
+  const polyAgeMs = Math.max(1, now - polyFetchedAtMs);
+  const catAgeMs = Math.max(1, now - catFetchedAtMs);
 
   const anyCategoryOk = cexOk || perpOk || polyOk || catOk;
   const response: RadarFeedResponse = {
@@ -235,10 +254,10 @@ export async function buildRadarFeed(params: {
       refreshCostUsd: "$0.002",
     },
     categories: {
-      cexArb: redactCategory(cexItems, cexOk, params.unlocked, cexAgeMs),
-      perpLiquidations: redactCategory(perpItems, perpOk, params.unlocked, perpAgeMs),
-      polymarketArb: redactCategory(polyItems, polyOk, params.unlocked, polyAgeMs),
-      catalysts: redactCategory(catalystItems, catOk, params.unlocked, catAgeMs),
+      cexArb: redactCategory(cexItems, cexOk, params.unlocked, cexAgeMs, cexFetchedAtMs),
+      perpLiquidations: redactCategory(perpItems, perpOk, params.unlocked, perpAgeMs, perpFetchedAtMs),
+      polymarketArb: redactCategory(polyItems, polyOk, params.unlocked, polyAgeMs, polyFetchedAtMs),
+      catalysts: redactCategory(catalystItems, catOk, params.unlocked, catAgeMs, catFetchedAtMs),
     },
     latencyMs: Date.now() - t0,
     timestamp: new Date().toISOString(),
@@ -870,21 +889,25 @@ export function renderLiveRadarHtml(config: AppConfig): string {
       }
 
       function renderPolyCard(item, catAgeMs) {
+        const isClobAsk = item.arbType === "CLOB_ASK_DISLOCATION";
+        const yesLabel = isClobAsk ? "YES / NO Ask" : "YES / NO";
+        const sizeLabel = isClobAsk && item.executableDepthUsd != null ? "Top-of-Book Depth" : "Max Size Hint";
+        const sizeVal = isClobAsk && item.executableDepthUsd != null ? item.executableDepthUsd : item.maxSizeHintUsd;
         return '<article class="signal-card">'
           + '<div class="signal-top">'
           + '<div class="signal-title">' + esc(item.question) + '</div>'
           + '<div class="signal-metric">+' + Number(item.netEdgePct).toFixed(2) + '%</div>'
           + '</div>'
           + '<div style="display:flex;gap:6px;flex-wrap:wrap;">'
-          + '<span class="pill pill-green">PRICING DISLOCATION</span>'
-          + '<span class="pill pill-gold">INDICATIVE SPREAD</span>'
+          + '<span class="pill pill-green">' + (isClobAsk ? 'CLOB ASK DISLOCATION' : 'PRICING DISLOCATION') + '</span>'
+          + '<span class="pill pill-gold">' + (isClobAsk ? 'EXECUTABLE ASK SPREAD (PRE-SLIPPAGE)' : 'INDICATIVE SPREAD') + '</span>'
           + '<span class="pill pill-gold">AGE ' + esc(fmtAge(catAgeMs)) + '</span>'
           + '</div>'
           + '<div class="signal-kv">'
-          + '<div><span class="k">YES / NO</span><span class="v">' + Number(item.yesPrice).toFixed(3) + ' / ' + Number(item.noPrice).toFixed(3) + '</span></div>'
-          + '<div><span class="k">Indicative Gross</span><span class="v">' + Number(item.grossEdgePct).toFixed(2) + '%</span></div>'
+          + '<div><span class="k">' + yesLabel + '</span><span class="v">' + Number(item.yesAsk != null ? item.yesAsk : item.yesPrice).toFixed(3) + ' / ' + Number(item.noAsk != null ? item.noAsk : item.noPrice).toFixed(3) + '</span></div>'
+          + '<div><span class="k">Gross Ask Spread</span><span class="v">' + Number(item.grossEdgePct).toFixed(2) + '%</span></div>'
           + '<div><span class="k">Liquidity</span><span class="v">' + fmtUsd(item.liquidityUsd) + '</span></div>'
-          + '<div><span class="k">Max Size Hint</span><span class="v">' + fmtUsd(item.maxSizeHintUsd) + '</span></div>'
+          + '<div><span class="k">' + sizeLabel + '</span><span class="v">' + fmtUsd(sizeVal) + '</span></div>'
           + '</div>'
           + '<p class="signal-note">' + esc(item.actionableStrategy) + '</p>'
           + '</article>';

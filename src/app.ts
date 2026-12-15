@@ -2095,7 +2095,7 @@ ${entries}
             },
             {
               name: "polymarket_arb_detector",
-              description: `USE WHEN hunting Polymarket binary prediction market surebets (YES+NO < $0.995), overpriced books (YES+NO > $1.005), or high-volatility spread dislocations. Entities: Polymarket active binary event markets (crypto, macro, politics, sports). Returns: {scannedMarkets, opportunityCount, topOpportunity, opportunities[{question, yesPrice, noPrice, arbType, grossEdgePct, netEdgePct, maxSizeHintUsd, liquidityUsd, volume24hUsd, url}], ed25519Attestation}. SLA: <140ms SWR cached (30s fresh / 120s stale), Paid-on-Proof 503. Cost: ${POLYMARKET_ARB_DETECTOR_PRICE_USD} USDC.`,
+              description: `USE WHEN hunting Polymarket CLOB ask dislocations (executable ask spread, pre-slippage, where YES ask + NO ask < $1.00 after fees), overpriced books (YES+NO > $1.005), or high-volatility spread dislocations. Entities: Polymarket active binary event markets (crypto, macro, politics, sports). Returns: {scannedMarkets, opportunityCount, topOpportunity, opportunities[{question, yesPrice, noPrice, yesAsk, noAsk, executableDepthUsd, arbType, grossEdgePct, netEdgePct, maxSizeHintUsd, liquidityUsd, volume24hUsd, url}], dataAgeMs, ed25519Attestation}. SLA: <140ms SWR cached (30s fresh / 120s stale), Paid-on-Proof 503. Cost: ${POLYMARKET_ARB_DETECTOR_PRICE_USD} USDC.`,
               inputSchema: {
                 type: "object",
                 properties: {
@@ -3977,7 +3977,7 @@ ${entries}
         network: config.network,
         config: {
           description:
-            "Polymarket Binary Surebet & Mispricing Arbitrage Detector scanning active binary markets for YES+NO < 0.995 surebets, overpriced books, and spread dislocations ranked by netEdgePct ($0.01 USDC).",
+            "Polymarket CLOB Ask Dislocation & Mispricing Detector scanning active binary markets using real CLOB orderbook asks (YES ask + NO ask < $1.00 after fees), overpriced books, and spread dislocations ranked by netEdgePct ($0.01 USDC).",
           mimeType: "application/json",
           maxTimeoutSeconds: 60,
           discoverable: true,
@@ -4822,9 +4822,10 @@ ${entries}
                 service: "polymarket-arb-detector",
                 opportunityCount: 2,
                 topOpportunity: {
-                  arbType: "BINARY_SUREBET",
+                  arbType: "CLOB_ASK_DISLOCATION",
                   grossEdgePct: 3.1,
                   netEdgePct: 2.6,
+                  executableDepthUsd: 2500,
                   maxSizeHintUsd: 2500,
                 },
               },

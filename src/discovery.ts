@@ -961,7 +961,7 @@ export function buildBazaarManifest(config: AppConfig) {
         method: "POST",
         discoverable: true,
         description:
-          "USE WHEN scanning active Polymarket binary prediction markets for surebet mispricings (YES+NO < $0.995), overpriced books (YES+NO > $1.005), and high-volatility spread dislocations. Returns grossEdgePct, netEdgePct (after 0.5% fee estimate), arbType, maxSizeHintUsd, liquidityUsd, volume24hUsd, and direct market URL ($0.01 USDC via x402).",
+          "USE WHEN scanning active Polymarket binary prediction markets for CLOB ask dislocations (executable ask spread, pre-slippage, where YES ask + NO ask < 1.00 after fees), overpriced books (YES+NO > 1.005), and high-volatility spread dislocations. Returns yesAsk, noAsk, executableDepthUsd, grossEdgePct, netEdgePct (after 0.5% fee estimate), arbType, maxSizeHintUsd, liquidityUsd, volume24hUsd, dataAgeMs, and direct market URL ($0.01 USDC via x402).",
         mimeType: "application/json",
         pricing: {
           priceUsd: POLYMARKET_ARB_DETECTOR_PRICE_USD,
@@ -2573,9 +2573,9 @@ export function buildOpenApiSpec(config: AppConfig) {
       [POLYMARKET_ARB_DETECTOR_PATH]: {
         post: {
           operationId: "polymarketArbDetector",
-          summary: "Polymarket Binary Surebet & Mispricing Arbitrage Detector ($0.01 USDC)",
+          summary: "Polymarket CLOB Ask Dislocation & Mispricing Detector ($0.01 USDC)",
           description:
-            "Scans active Polymarket binary markets for YES+NO < 0.995 surebets, YES+NO > 1.005 overpriced books, and high-volatility spread dislocations sorted by netEdgePct descending.",
+            "Scans active Polymarket binary markets using real CLOB orderbook asks for CLOB ask dislocations (YES ask + NO ask < 1.00 after fees), YES+NO > 1.005 overpriced books, and high-volatility spread dislocations sorted by netEdgePct descending.",
           "x-x402-pricing": {
             priceUsd: POLYMARKET_ARB_DETECTOR_PRICE_USD,
             maxAmountRequired: String(POLYMARKET_ARB_DETECTOR_ATOMIC_USDC),
@@ -2935,9 +2935,9 @@ export function buildWellKnownX402(config: AppConfig) {
       exampleResponse: { tier: "pre-trade-bundle", verdict: "ALLOW", riskScore: 15, priceUsd: 1.0, liquidityUsd: 25000000 },
     },
     [POLYMARKET_ARB_DETECTOR_PATH]: {
-      whenToUse: `USE WHEN hunting Polymarket binary surebets (YES+NO < 0.995), overpriced books, or high-volatility spread dislocations (${POLYMARKET_ARB_DETECTOR_PRICE_USD}).`,
+      whenToUse: `USE WHEN hunting Polymarket CLOB ask dislocations (executable ask spread, pre-slippage, YES ask + NO ask < 1.00), overpriced books, or high-volatility spread dislocations (${POLYMARKET_ARB_DETECTOR_PRICE_USD}).`,
       exampleRequest: { query: "bitcoin", minLiquidityUsd: 5000, minEdgePct: 0.2, limit: 10 },
-      exampleResponse: { service: "polymarket-arb-detector", opportunityCount: 3, topOpportunity: { arbType: "BINARY_SUREBET", grossEdgePct: 3.1, netEdgePct: 2.6, maxSizeHintUsd: 2500 } },
+      exampleResponse: { service: "polymarket-arb-detector", opportunityCount: 3, topOpportunity: { arbType: "CLOB_ASK_DISLOCATION", grossEdgePct: 3.1, netEdgePct: 2.6, executableDepthUsd: 2500, maxSizeHintUsd: 2500 } },
     },
     [PERP_LIQUIDATION_RADAR_PATH]: {
       whenToUse: "USE WHEN tracking crowded perpetual futures funding, short-squeeze/long-flush risk scores, and estimated long/short liquidation clusters ($0.008).",

@@ -18,13 +18,18 @@ export const PERP_LIQUIDATION_RADAR_ATOMIC_USDC = 8_000;
 
 const POLYMARKET_GAMMA_URL =
   "https://gamma-api.polymarket.com/markets?active=true&closed=false&limit=100";
+const POLYMARKET_CLOB_BOOK_URL = "https://clob.polymarket.com/book";
 const POLYMARKET_SWR_FRESH_MS = 30_000;
 const POLYMARKET_SWR_STALE_MS = 120_000;
+const POLYMARKET_CLOB_CONCURRENCY = 4;
+const POLYMARKET_CLOB_TIMEOUT_MS = 3_500;
+const POLYMARKET_CLOB_MAX_CANDIDATES = 15;
 
 const PERP_LIQ_SWR_FRESH_MS = 15_000;
 const PERP_LIQ_SWR_STALE_MS = 120_000;
 
-const POLYMARKET_FEE_ESTIMATE_PCT = 0.5;
+const POLYMARKET_DEFAULT_TAKER_FEE_BPS = 50;
+const POLYMARKET_FEE_ESTIMATE_PCT = POLYMARKET_DEFAULT_TAKER_FEE_BPS / 100;
 
 const DEFAULT_PERP_SYMBOLS = ["BTC", "ETH", "SOL", "DOGE", "XRP", "BNB", "AVAX", "SUI"];
 
@@ -49,7 +54,82 @@ export const PerpLiquidationRadarRequestSchema = z.object({
 
 export type PerpLiquidationRadarInput = z.infer<typeof PerpLiquidationRadarRequestSchema>;
 
-export type PolymarketArbType = "BINARY_SUREBET" | "OVERPRICED_BOOK" | "HIGH_VOL_DISLOCATION";
+export type PolymarketArbType = "CLOB_ASK_DISLOCATION" | "OVERPRICED_BOOK" | "HIGH_VOL_DISLOCATION";
+
+export interface BinaryPolymarketAskArbInput {
+  yesAsk: number;
+  noAsk: number;
+  yesAskSizeUsd: number;
+  noAskSizeUsd: number;
+  takerFeeBps?: number;
+  minNetEdgePct?: number;
+}
+
+export interface BinaryPolymarketAskArbEvaluation {
+  yesAsk: number;
+  noAsk: number;
+  combinedAsk: number;
+  grossEdgePct: number;
+  netEdgePct: number;
+  feeEstimatePct: number;
+  executableDepthUsd: number;
+}
+
+export function evaluateBinaryPolymarketAskArb(
+  input: BinaryPolymarketAskArbInput
+): BinaryPolymarketAskArbEvaluation | null {
+  const {
+    yesAsk,
+    noAsk,
+    yesAskSizeUsd,
+    noAskSizeUsd,
+    takerFeeBps = POLYMARKET_DEFAULT_TAKER_FEE_BPS,
+    minNetEdgePct = 0.2,
+  } = input;
+
+  if (
+    !Number.isFinite(yesAsk) ||
+    !Number.isFinite(noAsk) ||
+    !Number.isFinite(yesAskSizeUsd) ||
+    !Number.isFinite(noAskSizeUsd) ||
+    !Number.isFinite(takerFeeBps) ||
+    !Number.isFinite(minNetEdgePct) ||
+    yesAsk <= 0 ||
+    noAsk <= 0 ||
+    yesAsk >= 1 ||
+    noAsk >= 1
+  ) {
+    return null;
+  }
+
+  const combinedAsk = Number((yesAsk + noAsk).toFixed(6));
+  if (combinedAsk >= 1) {
+    return null;
+  }
+
+  const executableDepthUsd = Number(Math.min(yesAskSizeUsd, noAskSizeUsd).toFixed(2));
+  if (executableDepthUsd <= 0) {
+    return null;
+  }
+
+  const grossEdgePct = Number(((1 - combinedAsk) * 100).toFixed(3));
+  const feeEstimatePct = Number((takerFeeBps / 100).toFixed(3));
+  const netEdgePct = Number(((1 - combinedAsk) * 100 - takerFeeBps / 100).toFixed(3));
+
+  if (netEdgePct < minNetEdgePct) {
+    return null;
+  }
+
+  return {
+    yesAsk: Number(yesAsk.toFixed(4)),
+    noAsk: Number(noAsk.toFixed(4)),
+    combinedAsk: Number(combinedAsk.toFixed(4)),
+    grossEdgePct,
+    netEdgePct,
+    feeEstimatePct,
+    executableDepthUsd,
+  };
+}
 
 export interface PolymarketArbOpportunity {
   marketId: string;
@@ -57,6 +137,10 @@ export interface PolymarketArbOpportunity {
   yesPrice: number;
   noPrice: number;
   priceSum: number;
+  yesAsk?: number;
+  noAsk?: number;
+  combinedAsk?: number;
+  executableDepthUsd?: number;
   arbType: PolymarketArbType;
   grossEdgePct: number;
   netEdgePct: number;
@@ -80,6 +164,8 @@ export interface PolymarketArbDetectorResult {
   opportunities: PolymarketArbOpportunity[];
   cacheHit: boolean;
   staleServed: boolean;
+  dataAgeMs: number;
+  fetchedAtMs: number;
   latencyMs: number;
   timestamp: string;
 }
@@ -113,6 +199,8 @@ export interface PerpLiquidationRadarResult {
   signals: PerpLiquidationSignal[];
   cacheHit: boolean;
   staleServed: boolean;
+  dataAgeMs: number;
+  fetchedAtMs: number;
   latencyMs: number;
   timestamp: string;
 }
@@ -122,14 +210,15 @@ export interface PerpLiquidationRadarResult {
 // =============================================================================
 interface SwrCacheEntry<T = unknown> {
   value: T;
+  fetchedAt: number;
   freshUntil: number;
   staleUntil: number;
 }
 
 const p1Cache = new Map<string, SwrCacheEntry>();
-const p1InFlight = new Map<string, Promise<unknown>>();
+const p1InFlight = new Map<string, Promise<{ value: unknown; fetchedAt: number }>>();
 
-function p1CacheSet(key: string, value: unknown, freshMs: number, staleMs: number): void {
+function p1CacheSet(key: string, value: unknown, freshMs: number, staleMs: number): number {
   if (!p1Cache.has(key) && p1Cache.size >= 128) {
     const oldest = p1Cache.keys().next().value;
     if (oldest !== undefined) p1Cache.delete(oldest);
@@ -137,9 +226,11 @@ function p1CacheSet(key: string, value: unknown, freshMs: number, staleMs: numbe
   const now = Date.now();
   p1Cache.set(key, {
     value,
+    fetchedAt: now,
     freshUntil: now + freshMs,
     staleUntil: now + Math.max(freshMs, staleMs),
   });
+  return now;
 }
 
 export function clearP1SwrCacheForTests(): void {
@@ -153,10 +244,23 @@ async function p1SwrFetch<T>(
   freshMs: number,
   staleMs: number,
   bypassCache = false
-): Promise<{ data: T; cacheHit: boolean; staleServed: boolean }> {
+): Promise<{
+  data: T;
+  cacheHit: boolean;
+  staleServed: boolean;
+  fetchedAtMs: number;
+  dataAgeMs: number;
+}> {
   if (bypassCache) {
+    const fetchedAtMs = Date.now();
     const fresh = await fetcher();
-    return { data: fresh, cacheHit: false, staleServed: false };
+    return {
+      data: fresh,
+      cacheHit: false,
+      staleServed: false,
+      fetchedAtMs,
+      dataAgeMs: Math.max(1, Date.now() - fetchedAtMs),
+    };
   }
 
   const now = Date.now();
@@ -164,15 +268,21 @@ async function p1SwrFetch<T>(
 
   // 1) Fresh hit
   if (entry && now <= entry.freshUntil) {
-    return { data: entry.value, cacheHit: true, staleServed: false };
+    return {
+      data: entry.value,
+      cacheHit: true,
+      staleServed: false,
+      fetchedAtMs: entry.fetchedAt,
+      dataAgeMs: Math.max(1, Date.now() - entry.fetchedAt),
+    };
   }
 
-  const startLiveRefresh = (): Promise<T> => {
+  const startLiveRefresh = (): Promise<{ value: T; fetchedAt: number }> => {
     const p = Promise.resolve()
       .then(() => fetcher())
       .then((fresh) => {
-        p1CacheSet(key, fresh, freshMs, staleMs);
-        return fresh;
+        const fetchedAt = p1CacheSet(key, fresh, freshMs, staleMs);
+        return { value: fresh, fetchedAt };
       })
       .finally(() => {
         if (p1InFlight.get(key) === p) {
@@ -188,18 +298,38 @@ async function p1SwrFetch<T>(
     if (!p1InFlight.has(key)) {
       startLiveRefresh().catch(() => undefined);
     }
-    return { data: entry.value, cacheHit: true, staleServed: true };
+    return {
+      data: entry.value,
+      cacheHit: true,
+      staleServed: true,
+      fetchedAtMs: entry.fetchedAt,
+      dataAgeMs: Math.max(1, Date.now() - entry.fetchedAt),
+    };
   }
 
   // 3) Cache miss or expired — fetch live (coalesce concurrent requests)
-  const inFlight = (p1InFlight.get(key) as Promise<T> | undefined) ?? startLiveRefresh();
+  const inFlight =
+    (p1InFlight.get(key) as Promise<{ value: T; fetchedAt: number }> | undefined) ??
+    startLiveRefresh();
   try {
-    const fresh = await inFlight;
-    return { data: fresh, cacheHit: false, staleServed: false };
+    const { value: fresh, fetchedAt } = await inFlight;
+    return {
+      data: fresh,
+      cacheHit: false,
+      staleServed: false,
+      fetchedAtMs: fetchedAt,
+      dataAgeMs: Math.max(1, Date.now() - fetchedAt),
+    };
   } catch (err) {
     // Stale-if-error fallback
     if (entry) {
-      return { data: entry.value, cacheHit: true, staleServed: true };
+      return {
+        data: entry.value,
+        cacheHit: true,
+        staleServed: true,
+        fetchedAtMs: entry.fetchedAt,
+        dataAgeMs: Math.max(1, Date.now() - entry.fetchedAt),
+      };
     }
     throw err;
   }
@@ -216,6 +346,7 @@ interface RawGammaMarket {
   groupItemTitle?: string;
   outcomes?: string | string[];
   outcomePrices?: string | Array<string | number>;
+  clobTokenIds?: string | string[];
   liquidity?: string | number;
   liquidityNum?: number;
   volume24hr?: string | number;
@@ -250,6 +381,76 @@ function toFiniteNumber(val: unknown): number {
   return 0;
 }
 
+interface ClobBestAsk {
+  askPrice: number;
+  askSizeUsd: number;
+}
+
+interface PolymarketSnapshot {
+  markets: RawGammaMarket[];
+  clobAsksByTokenId: Record<string, ClobBestAsk | null>;
+}
+
+async function fetchClobBestAsk(
+  tokenId: string,
+  fetchFn: typeof fetch
+): Promise<ClobBestAsk | null> {
+  try {
+    const url = `${POLYMARKET_CLOB_BOOK_URL}?token_id=${encodeURIComponent(tokenId)}`;
+    const res = await fetchFn(url, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(POLYMARKET_CLOB_TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      asks?: Array<{ price?: string | number; size?: string | number }>;
+    };
+    if (!Array.isArray(json.asks) || json.asks.length === 0) return null;
+
+    let bestPrice = Infinity;
+    let totalSizeAtBest = 0;
+    for (const level of json.asks) {
+      const price = toFiniteNumber(level?.price);
+      const size = toFiniteNumber(level?.size);
+      if (price <= 0 || price >= 1 || size <= 0) continue;
+      if (price < bestPrice) {
+        bestPrice = price;
+        totalSizeAtBest = size;
+      } else if (price === bestPrice) {
+        totalSizeAtBest += size;
+      }
+    }
+    if (!Number.isFinite(bestPrice) || totalSizeAtBest <= 0) return null;
+    return {
+      askPrice: bestPrice,
+      askSizeUsd: Number((bestPrice * totalSizeAtBest).toFixed(2)),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function fetchClobAsksBounded(
+  tokenIds: string[],
+  fetchFn: typeof fetch
+): Promise<Record<string, ClobBestAsk | null>> {
+  const uniqueIds = Array.from(new Set(tokenIds.filter((id) => id.trim().length > 0)));
+  const out: Record<string, ClobBestAsk | null> = {};
+  if (uniqueIds.length === 0) return out;
+
+  let cursor = 0;
+  const workerCount = Math.min(POLYMARKET_CLOB_CONCURRENCY, uniqueIds.length);
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (cursor < uniqueIds.length) {
+      const idx = cursor++;
+      const tokenId = uniqueIds[idx];
+      out[tokenId] = await fetchClobBestAsk(tokenId, fetchFn);
+    }
+  });
+  await Promise.all(workers);
+  return out;
+}
+
 export async function runPolymarketArbDetector(
   rawInput: Partial<PolymarketArbDetectorInput>,
   options?: { fetchImpl?: typeof fetch; bypassCache?: boolean }
@@ -261,7 +462,13 @@ export async function runPolymarketArbDetector(
   // Use a separate cache namespace when a custom fetchImpl is injected in tests unless default fetch is used
   const bypassCache = options?.bypassCache ?? Boolean(options?.fetchImpl);
 
-  const { data: rawMarkets, cacheHit, staleServed } = await p1SwrFetch<RawGammaMarket[]>(
+  const {
+    data: snapshot,
+    cacheHit,
+    staleServed,
+    fetchedAtMs,
+    dataAgeMs,
+  } = await p1SwrFetch<PolymarketSnapshot>(
     "polymarket:active:100",
     async () => {
       let res: Response;
@@ -301,13 +508,46 @@ export async function runPolymarketArbDetector(
           15
         );
       }
-      return json as RawGammaMarket[];
+      const markets = json as RawGammaMarket[];
+
+      // Identify binary candidate markets with Gamma mid sum < 0.995 and clobTokenIds for real CLOB ask verification
+      const candidateTokenIds: string[] = [];
+      const candidateMarkets = markets
+        .filter((m) => {
+          const prices = parseJsonStringArray(m.outcomePrices).map((x) => Number(x));
+          if (prices.length !== 2) return false;
+          const [y, n] = prices;
+          if (!Number.isFinite(y) || !Number.isFinite(n) || y <= 0 || n <= 0 || y >= 1 || n >= 1) {
+            return false;
+          }
+          if (y + n >= 0.995) return false;
+          const tokenIds = parseJsonStringArray(m.clobTokenIds).filter((id) => id.trim().length > 0);
+          return tokenIds.length === 2;
+        })
+        .sort(
+          (a, b) =>
+            toFiniteNumber(b.liquidityNum ?? b.liquidity) -
+            toFiniteNumber(a.liquidityNum ?? a.liquidity)
+        )
+        .slice(0, POLYMARKET_CLOB_MAX_CANDIDATES);
+
+      for (const m of candidateMarkets) {
+        const tokenIds = parseJsonStringArray(m.clobTokenIds);
+        if (tokenIds.length === 2) {
+          candidateTokenIds.push(tokenIds[0], tokenIds[1]);
+        }
+      }
+
+      const clobAsksByTokenId = await fetchClobAsksBounded(candidateTokenIds, fetchFn);
+      return { markets, clobAsksByTokenId };
     },
     POLYMARKET_SWR_FRESH_MS,
     POLYMARKET_SWR_STALE_MS,
     bypassCache
   );
 
+  const rawMarkets = snapshot.markets;
+  const clobAsksByTokenId = snapshot.clobAsksByTokenId;
   const queryLower = input.query?.trim().toLowerCase() || "";
   const opportunities: PolymarketArbOpportunity[] = [];
 
@@ -343,19 +583,59 @@ export async function runPolymarketArbDetector(
       toFiniteNumber(m.volume24hr ?? m.volume24hrClob ?? m.volumeNum ?? m.volume)
     );
     const priceSum = Number((yesPrice + noPrice).toFixed(4));
+    const slug = String(m.slug || "").trim();
+    const url = slug ? `https://polymarket.com/event/${slug}` : "https://polymarket.com";
+
+    // NEVER emit a binary ask dislocation from Gamma mid-prices alone — require verified CLOB orderbook asks.
+    if (priceSum < 0.995) {
+      const tokenIds = parseJsonStringArray(m.clobTokenIds).filter((id) => id.trim().length > 0);
+      if (tokenIds.length !== 2) continue;
+
+      const yesBook = clobAsksByTokenId[tokenIds[0]];
+      const noBook = clobAsksByTokenId[tokenIds[1]];
+      if (!yesBook || !noBook) continue;
+
+      const askEval = evaluateBinaryPolymarketAskArb({
+        yesAsk: yesBook.askPrice,
+        noAsk: noBook.askPrice,
+        yesAskSizeUsd: yesBook.askSizeUsd,
+        noAskSizeUsd: noBook.askSizeUsd,
+        takerFeeBps: POLYMARKET_DEFAULT_TAKER_FEE_BPS,
+        minNetEdgePct: input.minEdgePct,
+      });
+      if (!askEval) continue;
+
+      opportunities.push({
+        marketId: String(m.id ?? slug ?? question.slice(0, 24)),
+        question,
+        yesPrice: askEval.yesAsk,
+        noPrice: askEval.noAsk,
+        priceSum: askEval.combinedAsk,
+        yesAsk: askEval.yesAsk,
+        noAsk: askEval.noAsk,
+        combinedAsk: askEval.combinedAsk,
+        executableDepthUsd: askEval.executableDepthUsd,
+        arbType: "CLOB_ASK_DISLOCATION",
+        grossEdgePct: askEval.grossEdgePct,
+        netEdgePct: askEval.netEdgePct,
+        feeEstimatePct: askEval.feeEstimatePct,
+        maxSizeHintUsd: Math.round(askEval.executableDepthUsd),
+        liquidityUsd,
+        volume24hUsd,
+        url,
+        actionableStrategy: `CLOB_ASK_DISLOCATION: executable ask spread (pre-slippage) — YES ask $${askEval.yesAsk.toFixed(4)} + NO ask $${askEval.noAsk.toFixed(4)} = $${askEval.combinedAsk.toFixed(4)} (~$${Math.round(askEval.executableDepthUsd)} top-of-book depth)`,
+      });
+      continue;
+    }
 
     let arbType: PolymarketArbType;
     let grossEdgePct: number;
     let actionableStrategy: string;
 
-    if (priceSum < 0.995) {
-      arbType = "BINARY_SUREBET";
-      grossEdgePct = ((1 - priceSum) / priceSum) * 100;
-      actionableStrategy = `BUY_BOTH_YES_AND_NO: lock $${(1 - priceSum).toFixed(4)} per $1 redemption`;
-    } else if (priceSum > 1.005) {
+    if (priceSum > 1.005) {
       arbType = "OVERPRICED_BOOK";
       grossEdgePct = (priceSum - 1) * 100;
-      actionableStrategy = `MINT_AND_SELL_BOTH: split $1 collateral and sell YES+NO for $${priceSum.toFixed(4)}`;
+      actionableStrategy = `MINT_AND_SELL_BOTH: split $1 collateral and sell YES+NO for $${priceSum.toFixed(4)} (indicative mid-price spread, pre-slippage)`;
     } else {
       const bestBid = toFiniteNumber(m.bestBid);
       const bestAsk = toFiniteNumber(m.bestAsk);
@@ -380,9 +660,6 @@ export async function runPolymarketArbDetector(
     const maxSizeHintUsd = Math.round(
       Math.max(0, Math.min(liquidityUsd * 0.05, Math.max(250, volume24hUsd * 0.02)))
     );
-
-    const slug = String(m.slug || "").trim();
-    const url = slug ? `https://polymarket.com/event/${slug}` : "https://polymarket.com";
 
     opportunities.push({
       marketId: String(m.id ?? slug ?? question.slice(0, 24)),
@@ -417,6 +694,8 @@ export async function runPolymarketArbDetector(
     opportunities: limited,
     cacheHit,
     staleServed,
+    dataAgeMs,
+    fetchedAtMs,
     latencyMs: Date.now() - t0,
     timestamp: new Date().toISOString(),
   };
@@ -457,7 +736,13 @@ export async function runPerpLiquidationRadar(
 
   const cacheKey = `perp-liq:${[...symbols].sort().join(",")}`;
 
-  const { data: allSignals, cacheHit, staleServed } = await p1SwrFetch<PerpLiquidationSignal[]>(
+  const {
+    data: allSignals,
+    cacheHit,
+    staleServed,
+    fetchedAtMs,
+    dataAgeMs,
+  } = await p1SwrFetch<PerpLiquidationSignal[]>(
     cacheKey,
     async () => {
       const results = await Promise.all(
@@ -619,6 +904,8 @@ export async function runPerpLiquidationRadar(
     signals: filtered,
     cacheHit,
     staleServed,
+    dataAgeMs,
+    fetchedAtMs,
     latencyMs: Date.now() - t0,
     timestamp: new Date().toISOString(),
   };
