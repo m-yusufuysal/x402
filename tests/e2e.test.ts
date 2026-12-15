@@ -7461,7 +7461,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       expect(unsignedRes.status).toBe(200);
       await new Promise((r) => setTimeout(r, 60));
       expect(a2TgStore.isPro(50001)).toBe(false);
-      expect(capturedTg.some((m) => String(m.body.text || "").includes("https://baseguard.xyz/credits"))).toBe(true);
+      expect(capturedTg.some((m) => String(m.body.text || "").includes("/credits?intent=telegram-pro"))).toBe(true);
       expect(capturedTg.some((m) => String(m.body.text || "").includes("Telegram Stars"))).toBe(true);
 
       // Wrong signer (attacker signs for chat 50001) -> rejected

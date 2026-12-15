@@ -4,6 +4,11 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import { verifyTypedData, type Hex } from "viem";
 import { paymentMiddleware } from "x402-express";
 import { createAttestationSigner } from "./attestation.js";
+import {
+  CardCheckoutManager,
+  createCardCheckoutRouter,
+  resolveCardCheckoutConfig,
+} from "./card-checkout.js";
 import { OracleCache, RecentFeedStore } from "./cache.js";
 import {
   CATALOG_PAID_ENDPOINT_COUNT,
@@ -981,7 +986,7 @@ export function createApp(options: CreateAppOptions): {
 
   app.get("/.well-known/jwks.json", (_req: Request, res: Response) => {
     res.setHeader("Cache-Control", "public, max-age=3600");
-    res.json({ keys: [attestationSigner.publicJwk] });
+    res.json(attestationSigner.getJwks());
   });
 
   // RFC 9727 API Catalog (application/linkset+json)
@@ -6873,12 +6878,20 @@ ${entries}
     }
   );
 
+  // Feature-flagged MoR Card Checkout (disabled by default: CARD_CHECKOUT_ENABLED=false)
+  const cardCheckout = new CardCheckoutManager(
+    paymentLedger,
+    resolveCardCheckoutConfig()
+  );
+  app.use("/api/v1/card-checkout", createCardCheckoutRouter(cardCheckout));
+
   // Telegram Scanner, CEX Arb & Pro Subscription Bot webhook (/telegram/webhook)
   const { store: telegramStore } = registerTelegramBot(app, {
     dataDir,
     sharedRedeemedTxStore,
     outboundFetch: options.outboundFetch,
     payTo: config.payTo,
+    publicBaseUrl: config.publicBaseUrl,
     onProActivated: (info) => {
       funnelTracker.track(
         "telegram_pro_activated",

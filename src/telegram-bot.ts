@@ -19,8 +19,63 @@ const BOT_USERNAME = "BaseGuardRadarBot";
 const PAY_TO_BASE = process.env.PAY_TO_ADDRESS || "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5";
 const PRO_MONTHLY_MICRO_USD = 49_000_000; // $49 USDC = 30 days
 const PRO_WEEKLY_MICRO_USD = 15_000_000; // $15 USDC = 7 days
-const PRO_MONTHLY_STARS = 2500; // ~$49 in Telegram Stars (XTR)
-const PRO_WEEKLY_STARS = 750; // ~$15 in Telegram Stars (XTR)
+export const TELEGRAM_STAR_NET_USD = 0.013;
+export const TELEGRAM_STAR_BUYER_USD = 0.02;
+export const PRO_MONTHLY_TARGET_NET_USD = 29;
+export type TelegramProCheckoutMode = "stars" | "web_checkout";
+
+export interface TelegramBotOptions {
+  dataDir?: string;
+  sharedRedeemedTxStore?: SharedRedeemedTxStore;
+  outboundFetch?: typeof fetch;
+  payTo?: string;
+  publicBaseUrl?: string;
+  proCheckoutMode?: TelegramProCheckoutMode;
+  allowInBotUsdcVerify?: boolean;
+  proStarsPrice?: number;
+  proWeeklyStarsPrice?: number;
+  onProActivated?: (info: { chatId: number; method: "stars" | "usdc"; days: number }) => void;
+}
+
+export function computeGrossedUpStars(targetNetUsd: number): {
+  targetNetUsd: number;
+  stars: number;
+  approxBuyerUsd: number;
+} {
+  const safeTarget = Number.isFinite(targetNetUsd) && targetNetUsd > 0 ? targetNetUsd : 0;
+  const stars = safeTarget === 0 ? 0 : Math.ceil(safeTarget / TELEGRAM_STAR_NET_USD);
+  const approxBuyerUsd = Number((stars * TELEGRAM_STAR_BUYER_USD).toFixed(2));
+  return {
+    targetNetUsd: safeTarget,
+    stars,
+    approxBuyerUsd,
+  };
+}
+
+export function buildTelegramVerifySignUrl(
+  publicBaseUrl: string,
+  chatId: number,
+  txHash?: string
+): string {
+  const base = (publicBaseUrl || "https://baseguard.xyz").trim().replace(/\/+$/, "");
+  const params = new URLSearchParams({
+    intent: "telegram-pro",
+    chatId: String(chatId),
+  });
+  const cleanTx = txHash?.trim();
+  if (cleanTx) {
+    params.set("txHash", cleanTx);
+  }
+  return `${base}/credits?${params.toString()}`;
+}
+
+export function buildTelegramVerifyMessage(txHash: string, chatId: number): string {
+  const normalizedTx = txHash.trim().toLowerCase() || "<txHash>";
+  return `BaseGuard Telegram Pro: ${normalizedTx}:${chatId}`;
+}
+
+const PRO_MONTHLY_STARS = computeGrossedUpStars(PRO_MONTHLY_TARGET_NET_USD).stars; // 2,231 Stars (~$44.62 buyer, $29 net)
+const PRO_WEEKLY_STARS = 750; // ~$15 buyer (~$9.75 net) in Telegram Stars (XTR)
 const FREE_DAILY_DM_LIMIT = 3;
 
 interface TgSubscriber {
@@ -316,7 +371,7 @@ const MAIN_KEYBOARD = {
     ],
     [
       { text: "🌍 Market Mood", callback_data: "cmd:macro" },
-      { text: "💎 Pro Alerts ($49/mo)", callback_data: "cmd:pro" },
+      { text: "💎 Pro Alerts", callback_data: "cmd:pro" },
     ],
     [
       { text: "➕ Add Free Scanner to Your Group", url: `https://t.me/${BOT_USERNAME}?startgroup=true` },
@@ -324,24 +379,48 @@ const MAIN_KEYBOARD = {
   ],
 };
 
-const PRO_KEYBOARD = {
-  inline_keyboard: [
-    [
-      { text: "⭐ Pay 750 Stars (7 Days)", callback_data: "cmd:buy_stars_7" },
-      { text: "⭐ Pay 2,500 Stars (30 Days)", callback_data: "cmd:buy_stars_30" },
+function buildProKeyboard(params: {
+  mode: TelegramProCheckoutMode;
+  publicBaseUrl: string;
+  chatId: number;
+  monthlyStars: number;
+  weeklyStars: number;
+}) {
+  if (params.mode === "web_checkout") {
+    return {
+      inline_keyboard: [
+        [
+          {
+            text: "🌐 Upgrade on BaseGuard Web",
+            url: buildTelegramVerifySignUrl(params.publicBaseUrl, params.chatId),
+          },
+        ],
+        [
+          { text: "🔔 Toggle Alerts", callback_data: "cmd:alerts" },
+          { text: "⬅️ Back to Main Menu", callback_data: "cmd:start" },
+        ],
+      ],
+    };
+  }
+  return {
+    inline_keyboard: [
+      [
+        {
+          text: `⭐ Pay ${params.weeklyStars.toLocaleString("en-US")} Stars (7 Days)`,
+          callback_data: "cmd:buy_stars_7",
+        },
+        {
+          text: `⭐ Pay ${params.monthlyStars.toLocaleString("en-US")} Stars (30 Days)`,
+          callback_data: "cmd:buy_stars_30",
+        },
+      ],
+      [
+        { text: "🔔 Toggle Alerts", callback_data: "cmd:alerts" },
+        { text: "⬅️ Back to Main Menu", callback_data: "cmd:start" },
+      ],
     ],
-    [
-      { text: "💳 Or Pay with Base USDC ($15 / $49)", callback_data: "cmd:copy_wallet" },
-    ],
-    [
-      { text: "❓ How to Verify USDC", callback_data: "cmd:verify_help" },
-      { text: "🔔 Toggle Alerts", callback_data: "cmd:alerts" },
-    ],
-    [
-      { text: "⬅️ Back to Main Menu", callback_data: "cmd:start" },
-    ],
-  ],
-};
+  };
+}
 
 const SCAN_HELP_KEYBOARD = {
   inline_keyboard: [
@@ -634,34 +713,50 @@ async function buildMacroMessage(): Promise<string> {
   return lines.join("\n");
 }
 
-function buildProMessage(isPro: boolean): string {
-  return (
+function buildProMessage(params: {
+  isPro: boolean;
+  mode: TelegramProCheckoutMode;
+  publicBaseUrl: string;
+  chatId: number;
+  monthlyStars: number;
+  weeklyStars: number;
+}): string {
+  const header =
     `💎 <b>BaseGuard Pro — Trade Faster, Never Miss a Move</b>\n\n` +
-    (isPro ? `✅ <b>Your Status: ACTIVE PRO MEMBER</b>\n\n` : "") +
+    (params.isPro ? `✅ <b>Your Status: ACTIVE PRO MEMBER</b>\n\n` : "") +
     `<b>Free vs. Pro:</b>\n` +
     `• <b>Free:</b> ${FREE_DAILY_DM_LIMIT} private checks/day · Manual checks only\n` +
     `• <b>Pro:</b> ♾️ <b>Unlimited checks</b> + 🔔 <b>24/7 Automatic Push Alerts</b>\n\n` +
     `<b>What Pro Alerts send you automatically:</b>\n` +
     `⚡ Live exchange arbitrage gaps as they open\n` +
     `🔥 High Funding Rate opportunities (&gt;15% APR)\n` +
-    `🛡 Priority Base &amp; Solana rug/honeypot checks\n\n` +
-    `<b>Instant 1-Tap Checkout (Apple Pay / Google Pay / Stars):</b>\n` +
-    `• ⚡ <b>7-Day Trial:</b> <b>750 Stars</b> (~$15)\n` +
-    `• 💎 <b>30-Day Pro:</b> <b>2,500 Stars</b> (~$49) <i>(Best Value)</i>\n\n` +
-    `<b>Or pay with Crypto (Base USDC):</b>\n` +
-    `Tap <b>"Pay with Base USDC"</b> below → send $15 or $49 USDC → sign at https://baseguard.xyz/credits → <code>/verify 0xTX 0xSIG</code>`
+    `🛡 Priority Base &amp; Solana rug/honeypot checks\n\n`;
+
+  if (params.mode === "web_checkout") {
+    const checkoutUrl = buildTelegramVerifySignUrl(params.publicBaseUrl, params.chatId);
+    return (
+      header +
+      `<b>External Web Checkout:</b>\n` +
+      `Complete your BaseGuard Pro upgrade securely on the web:\n` +
+      `<a href="${escapeHtml(checkoutUrl)}">${escapeHtml(checkoutUrl)}</a>\n\n` +
+      `Tap <b>"Upgrade on BaseGuard Web"</b> below to continue.`
+    );
+  }
+
+  const weeklyBuyerUsd = (params.weeklyStars * TELEGRAM_STAR_BUYER_USD).toFixed(2);
+  const monthlyBuyerUsd = (params.monthlyStars * TELEGRAM_STAR_BUYER_USD).toFixed(2);
+  return (
+    header +
+    `<b>Instant 1-Tap Checkout (Telegram Stars · Apple Pay / Google Pay):</b>\n` +
+    `• ⚡ <b>7-Day Trial:</b> <b>${params.weeklyStars.toLocaleString("en-US")} Stars</b> (~$${weeklyBuyerUsd})\n` +
+    `• 💎 <b>30-Day Pro:</b> <b>${params.monthlyStars.toLocaleString("en-US")} Stars</b> (~$${monthlyBuyerUsd}) <i>(Best Value)</i>\n\n` +
+    `Tap a Telegram Stars option below for instant activation.`
   );
 }
 
 export function registerTelegramBot(
   app: Express,
-  options?: {
-    dataDir?: string;
-    sharedRedeemedTxStore?: SharedRedeemedTxStore;
-    outboundFetch?: typeof fetch;
-    payTo?: string;
-    onProActivated?: (info: { chatId: number; method: "stars" | "usdc"; days: number }) => void;
-  }
+  options?: TelegramBotOptions
 ): { store: TelegramStateStore } {
   const token = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
   const webhookSecret = (process.env.TELEGRAM_WEBHOOK_SECRET || "").trim();
@@ -673,9 +768,57 @@ export function registerTelegramBot(
   const sharedRedeemedTxStore = options?.sharedRedeemedTxStore;
   const store = new TelegramStateStore(statePath, sharedRedeemedTxStore);
   const effectivePayTo = (options?.payTo || PAY_TO_BASE).trim();
+  const effectivePublicBaseUrl = (
+    options?.publicBaseUrl ||
+    process.env.PUBLIC_BASE_URL ||
+    "https://baseguard.xyz"
+  )
+    .trim()
+    .replace(/\/+$/, "");
+  const proCheckoutMode: TelegramProCheckoutMode =
+    options?.proCheckoutMode === "stars" || options?.proCheckoutMode === "web_checkout"
+      ? options.proCheckoutMode
+      : (process.env.TELEGRAM_PRO_MODE || "").trim().toLowerCase() === "web_checkout"
+        ? "web_checkout"
+        : "stars";
+  const allowInBotUsdcVerify: boolean =
+    typeof options?.allowInBotUsdcVerify === "boolean"
+      ? options.allowInBotUsdcVerify
+      : process.env.TELEGRAM_ALLOW_INBOT_USDC !== undefined
+        ? process.env.TELEGRAM_ALLOW_INBOT_USDC.trim().toLowerCase() === "true"
+        : process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
+  const monthlyStars =
+    typeof options?.proStarsPrice === "number" &&
+    Number.isInteger(options.proStarsPrice) &&
+    options.proStarsPrice > 0
+      ? options.proStarsPrice
+      : PRO_MONTHLY_STARS;
+  const weeklyStars =
+    typeof options?.proWeeklyStarsPrice === "number" &&
+    Number.isInteger(options.proWeeklyStarsPrice) &&
+    options.proWeeklyStarsPrice > 0
+      ? options.proWeeklyStarsPrice
+      : PRO_WEEKLY_STARS;
   const tgFetch = options?.outboundFetch ?? fetch;
   const sendTgApi = (botToken: string, method: string, body: Record<string, unknown>) =>
     tgApi(botToken, method, body, tgFetch);
+  const getProKeyboard = (chatId: number) =>
+    buildProKeyboard({
+      mode: proCheckoutMode,
+      publicBaseUrl: effectivePublicBaseUrl,
+      chatId,
+      monthlyStars,
+      weeklyStars,
+    });
+  const getProMessage = (chatId: number, isPro: boolean) =>
+    buildProMessage({
+      isPro,
+      mode: proCheckoutMode,
+      publicBaseUrl: effectivePublicBaseUrl,
+      chatId,
+      monthlyStars,
+      weeklyStars,
+    });
 
   const isTelegramAdmin = (chatId: number, username?: string): boolean => {
     const rawIds = (process.env.TELEGRAM_ADMIN_CHAT_IDS || "")
@@ -741,7 +884,7 @@ export function registerTelegramBot(
           `🎯 <b>Polymarket Odds</b> — Real-time prediction market odds\n` +
           `🚀 <b>Trending New Coins</b> — High-volume Solana &amp; Base pairs\n` +
           `🛡 <b>Scan a Token</b> — Paste any <code>0x...</code> or Solana address to check for rugs/honeypots\n` +
-          `💎 <b>Pro Alerts ($15/wk · $49/mo)</b> — Unlimited checks + 24/7 automatic push alerts\n\n` +
+          `💎 <b>Pro Alerts</b> — Unlimited checks + 24/7 automatic push alerts\n\n` +
           `👇 <b>Pick an option below to start (${FREE_DAILY_DM_LIMIT} free checks/day):</b>`,
       });
       return;
@@ -766,44 +909,81 @@ export function registerTelegramBot(
 
     // /copy_wallet
     if (lower === "/copy_wallet") {
+      if (!allowInBotUsdcVerify) {
+        await sendTgApi(botToken, "sendMessage", {
+          chat_id: chatId,
+          parse_mode: "HTML",
+          reply_markup: getProKeyboard(chatId),
+          text:
+            `ℹ️ <b>In-Bot USDC Pro Sales Disabled</b>\n\n` +
+            `Per Telegram Bot Terms for digital services, in-bot USDC Pro deposits are disabled.\n` +
+            `Use /pro to upgrade via ${proCheckoutMode === "web_checkout" ? "external BaseGuard Web Checkout" : "native Telegram Stars"}.`,
+        });
+        return;
+      }
+      const signUrl = buildTelegramVerifySignUrl(effectivePublicBaseUrl, chatId);
+      const signMsg = buildTelegramVerifyMessage("<txHash>", chatId);
       await sendTgApi(botToken, "sendMessage", {
         chat_id: chatId,
         parse_mode: "HTML",
         text:
           `📋 <b>Tap the address below to copy (Base Network USDC):</b>\n\n` +
-          `<code>${PAY_TO_BASE}</code>\n\n` +
+          `<code>${effectivePayTo}</code>\n\n` +
           `• Send <b>$15 USDC</b> → 7-Day Pro Trial\n` +
           `• Send <b>$49 USDC</b> → 30-Day Full Pro\n\n` +
-          `After sending, sign <code>BaseGuard Telegram Pro: &lt;txHash&gt;:${chatId}</code> with the paying wallet at https://baseguard.xyz/credits and reply:\n<code>/verify 0xYOUR_TX_HASH 0xYOUR_EIP191_SIGNATURE</code>\n\n` +
-          `⚡ Want 1-tap activation without signing? Use <b>Telegram Stars</b> via /pro.`,
+          `After sending, sign <code>${escapeHtml(signMsg)}</code> with the paying wallet at ${escapeHtml(signUrl)} and reply:\n<code>/verify 0xYOUR_TX_HASH 0xYOUR_EIP191_SIGNATURE</code>\n\n` +
+          `⚡ Want 1-tap activation without signing? Use /pro.`,
       });
       return;
     }
 
     // /verify_help
     if (lower === "/verify_help") {
+      if (!allowInBotUsdcVerify) {
+        await sendTgApi(botToken, "sendMessage", {
+          chat_id: chatId,
+          parse_mode: "HTML",
+          reply_markup: getProKeyboard(chatId),
+          text:
+            `ℹ️ <b>In-Bot USDC Pro Verification Disabled</b>\n\n` +
+            `Per Telegram Bot Terms for digital services, in-bot USDC Pro sales are disabled.\n` +
+            `Use /pro to upgrade via ${proCheckoutMode === "web_checkout" ? "external BaseGuard Web Checkout" : "native Telegram Stars"}.`,
+        });
+        return;
+      }
+      const signUrl = buildTelegramVerifySignUrl(effectivePublicBaseUrl, chatId);
+      const signMsg = buildTelegramVerifyMessage("<txHash>", chatId);
       await sendTgApi(botToken, "sendMessage", {
         chat_id: chatId,
         parse_mode: "HTML",
-        reply_markup: PRO_KEYBOARD,
+        reply_markup: getProKeyboard(chatId),
         text:
           `❓ <b>How to Verify Your Payment (10 Seconds)</b>\n\n` +
           `1️⃣ Open your wallet (Coinbase Wallet, MetaMask, Rabby, Trust)\n` +
           `2️⃣ Open the USDC transfer you just sent on <b>Base</b>\n` +
           `3️⃣ Tap <b>"View on BaseScan"</b> and copy the <b>Transaction Hash</b> (starts with <code>0x...</code>)\n` +
-          `4️⃣ Sign <code>BaseGuard Telegram Pro: &lt;txHash&gt;:${chatId}</code> with the paying wallet at https://baseguard.xyz/credits\n` +
+          `4️⃣ Sign <code>${escapeHtml(signMsg)}</code> with the paying wallet at ${escapeHtml(signUrl)}\n` +
           `5️⃣ Paste both here like this:\n` +
           `<code>/verify 0x1234abcd... 0xYOUR_EIP191_SIGNATURE</code>\n\n` +
-          `⚡ Prefer zero-signature 1-tap checkout? Tap <b>Telegram Stars</b> below!`,
+          `⚡ Prefer zero-signature 1-tap checkout? Use /pro below!`,
       });
       return;
     }
 
     // /buy_stars_7 or /buy_stars_30 — 1-tap Telegram Stars (XTR) checkout
     if (lower === "/buy_stars_7" || lower === "/buy_stars_30") {
+      if (proCheckoutMode === "web_checkout") {
+        await sendTgApi(botToken, "sendMessage", {
+          chat_id: chatId,
+          parse_mode: "HTML",
+          reply_markup: getProKeyboard(chatId),
+          text: getProMessage(chatId, store.isPro(chatId)),
+        });
+        return;
+      }
       const isMonthly = lower === "/buy_stars_30";
       const days = isMonthly ? 30 : 7;
-      const stars = isMonthly ? PRO_MONTHLY_STARS : PRO_WEEKLY_STARS;
+      const stars = isMonthly ? monthlyStars : weeklyStars;
       await sendTgApi(botToken, "sendInvoice", {
         chat_id: chatId,
         title: isMonthly ? "BaseGuard Pro — 30 Days" : "BaseGuard Pro — 7-Day Trial",
@@ -821,32 +1001,44 @@ export function registerTelegramBot(
       await sendTgApi(botToken, "sendMessage", {
         chat_id: chatId,
         parse_mode: "HTML",
-        reply_markup: PRO_KEYBOARD,
-        text: buildProMessage(store.isPro(chatId)),
+        reply_markup: getProKeyboard(chatId),
+        text: getProMessage(chatId, store.isPro(chatId)),
       });
       return;
     }
 
     // /verify <txHash> <eip191_signature>
     if (lower.startsWith("/verify")) {
+      if (!allowInBotUsdcVerify) {
+        await sendTgApi(botToken, "sendMessage", {
+          chat_id: chatId,
+          parse_mode: "HTML",
+          reply_markup: getProKeyboard(chatId),
+          text:
+            `🚫 <b>In-Bot USDC Pro Sales Disabled</b>\n\n` +
+            `In-bot USDC Pro activation is disabled per Telegram Bot Terms for digital services.\n` +
+            `Please use /pro to upgrade via ${proCheckoutMode === "web_checkout" ? "external BaseGuard Web Checkout" : "native Telegram Stars"}.`,
+        });
+        return;
+      }
       const parts = text.split(/\s+/);
       const txHash = parts[1] || "";
       const signature = parts[2] || "";
-      const txLower = txHash.trim().toLowerCase();
-      const expectedMessage = `BaseGuard Telegram Pro: ${txLower || "<txHash>"}:${chatId}`;
+      const expectedMessage = buildTelegramVerifyMessage(txHash, chatId);
+      const signUrl = buildTelegramVerifySignUrl(effectivePublicBaseUrl, chatId, txHash || undefined);
 
       if (!txHash || !signature || !/^0x[a-fA-F0-9]{130}$/.test(signature)) {
         await sendTgApi(botToken, "sendMessage", {
           chat_id: chatId,
           parse_mode: "HTML",
-          reply_markup: PRO_KEYBOARD,
+          reply_markup: getProKeyboard(chatId),
           text:
             `🔐 <b>Payer Ownership Signature Required</b>\n\n` +
             `To protect deposits from public txHash front-running, <code>/verify</code> requires a 65-byte EIP-191 <code>personal_sign</code> signature from the paying wallet over:\n` +
             `<code>${escapeHtml(expectedMessage)}</code>\n\n` +
             `Usage:\n<code>/verify 0xYOUR_BASE_USDC_TX_HASH 0xYOUR_EIP191_SIGNATURE</code>\n\n` +
             `• ⚡ <b>Fastest (1-tap, no signing):</b> Pay via <b>Telegram Stars</b> below\n` +
-            `• ✍️ <b>Or sign &amp; top up online:</b> https://baseguard.xyz/credits`,
+            `• ✍️ <b>Sign &amp; continue online:</b> ${escapeHtml(signUrl)}`,
         });
         return;
       }
@@ -893,10 +1085,10 @@ export function registerTelegramBot(
           await sendTgApi(botToken, "sendMessage", {
             chat_id: chatId,
             parse_mode: "HTML",
-            reply_markup: PRO_KEYBOARD,
+            reply_markup: getProKeyboard(chatId),
             text:
               `❌ <b>Verification Failed:</b> EIP-191 signature does not match the on-chain USDC deposit payer wallet for this chat.\n\n` +
-              `Sign <code>${escapeHtml(expectedMessage)}</code> with the depositing wallet via https://baseguard.xyz/credits, or unlock in 1 tap with <b>Telegram Stars</b> below.`,
+              `Sign <code>${escapeHtml(expectedMessage)}</code> with the depositing wallet via ${escapeHtml(signUrl)}, or unlock in 1 tap with <b>Telegram Stars</b> below.`,
           });
           return;
         }
@@ -946,7 +1138,8 @@ export function registerTelegramBot(
         await sendTgApi(botToken, "sendMessage", {
           chat_id: chatId,
           parse_mode: "HTML",
-          text: `🔔 <b>24/7 Real-Time Push Alerts are a Pro feature.</b>\n\n` + buildProMessage(false),
+          reply_markup: getProKeyboard(chatId),
+          text: `🔔 <b>24/7 Real-Time Push Alerts are a Pro feature.</b>\n\n` + getProMessage(chatId, false),
         });
         return;
       }
@@ -973,10 +1166,10 @@ export function registerTelegramBot(
       await sendTgApi(botToken, "sendMessage", {
         chat_id: chatId,
         parse_mode: "HTML",
-        reply_markup: PRO_KEYBOARD,
+        reply_markup: getProKeyboard(chatId),
         text:
           `🔒 <b>Daily Free Limit Reached (${FREE_DAILY_DM_LIMIT}/${FREE_DAILY_DM_LIMIT})</b>\n\n` +
-          `Unlock <b>unlimited scans + 24/7 automatic arbitrage &amp; funding alerts</b> in 1 tap with Telegram Stars or Base USDC:`,
+          `Unlock <b>unlimited scans + 24/7 automatic arbitrage &amp; funding alerts</b> via ${proCheckoutMode === "web_checkout" ? "BaseGuard Web Checkout" : "Telegram Stars"}:`,
       });
       return;
     }
@@ -1081,7 +1274,7 @@ export function registerTelegramBot(
           ? pq.invoice_payload.match(/^pro_(7|30)_(-?\d+)_/)
           : null;
       const days = payloadMatch ? Number(payloadMatch[1]) : 0;
-      const minStars = days === 30 ? PRO_MONTHLY_STARS : PRO_WEEKLY_STARS;
+      const minStars = days === 30 ? monthlyStars : weeklyStars;
       const validPreCheckout =
         pq.currency === "XTR" &&
         payloadMatch !== null &&
@@ -1117,7 +1310,7 @@ export function registerTelegramBot(
         return;
       }
       const days = Number(payloadMatch[1]);
-      const requiredStars = days === 30 ? PRO_MONTHLY_STARS : PRO_WEEKLY_STARS;
+      const requiredStars = days === 30 ? monthlyStars : weeklyStars;
       if (
         typeof sp.total_amount !== "number" ||
         !Number.isFinite(sp.total_amount) ||
