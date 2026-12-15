@@ -8,6 +8,30 @@ export const LEDGER_FILENAME = "baseguard-score-ledger.json";
 export const LEDGER_MAX_ENTRIES = 2_000;
 export const GENESIS_PREV_HASH = "0".repeat(64);
 export const LEDGER_METHODOLOGY_VERSION = "v2.5.0" as const;
+export const OUTCOME_SPEC_EFFECTIVE_DATE = "2026-12-15" as const;
+export const CALIBRATION_TARGET_N = 457 as const;
+
+export const SCORE_OUTCOME_LABELS = [
+  "CONFIRMED_RUG_OR_HONEYPOT",
+  "CONFIRMED_SAFE_30D",
+  "CONFIRMED_VULNERABILITY",
+  "INCONCLUSIVE",
+] as const;
+
+export type ScoreOutcomeLabel = (typeof SCORE_OUTCOME_LABELS)[number];
+
+export const OUTCOME_LABELING_SPEC = [
+  "BaseGuard Mechanical Outcome Labeling Specification v1.0.0",
+  `Effective Date (UTC): ${OUTCOME_SPEC_EFFECTIVE_DATE}`,
+  "Policy: NO_RETROSPECTIVE_FABRICATION — prospective-only outcome collection starting 2026-12-15; historical scores and daily Merkle roots are never modified retroactively.",
+  "CONFIRMED_RUG_OR_HONEYPOT: On-chain LP drain >= 90% within 30 days, transfer revert or 100% effective sell tax blocking normal exit, or verified on-chain rug/honeypot txHash.",
+  "CONFIRMED_SAFE_30D: No qualifying exploit, LP drain >= 90%, transfer revert, or 100% sell tax observed across a full 30-day prospective window with verifiable on-chain continuity.",
+  "CONFIRMED_VULNERABILITY: Verified on-chain exploit txHash, confirmed unauthorized privileged drain/mint execution, or reproducible critical MCP/contract vulnerability disclosure.",
+  "INCONCLUSIVE: Subject became untraceable or zero-liquidity before 30 days without verifiable malicious on-chain evidence meeting the above mechanical criteria.",
+].join("\n");
+
+export const CALIBRATION_PROGRESS_NOTE =
+  "Target n=457 labeled outcomes for p=5% +/-2pp at 95% CI. Uncalibrated until target reached; no retrospective scores fabricated.";
 
 export const LEDGER_METHODOLOGY_SPEC = [
   "BaseGuard Security Risk & Evaluation Methodology v2.5.0",
@@ -86,9 +110,56 @@ export interface ChainVerificationResult {
   firstBrokenSeq: number | null;
 }
 
+export interface DailyMerkleRoot {
+  dateUtc: string;
+  count: number;
+  firstSeq: number;
+  lastSeq: number;
+  merkleRoot: string;
+}
+
+export interface DailyMerkleVerificationResult {
+  valid: boolean;
+  dateUtc: string;
+  computedRoot: string;
+  entryCount: number;
+}
+
+export interface ScoreOutcomeRecord {
+  seq: number;
+  outcome: ScoreOutcomeLabel;
+  evidenceUrlOrTx: string;
+  observedAt: string;
+  outcomeHash: string;
+}
+
+export interface ScoreOutcomeAttachInput {
+  seq: number;
+  outcome: ScoreOutcomeLabel;
+  evidenceUrlOrTx: string;
+  observedAt?: string;
+}
+
+export interface CalibrationProgress {
+  labeledCount: number;
+  targetSampleSize: typeof CALIBRATION_TARGET_N;
+  progressPct: number;
+  status: "COLLECTING_PROSPECTIVE_ONLY" | "CALIBRATION_READY";
+  note: string;
+}
+
+export interface ScoreOutcomeSummary {
+  totalLabeled: number;
+  byOutcome: Record<ScoreOutcomeLabel, number>;
+  bySeq: Record<string, ScoreOutcomeRecord>;
+  records: ScoreOutcomeRecord[];
+}
+
 export interface ScoreLedgerSummary {
   methodologyVersion: typeof LEDGER_METHODOLOGY_VERSION;
   methodologyHash: string;
+  outcomeSpecHash: string;
+  outcomeLabelingSpec: string;
   totalRecorded: number;
   storedCount: number;
   genesisHash: string;
@@ -96,6 +167,9 @@ export interface ScoreLedgerSummary {
   headHash: string;
   byService: Record<ScoreLedgerService, number>;
   byVerdict: Record<ScoreLedgerVerdict, number>;
+  dailyMerkleRoots: DailyMerkleRoot[];
+  calibrationProgress: CalibrationProgress;
+  outcomes: ScoreOutcomeSummary;
   recentEntries: ScoreLedgerEntry[];
   disclaimer: string;
 }
@@ -109,6 +183,7 @@ interface PersistedLedgerState {
   byService: Record<ScoreLedgerService, number>;
   byVerdict: Record<ScoreLedgerVerdict, number>;
   entries: ScoreLedgerEntry[];
+  outcomes?: ScoreOutcomeRecord[];
 }
 
 const HEX64_RE = /^[0-9a-f]{64}$/;
@@ -120,6 +195,43 @@ export function sha256Hex(input: string): string {
 }
 
 export const LEDGER_METHODOLOGY_HASH = sha256Hex(LEDGER_METHODOLOGY_SPEC);
+export const OUTCOME_SPEC_HASH = sha256Hex(OUTCOME_LABELING_SPEC);
+
+/**
+ * Computes a deterministic binary SHA-256 Merkle root over an ordered list of
+ * leaf hashes. Duplicates the last leaf when a level has an odd node count.
+ * Returns `sha256Hex("EMPTY_MERKLE_TREE")` for an empty array.
+ */
+export function computeMerkleRoot(hashes: string[]): string {
+  if (hashes.length === 0) {
+    return sha256Hex("EMPTY_MERKLE_TREE");
+  }
+
+  let level = hashes.map((h) => (HEX64_RE.test(h) ? h.toLowerCase() : sha256Hex(h)));
+  while (level.length > 1) {
+    if (level.length % 2 === 1) {
+      level.push(level[level.length - 1]);
+    }
+    const nextLevel: string[] = [];
+    for (let i = 0; i < level.length; i += 2) {
+      nextLevel.push(sha256Hex(`${level[i]}:${level[i + 1]}`));
+    }
+    level = nextLevel;
+  }
+  return level[0];
+}
+
+export function computeOutcomeHash(payload: Omit<ScoreOutcomeRecord, "outcomeHash">): string {
+  return sha256Hex(
+    canonicalizeJson({
+      seq: payload.seq,
+      outcome: payload.outcome,
+      evidenceUrlOrTx: payload.evidenceUrlOrTx,
+      observedAt: payload.observedAt,
+      outcomeSpecHash: OUTCOME_SPEC_HASH,
+    })
+  );
+}
 
 export function normalizeSubject(raw: string): string {
   const trimmed = raw.trim();
@@ -215,12 +327,42 @@ function emptyVerdictCounts(): Record<ScoreLedgerVerdict, number> {
   };
 }
 
+function emptyOutcomeCounts(): Record<ScoreOutcomeLabel, number> {
+  return {
+    CONFIRMED_RUG_OR_HONEYPOT: 0,
+    CONFIRMED_SAFE_30D: 0,
+    CONFIRMED_VULNERABILITY: 0,
+    INCONCLUSIVE: 0,
+  };
+}
+
 function isScoreLedgerService(value: unknown): value is ScoreLedgerService {
   return typeof value === "string" && (SCORE_LEDGER_SERVICES as readonly string[]).includes(value);
 }
 
 function isScoreLedgerVerdict(value: unknown): value is ScoreLedgerVerdict {
   return typeof value === "string" && (SCORE_LEDGER_VERDICTS as readonly string[]).includes(value);
+}
+
+function isScoreOutcomeLabel(value: unknown): value is ScoreOutcomeLabel {
+  return typeof value === "string" && (SCORE_OUTCOME_LABELS as readonly string[]).includes(value);
+}
+
+function isValidOutcomeRecord(value: unknown): value is ScoreOutcomeRecord {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    typeof v.seq === "number" &&
+    Number.isInteger(v.seq) &&
+    v.seq >= 1 &&
+    isScoreOutcomeLabel(v.outcome) &&
+    typeof v.evidenceUrlOrTx === "string" &&
+    v.evidenceUrlOrTx.trim().length > 0 &&
+    typeof v.observedAt === "string" &&
+    v.observedAt.trim().length > 0 &&
+    typeof v.outcomeHash === "string" &&
+    HEX64_RE.test(v.outcomeHash)
+  );
 }
 
 function isValidLedgerEntry(value: unknown): value is ScoreLedgerEntry {
@@ -310,6 +452,7 @@ export class ScoreLedger {
   private windowAnchorPrevHash = GENESIS_PREV_HASH;
   private byService: Record<ScoreLedgerService, number> = emptyServiceCounts();
   private byVerdict: Record<ScoreLedgerVerdict, number> = emptyVerdictCounts();
+  private outcomesBySeq: Map<number, ScoreOutcomeRecord> = new Map();
 
   constructor(persistPath?: string | null, options?: { maxEntries?: number }) {
     this.maxEntries = Math.max(1, Math.floor(options?.maxEntries ?? LEDGER_MAX_ENTRIES));
@@ -407,9 +550,20 @@ export class ScoreLedger {
       }
     }
     this.byVerdict = verdictCounts;
+
+    const restoredOutcomes = new Map<number, ScoreOutcomeRecord>();
+    if (Array.isArray(persisted.outcomes)) {
+      for (const rawOutcome of persisted.outcomes) {
+        if (isValidOutcomeRecord(rawOutcome)) {
+          restoredOutcomes.set(rawOutcome.seq, { ...rawOutcome });
+        }
+      }
+    }
+    this.outcomesBySeq = restoredOutcomes;
   }
 
   private persist(): void {
+    const serializedOutcomes = Array.from(this.outcomesBySeq.values()).sort((a, b) => a.seq - b.seq);
     this.store.save({
       version: 1,
       totalRecorded: this.totalRecorded,
@@ -419,6 +573,7 @@ export class ScoreLedger {
       byService: { ...this.byService },
       byVerdict: { ...this.byVerdict },
       entries: this.entries,
+      outcomes: serializedOutcomes,
     });
   }
 
@@ -570,6 +725,151 @@ export class ScoreLedger {
     return found ? { ...found } : null;
   }
 
+  /**
+   * Groups stored entries by UTC calendar date (`YYYY-MM-DD`) and computes a
+   * deterministic binary SHA-256 Merkle root for each day.
+   */
+  getDailyMerkleRoots(): DailyMerkleRoot[] {
+    const byDate = new Map<string, ScoreLedgerEntry[]>();
+    for (const entry of this.entries) {
+      const dateUtc = entry.timestamp.slice(0, 10);
+      const bucket = byDate.get(dateUtc);
+      if (bucket) {
+        bucket.push(entry);
+      } else {
+        byDate.set(dateUtc, [entry]);
+      }
+    }
+
+    const dates = Array.from(byDate.keys()).sort();
+    return dates.map((dateUtc) => {
+      const dayEntries = byDate.get(dateUtc)!.slice().sort((a, b) => a.seq - b.seq);
+      return {
+        dateUtc,
+        count: dayEntries.length,
+        firstSeq: dayEntries[0].seq,
+        lastSeq: dayEntries[dayEntries.length - 1].seq,
+        merkleRoot: computeMerkleRoot(dayEntries.map((e) => e.entryHash)),
+      };
+    });
+  }
+
+  /**
+   * Independently recomputes every entry's `entryHash` from its payload and
+   * `prevHash`, verifies intra-day chain links, and recomputes the day's
+   * binary SHA-256 Merkle root. Returns `valid: false` if any byte of any
+   * entry on that UTC date was tampered with.
+   */
+  verifyDailyMerkleRoot(dateUtc: string, expectedRoot: string): DailyMerkleVerificationResult {
+    const normalizedExpected = expectedRoot.trim().toLowerCase();
+    const dayEntries = this.entries
+      .filter((entry) => entry.timestamp.slice(0, 10) === dateUtc)
+      .sort((a, b) => a.seq - b.seq);
+
+    if (dayEntries.length === 0) {
+      const computedRoot = computeMerkleRoot([]);
+      return {
+        valid: computedRoot === normalizedExpected,
+        dateUtc,
+        computedRoot,
+        entryCount: 0,
+      };
+    }
+
+    let allEntriesIntact = true;
+    const recomputedLeafHashes: string[] = [];
+
+    for (let i = 0; i < dayEntries.length; i += 1) {
+      const entry = dayEntries[i];
+      const recomputedHash = computeEntryHash(entry.prevHash, stripEntryHashes(entry));
+      recomputedLeafHashes.push(recomputedHash);
+
+      if (entry.entryHash !== recomputedHash) {
+        allEntriesIntact = false;
+      }
+
+      if (i > 0) {
+        const prev = dayEntries[i - 1];
+        if (entry.seq === prev.seq + 1 && entry.prevHash !== prev.entryHash) {
+          allEntriesIntact = false;
+        }
+      }
+    }
+
+    const computedRoot = computeMerkleRoot(recomputedLeafHashes);
+    return {
+      valid: allEntriesIntact && computedRoot === normalizedExpected,
+      dateUtc,
+      computedRoot,
+      entryCount: dayEntries.length,
+    };
+  }
+
+  /**
+   * Append-only prospective outcome attachment. Stores the outcome separately
+   * from `entries` so the original pre-committed score's `entryHash` and daily
+   * Merkle root remain completely untouched. Prevents silent overwrites.
+   */
+  attachOutcome(input: ScoreOutcomeAttachInput): ScoreOutcomeRecord {
+    if (!Number.isInteger(input.seq) || input.seq < 1) {
+      throw new Error(`Invalid ledger seq: ${String(input.seq)}`);
+    }
+    const targetEntry = this.entries.find((e) => e.seq === input.seq);
+    if (!targetEntry) {
+      throw new Error(`Ledger entry seq #${input.seq} not found`);
+    }
+    if (!isScoreOutcomeLabel(input.outcome)) {
+      throw new Error(`Invalid outcome label: ${String(input.outcome)}`);
+    }
+    const evidenceUrlOrTx = typeof input.evidenceUrlOrTx === "string" ? input.evidenceUrlOrTx.trim() : "";
+    if (!evidenceUrlOrTx) {
+      throw new Error("evidenceUrlOrTx is required to attach a mechanical outcome");
+    }
+
+    const existing = this.outcomesBySeq.get(input.seq);
+    if (existing) {
+      const observedMatches =
+        input.observedAt === undefined || existing.observedAt === input.observedAt.trim();
+      if (
+        existing.outcome === input.outcome &&
+        existing.evidenceUrlOrTx === evidenceUrlOrTx &&
+        observedMatches
+      ) {
+        return { ...existing };
+      }
+      throw new Error(
+        `Outcome already attached for seq #${input.seq} (${existing.outcome}); silent overwrite is prohibited.`
+      );
+    }
+
+    const observedAt = input.observedAt?.trim() || new Date().toISOString();
+    const payload: Omit<ScoreOutcomeRecord, "outcomeHash"> = {
+      seq: input.seq,
+      outcome: input.outcome,
+      evidenceUrlOrTx,
+      observedAt,
+    };
+    const record: ScoreOutcomeRecord = {
+      ...payload,
+      outcomeHash: computeOutcomeHash(payload),
+    };
+
+    this.outcomesBySeq.set(input.seq, record);
+    this.persist();
+    return { ...record };
+  }
+
+  getOutcomeBySeq(seq: number): ScoreOutcomeRecord | null {
+    const found = this.outcomesBySeq.get(seq);
+    return found ? { ...found } : null;
+  }
+
+  getOutcomes(): ScoreOutcomeRecord[] {
+    return Array.from(this.outcomesBySeq.values())
+      .sort((a, b) => a.seq - b.seq)
+      .map((o) => ({ ...o }));
+  }
+
   getEntries(limit = 50): ScoreLedgerEntry[] {
     const safeLimit = Math.max(0, Math.min(this.maxEntries, Math.floor(limit)));
     if (safeLimit === 0) return [];
@@ -581,9 +881,26 @@ export class ScoreLedger {
 
   getSummary(limit = 50): ScoreLedgerSummary {
     const verification = this.verifyChain();
+    const dailyMerkleRoots = this.getDailyMerkleRoots();
+    const outcomeRecords = this.getOutcomes();
+    const byOutcome = emptyOutcomeCounts();
+    const bySeq: Record<string, ScoreOutcomeRecord> = {};
+    for (const rec of outcomeRecords) {
+      byOutcome[rec.outcome] += 1;
+      bySeq[String(rec.seq)] = rec;
+    }
+
+    const labeledCount = outcomeRecords.length;
+    const progressPct = Math.min(
+      100,
+      Math.round((labeledCount / CALIBRATION_TARGET_N) * 10000) / 100
+    );
+
     return {
       methodologyVersion: LEDGER_METHODOLOGY_VERSION,
       methodologyHash: LEDGER_METHODOLOGY_HASH,
+      outcomeSpecHash: OUTCOME_SPEC_HASH,
+      outcomeLabelingSpec: OUTCOME_LABELING_SPEC,
       totalRecorded: this.totalRecorded,
       storedCount: this.entries.length,
       genesisHash: this.genesisHash,
@@ -591,6 +908,20 @@ export class ScoreLedger {
       headHash: this.headHash,
       byService: { ...this.byService },
       byVerdict: { ...this.byVerdict },
+      dailyMerkleRoots,
+      calibrationProgress: {
+        labeledCount,
+        targetSampleSize: CALIBRATION_TARGET_N,
+        progressPct,
+        status: labeledCount >= CALIBRATION_TARGET_N ? "CALIBRATION_READY" : "COLLECTING_PROSPECTIVE_ONLY",
+        note: CALIBRATION_PROGRESS_NOTE,
+      },
+      outcomes: {
+        totalLabeled: labeledCount,
+        byOutcome,
+        bySeq,
+        records: outcomeRecords,
+      },
       recentEntries: this.getEntries(limit),
       disclaimer: LEDGER_DISCLAIMER,
     };
@@ -646,6 +977,18 @@ function verdictBadgeClass(verdict: ScoreLedgerVerdict): string {
   }
 }
 
+function outcomeBadgeClass(outcome: ScoreOutcomeLabel): string {
+  switch (outcome) {
+    case "CONFIRMED_SAFE_30D":
+      return "pill-green";
+    case "INCONCLUSIVE":
+      return "pill-gold";
+    case "CONFIRMED_RUG_OR_HONEYPOT":
+    case "CONFIRMED_VULNERABILITY":
+      return "pill-red";
+  }
+}
+
 function safeInlineJson(value: unknown): string {
   return JSON.stringify(value)
     .replace(/</g, "\\u003c")
@@ -682,12 +1025,39 @@ export function renderLedgerPageHtml(summary: ScoreLedgerSummary): string {
       </div>`;
   }).join("");
 
+  const outcomeBySeq = summary.outcomes?.bySeq ?? {};
+  const calibration = summary.calibrationProgress;
+  const calibrationPctClamped = Math.max(0, Math.min(100, calibration.progressPct));
+  const calibrationPillClass =
+    calibration.status === "CALIBRATION_READY" ? "pill-green" : "pill-gold";
+
+  const merkleRows =
+    summary.dailyMerkleRoots.length === 0
+      ? `<tr><td colspan="4" class="empty-cell">No daily Merkle roots committed yet. Daily binary SHA-256 roots are computed automatically by UTC date.</td></tr>`
+      : summary.dailyMerkleRoots
+          .slice()
+          .reverse()
+          .map(
+            (day) => `
+          <tr>
+            <td class="mono">${esc(day.dateUtc)}</td>
+            <td class="mono score-cell">${esc(String(day.count))}</td>
+            <td class="mono muted">#${esc(String(day.firstSeq))} – #${esc(String(day.lastSeq))}</td>
+            <td class="mono hash-cell" title="${esc(day.merkleRoot)}">${esc(day.merkleRoot)}</td>
+          </tr>`
+          )
+          .join("");
+
   const tableRows =
     summary.recentEntries.length === 0
-      ? `<tr><td colspan="9" class="empty-cell">No scores recorded in the ledger yet. Entries appear automatically as audits complete.</td></tr>`
+      ? `<tr><td colspan="10" class="empty-cell">No scores recorded in the ledger yet. Entries appear automatically as audits complete.</td></tr>`
       : summary.recentEntries
-          .map(
-            (entry) => `
+          .map((entry) => {
+            const attachedOutcome = outcomeBySeq[String(entry.seq)];
+            const outcomeCell = attachedOutcome
+              ? `<span class="pill ${outcomeBadgeClass(attachedOutcome.outcome)}" title="${esc(attachedOutcome.evidenceUrlOrTx)}">${esc(attachedOutcome.outcome)}</span>`
+              : `<span class="mono muted">PENDING</span>`;
+            return `
           <tr>
             <td class="mono">#${esc(String(entry.seq))}</td>
             <td class="mono muted">${esc(entry.timestamp)}</td>
@@ -696,10 +1066,11 @@ export function renderLedgerPageHtml(summary: ScoreLedgerSummary): string {
             <td class="mono" title="subjectHash: ${esc(entry.subjectHash)}">${esc(entry.subjectLabel)}</td>
             <td class="mono score-cell">${esc(String(entry.riskScore))}</td>
             <td><span class="pill ${verdictBadgeClass(entry.verdict)}">${esc(entry.verdict)}</span></td>
+            <td>${outcomeCell}</td>
             <td class="mono hash-cell" title="${esc(entry.entryHash)}">${esc(shortHash(entry.entryHash))}</td>
             <td class="mono hash-cell muted" title="${esc(entry.prevHash)}">${esc(shortHash(entry.prevHash))}</td>
-          </tr>`
-          )
+          </tr>`;
+          })
           .join("");
 
   const embeddedEntriesJson = safeInlineJson(summary.recentEntries);
@@ -973,6 +1344,42 @@ export function renderLedgerPageHtml(summary: ScoreLedgerSummary): string {
     .score-cell { font-weight: 700; color: var(--oat-cream); }
     .hash-cell { font-size: 0.74rem; }
     .empty-cell { text-align: center; padding: 28px 16px; color: var(--muted-sage); }
+    .section-gap { margin-bottom: 22px; }
+    .progress-track {
+      width: 100%;
+      height: 10px;
+      border-radius: 999px;
+      background: rgba(0, 168, 98, 0.16);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      margin: 10px 0 12px;
+    }
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--sbux-green), var(--matrix-glow));
+      border-radius: 999px;
+    }
+    .spec-pre {
+      margin: 12px 0 0;
+      padding: 14px 16px;
+      background: rgba(4, 11, 8, 0.75);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      line-height: 1.55;
+      color: var(--mint-cream);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .meta-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 8px;
+    }
     footer {
       margin-top: 48px;
       padding-top: 20px;
@@ -1047,6 +1454,48 @@ export function renderLedgerPageHtml(summary: ScoreLedgerSummary): string {
       </div>
     </section>
 
+    <section class="card section-gap">
+      <div class="meta-row">
+        <h2 style="margin:0;">Honest Calibration Sample Progress</h2>
+        <span class="pill ${calibrationPillClass}">${esc(calibration.status)}</span>
+      </div>
+      <div class="kpi-value">${esc(String(calibration.labeledCount))} <span class="muted" style="font-size:0.95rem;">/ ${esc(String(calibration.targetSampleSize))} labeled outcomes (${esc(String(calibration.progressPct))}%)</span></div>
+      <div class="progress-track" role="progressbar" aria-valuenow="${esc(String(calibration.labeledCount))}" aria-valuemin="0" aria-valuemax="${esc(String(calibration.targetSampleSize))}">
+        <div class="progress-fill" style="width:${esc(String(calibrationPctClamped))}%;"></div>
+      </div>
+      <div class="mono muted" style="font-size:0.78rem;">${esc(calibration.note)}</div>
+      <div class="mono muted" style="font-size:0.74rem;margin-top:6px;">Prospective-only collection starting ${esc(OUTCOME_SPEC_EFFECTIVE_DATE)} · Zero fabricated historical scores or outcomes.</div>
+    </section>
+
+    <section class="card section-gap">
+      <h2>Daily Binary SHA-256 Merkle Roots (UTC)</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Date (UTC)</th>
+              <th>Entry Count</th>
+              <th>Seq Range</th>
+              <th>Daily Merkle Root (SHA-256)</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${merkleRows}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card section-gap">
+      <div class="meta-row">
+        <h2 style="margin:0;">Pre-Committed Mechanical Outcome Labeling Spec</h2>
+        <span class="pill pill-green">EFFECTIVE ${esc(OUTCOME_SPEC_EFFECTIVE_DATE)} · NO_RETROSPECTIVE_FABRICATION</span>
+      </div>
+      <div class="kpi-label" style="margin-top:8px;">Outcome Spec Hash (SHA-256)</div>
+      <div class="kpi-hash">${esc(summary.outcomeSpecHash)}</div>
+      <pre class="spec-pre">${esc(summary.outcomeLabelingSpec)}</pre>
+    </section>
+
     <section class="card">
       <h2>Recent Pre-Committed Entries</h2>
       <div class="table-wrap">
@@ -1060,6 +1509,7 @@ export function renderLedgerPageHtml(summary: ScoreLedgerSummary): string {
               <th>Subject</th>
               <th>Score</th>
               <th>Verdict</th>
+              <th>Outcome</th>
               <th>Entry Hash</th>
               <th>Prev Hash</th>
             </tr>

@@ -18,6 +18,36 @@ const DEFAULT_MAX_DEPOSIT_AGE_SECONDS = 24 * 60 * 60; // 24 hours
 export const MIN_TOPUP_USD = 1;
 export const MIN_TOPUP_MICRO_USD = 1_000_000;
 export const MAX_BONUS_PERCENT = 25;
+export const REQUIRED_RESERVE_TARGET_KAPPA = 1.1;
+
+export type CreditBreakagePolicy = "ZERO_BREAKAGE_TARGET";
+
+export interface CreditLot {
+  lotId: string;
+  txHash: string;
+  depositedMicroUsd: number;
+  bonusMicroUsd: number;
+  initialTotalMicroUsd: number;
+  consumedMicroUsd: number;
+  remainingMicroUsd: number;
+  createdAt: string;
+}
+
+export interface CreditLiabilityReport {
+  totalTopupsPrincipalMicroUsd: number;
+  totalPromoBonusMicroUsd: number;
+  totalConsumedMicroUsd: number;
+  outstandingLiabilityMicroUsd: number;
+  requiredReserveTargetKappa: number;
+  requiredReserveMicroUsd: number;
+  backingAssetMicroUsd: number;
+  reserveRatioKappa: number | null;
+  reserveHealthy: boolean;
+  breakagePolicy: CreditBreakagePolicy;
+  activeLotCount: number;
+  totalLotCount: number;
+  accountCount: number;
+}
 
 export interface SpendSafetyMetadata {
   readonly autoRecharge: false;
@@ -92,6 +122,92 @@ export interface ApiKeyAccount {
   totalDepositedMicroUsd: number;
   createdAt: string;
   lastUsedAt: string | null;
+  lots: CreditLot[];
+}
+
+export type CreditAccount = ApiKeyAccount;
+
+function hydrateAccountLots(
+  acct: Omit<ApiKeyAccount, "lots"> & { lots?: unknown },
+  fallbackKeyHash: string
+): CreditLot[] {
+  if (Array.isArray(acct.lots)) {
+    const validLots: CreditLot[] = [];
+    for (const rawLot of acct.lots) {
+      if (!rawLot || typeof rawLot !== "object") continue;
+      const l = rawLot as Partial<CreditLot>;
+      const depositedMicroUsd =
+        typeof l.depositedMicroUsd === "number" && Number.isFinite(l.depositedMicroUsd)
+          ? Math.max(0, Math.round(l.depositedMicroUsd))
+          : 0;
+      const bonusMicroUsd =
+        typeof l.bonusMicroUsd === "number" && Number.isFinite(l.bonusMicroUsd)
+          ? Math.max(0, Math.round(l.bonusMicroUsd))
+          : 0;
+      const initialTotalMicroUsd =
+        typeof l.initialTotalMicroUsd === "number" && Number.isFinite(l.initialTotalMicroUsd)
+          ? Math.max(0, Math.round(l.initialTotalMicroUsd))
+          : depositedMicroUsd + bonusMicroUsd;
+      const consumedMicroUsd =
+        typeof l.consumedMicroUsd === "number" && Number.isFinite(l.consumedMicroUsd)
+          ? Math.max(0, Math.round(l.consumedMicroUsd))
+          : 0;
+      const remainingMicroUsd =
+        typeof l.remainingMicroUsd === "number" && Number.isFinite(l.remainingMicroUsd)
+          ? Math.max(0, Math.round(l.remainingMicroUsd))
+          : Math.max(0, initialTotalMicroUsd - consumedMicroUsd);
+      validLots.push({
+        lotId:
+          typeof l.lotId === "string" && l.lotId.trim().length > 0
+            ? l.lotId.trim()
+            : `lot_legacy_${acct.keyHash || fallbackKeyHash}`,
+        txHash: typeof l.txHash === "string" && l.txHash.trim().length > 0 ? l.txHash : "legacy",
+        depositedMicroUsd,
+        bonusMicroUsd,
+        initialTotalMicroUsd,
+        consumedMicroUsd,
+        remainingMicroUsd,
+        createdAt:
+          typeof l.createdAt === "string" && l.createdAt.trim().length > 0
+            ? l.createdAt
+            : acct.createdAt || new Date().toISOString(),
+      });
+    }
+    return validLots;
+  }
+
+  const balance = Math.max(0, Math.round(acct.balanceMicroUsd));
+  const deposited = Math.max(
+    0,
+    Math.round(
+      typeof acct.totalDepositedMicroUsd === "number" && Number.isFinite(acct.totalDepositedMicroUsd)
+        ? acct.totalDepositedMicroUsd
+        : balance
+    )
+  );
+  const bonus = Math.max(0, balance - deposited);
+  const initialTotal = deposited + bonus;
+  const consumed = Math.max(0, initialTotal - balance);
+
+  if (initialTotal === 0 && balance === 0) {
+    return [];
+  }
+
+  return [
+    {
+      lotId: `lot_legacy_${acct.keyHash || fallbackKeyHash}`,
+      txHash: "legacy",
+      depositedMicroUsd: deposited,
+      bonusMicroUsd: bonus,
+      initialTotalMicroUsd: initialTotal,
+      consumedMicroUsd: consumed,
+      remainingMicroUsd: balance,
+      createdAt:
+        typeof acct.createdAt === "string" && acct.createdAt.trim().length > 0
+          ? acct.createdAt
+          : new Date().toISOString(),
+    },
+  ];
 }
 
 interface PersistedCreditState {
@@ -157,7 +273,10 @@ export class PrepaidCreditStore {
     if (parsed.accounts && typeof parsed.accounts === "object") {
       for (const [k, v] of Object.entries(parsed.accounts)) {
         if (v && typeof v.balanceMicroUsd === "number") {
-          this.accounts.set(k, v);
+          this.accounts.set(k, {
+            ...v,
+            lots: hydrateAccountLots(v, k),
+          });
         }
       }
     }
@@ -248,14 +367,31 @@ export class PrepaidCreditStore {
       return entries;
     };
 
+    const nowIso = new Date().toISOString();
+    const txPrefix = txLower.replace(/^0x/, "").slice(0, 12) || "tx";
+    const newLot: CreditLot = {
+      lotId: `lot_${txPrefix}_${Date.now()}_${randomBytes(3).toString("hex")}`,
+      txHash: txLower,
+      depositedMicroUsd: input.depositedMicroUsd,
+      bonusMicroUsd,
+      initialTotalMicroUsd: creditedMicroUsd,
+      consumedMicroUsd: 0,
+      remainingMicroUsd: creditedMicroUsd,
+      createdAt: nowIso,
+    };
+
     this.redeemedTxHashes.add(txLower);
 
     if (input.existingApiKey) {
       const existingHash = hashApiKey(input.existingApiKey);
       const acct = this.accounts.get(existingHash);
       if (acct) {
+        if (!Array.isArray(acct.lots)) {
+          acct.lots = hydrateAccountLots(acct, existingHash);
+        }
         acct.balanceMicroUsd += creditedMicroUsd;
         acct.totalDepositedMicroUsd += input.depositedMicroUsd;
+        acct.lots.push(newLot);
         this.sharedRedeemedTxStore?.markRedeemed(txLower, "credits", existingHash, {
           rail: "base_usdc",
           amountMicroUsd: input.depositedMicroUsd,
@@ -264,6 +400,7 @@ export class PrepaidCreditStore {
             bonusPercent,
             bonusMicroUsd,
             creditedMicroUsd,
+            lotId: newLot.lotId,
             isNewKey: false,
           },
         });
@@ -288,8 +425,9 @@ export class PrepaidCreditStore {
       balanceMicroUsd: creditedMicroUsd,
       totalCalls: 0,
       totalDepositedMicroUsd: input.depositedMicroUsd,
-      createdAt: new Date().toISOString(),
+      createdAt: nowIso,
       lastUsedAt: null,
+      lots: [newLot],
     };
     this.accounts.set(keyHash, acct);
     this.sharedRedeemedTxStore?.markRedeemed(txLower, "credits", keyHash, {
@@ -300,6 +438,7 @@ export class PrepaidCreditStore {
         bonusPercent,
         bonusMicroUsd,
         creditedMicroUsd,
+        lotId: newLot.lotId,
         isNewKey: true,
       },
     });
@@ -327,19 +466,83 @@ export class PrepaidCreditStore {
     return this.accounts.get(keyHash) ?? null;
   }
 
-  charge(rawKey: string, costMicroUsd: number): { ok: boolean; balanceMicroUsd: number } {
-    return this.chargeByKeyHash(hashApiKey(rawKey), costMicroUsd);
+  debit(
+    rawKey: string,
+    costMicroUsd: number,
+    note?: string
+  ): { ok: boolean; balanceMicroUsd: number } {
+    return this.chargeByKeyHash(hashApiKey(rawKey), costMicroUsd, note);
   }
 
-  chargeByKeyHash(keyHash: string, costMicroUsd: number): { ok: boolean; balanceMicroUsd: number } {
+  charge(
+    rawKey: string,
+    costMicroUsd: number,
+    note?: string
+  ): { ok: boolean; balanceMicroUsd: number } {
+    return this.chargeByKeyHash(hashApiKey(rawKey), costMicroUsd, note);
+  }
+
+  chargeByKeyHash(
+    keyHash: string,
+    costMicroUsd: number,
+    note?: string
+  ): { ok: boolean; balanceMicroUsd: number } {
     const acct = this.accounts.get(keyHash);
     if (!acct) return { ok: false, balanceMicroUsd: 0 };
-    if (acct.balanceMicroUsd < costMicroUsd) {
+    if (!Number.isFinite(costMicroUsd) || costMicroUsd < 0) {
       return { ok: false, balanceMicroUsd: acct.balanceMicroUsd };
     }
-    acct.balanceMicroUsd -= costMicroUsd;
+    const debitAmount = Math.round(costMicroUsd);
+    if (acct.balanceMicroUsd < debitAmount) {
+      return { ok: false, balanceMicroUsd: acct.balanceMicroUsd };
+    }
+
+    if (!Array.isArray(acct.lots)) {
+      acct.lots = hydrateAccountLots(acct, keyHash);
+    }
+
+    // Consume lots strictly in FIFO order
+    let remainingToDebit = debitAmount;
+    const consumedLotIds: string[] = [];
+    for (const lot of acct.lots) {
+      if (remainingToDebit <= 0) break;
+      if (lot.remainingMicroUsd <= 0) continue;
+      const take = Math.min(lot.remainingMicroUsd, remainingToDebit);
+      lot.consumedMicroUsd += take;
+      lot.remainingMicroUsd -= take;
+      remainingToDebit -= take;
+      consumedLotIds.push(lot.lotId);
+    }
+
+    acct.balanceMicroUsd -= debitAmount;
     acct.totalCalls += 1;
     acct.lastUsedAt = new Date().toISOString();
+
+    const paymentLedger = this.sharedRedeemedTxStore?.getPaymentLedger();
+    if (paymentLedger && debitAmount > 0) {
+      const lotSuffix = consumedLotIds.length > 0 ? ` [${consumedLotIds.join(",")}]` : "";
+      const entryNote =
+        note?.trim() || `Prepaid credit consumption for ${acct.keyPrefix}${lotSuffix}`;
+      paymentLedger.recordJournalEntry({
+        txGroupId: `credit_use_${acct.keyHash.slice(0, 12)}_${Date.now()}_${randomBytes(4).toString("hex")}`,
+        note: entryNote,
+        entries: [
+          {
+            account: "liability:prepaid_credits",
+            direction: "DEBIT",
+            amountMicroUsd: debitAmount,
+            note: entryNote,
+          },
+          {
+            account: "revenue:api_usage",
+            direction: "CREDIT",
+            amountMicroUsd: debitAmount,
+            note: entryNote,
+          },
+        ],
+      });
+    }
+
     this.save();
     return { ok: true, balanceMicroUsd: acct.balanceMicroUsd };
   }
@@ -355,12 +558,33 @@ export class PrepaidCreditStore {
     isNewKey: boolean;
   } {
     const creditedMicroUsd = Math.max(0, Math.round(input.amountMicroUsd));
+    const nowIso = new Date().toISOString();
+    const referralLot: CreditLot | null =
+      creditedMicroUsd > 0
+        ? {
+            lotId: `lot_referral_${Date.now()}_${randomBytes(3).toString("hex")}`,
+            txHash: "referral",
+            depositedMicroUsd: 0,
+            bonusMicroUsd: creditedMicroUsd,
+            initialTotalMicroUsd: creditedMicroUsd,
+            consumedMicroUsd: 0,
+            remainingMicroUsd: creditedMicroUsd,
+            createdAt: nowIso,
+          }
+        : null;
+
     if (input.existingApiKey) {
       const existingHash = hashApiKey(input.existingApiKey);
       const acct = this.accounts.get(existingHash);
       if (acct) {
+        if (!Array.isArray(acct.lots)) {
+          acct.lots = hydrateAccountLots(acct, existingHash);
+        }
         acct.balanceMicroUsd += creditedMicroUsd;
         acct.totalDepositedMicroUsd += creditedMicroUsd;
+        if (referralLot) {
+          acct.lots.push(referralLot);
+        }
         this.save();
         return {
           apiKey: input.existingApiKey,
@@ -381,8 +605,9 @@ export class PrepaidCreditStore {
       balanceMicroUsd: creditedMicroUsd,
       totalCalls: 0,
       totalDepositedMicroUsd: creditedMicroUsd,
-      createdAt: new Date().toISOString(),
+      createdAt: nowIso,
       lastUsedAt: null,
+      lots: referralLot ? [referralLot] : [],
     };
     this.accounts.set(keyHash, acct);
     this.save();
@@ -396,11 +621,106 @@ export class PrepaidCreditStore {
   }
 
   refund(rawKey: string, costMicroUsd: number): void {
-    const acct = this.accounts.get(hashApiKey(rawKey));
+    const keyHash = hashApiKey(rawKey);
+    const acct = this.accounts.get(keyHash);
     if (!acct) return;
-    acct.balanceMicroUsd += costMicroUsd;
+    if (!Number.isFinite(costMicroUsd) || costMicroUsd < 0) return;
+    const refundAmount = Math.round(costMicroUsd);
+    if (!Array.isArray(acct.lots)) {
+      acct.lots = hydrateAccountLots(acct, keyHash);
+    }
+
+    let remainingToRestore = refundAmount;
+    for (let i = acct.lots.length - 1; i >= 0 && remainingToRestore > 0; i -= 1) {
+      const lot = acct.lots[i];
+      if (lot.consumedMicroUsd <= 0) continue;
+      const restore = Math.min(lot.consumedMicroUsd, remainingToRestore);
+      lot.consumedMicroUsd -= restore;
+      lot.remainingMicroUsd += restore;
+      remainingToRestore -= restore;
+    }
+
+    acct.balanceMicroUsd += refundAmount;
     acct.totalCalls = Math.max(0, acct.totalCalls - 1);
+
+    const paymentLedger = this.sharedRedeemedTxStore?.getPaymentLedger();
+    if (paymentLedger && refundAmount > 0) {
+      const entryNote = `Prepaid credit refund reversal for ${acct.keyPrefix}`;
+      paymentLedger.recordJournalEntry({
+        txGroupId: `credit_refund_${acct.keyHash.slice(0, 12)}_${Date.now()}_${randomBytes(4).toString("hex")}`,
+        note: entryNote,
+        entries: [
+          {
+            account: "revenue:api_usage",
+            direction: "DEBIT",
+            amountMicroUsd: refundAmount,
+            note: entryNote,
+          },
+          {
+            account: "liability:prepaid_credits",
+            direction: "CREDIT",
+            amountMicroUsd: refundAmount,
+            note: entryNote,
+          },
+        ],
+      });
+    }
+
     this.save();
+  }
+
+  getLiabilityReport(backingAssetMicroUsd?: number): CreditLiabilityReport {
+    let totalTopupsPrincipalMicroUsd = 0;
+    let totalPromoBonusMicroUsd = 0;
+    let totalConsumedMicroUsd = 0;
+    let outstandingLiabilityMicroUsd = 0;
+    let activeLotCount = 0;
+    let totalLotCount = 0;
+
+    for (const [keyHash, acct] of this.accounts.entries()) {
+      const lots = Array.isArray(acct.lots) ? acct.lots : hydrateAccountLots(acct, keyHash);
+      for (const lot of lots) {
+        totalTopupsPrincipalMicroUsd += lot.depositedMicroUsd;
+        totalPromoBonusMicroUsd += lot.bonusMicroUsd;
+        totalConsumedMicroUsd += lot.consumedMicroUsd;
+        outstandingLiabilityMicroUsd += lot.remainingMicroUsd;
+        totalLotCount += 1;
+        if (lot.remainingMicroUsd > 0) {
+          activeLotCount += 1;
+        }
+      }
+    }
+
+    const requiredReserveTargetKappa = REQUIRED_RESERVE_TARGET_KAPPA;
+    const requiredReserveMicroUsd = Math.ceil((outstandingLiabilityMicroUsd * 11) / 10);
+    const effectiveBackingAssetMicroUsd =
+      typeof backingAssetMicroUsd === "number" && Number.isFinite(backingAssetMicroUsd)
+        ? Math.max(0, Math.round(backingAssetMicroUsd))
+        : totalTopupsPrincipalMicroUsd;
+    const reserveRatioKappa =
+      outstandingLiabilityMicroUsd === 0
+        ? null
+        : Number((effectiveBackingAssetMicroUsd / outstandingLiabilityMicroUsd).toFixed(4));
+    const reserveHealthy =
+      outstandingLiabilityMicroUsd === 0
+        ? true
+        : effectiveBackingAssetMicroUsd >= requiredReserveMicroUsd;
+
+    return {
+      totalTopupsPrincipalMicroUsd,
+      totalPromoBonusMicroUsd,
+      totalConsumedMicroUsd,
+      outstandingLiabilityMicroUsd,
+      requiredReserveTargetKappa,
+      requiredReserveMicroUsd,
+      backingAssetMicroUsd: effectiveBackingAssetMicroUsd,
+      reserveRatioKappa,
+      reserveHealthy,
+      breakagePolicy: "ZERO_BREAKAGE_TARGET",
+      activeLotCount,
+      totalLotCount,
+      accountCount: this.accounts.size,
+    };
   }
 }
 

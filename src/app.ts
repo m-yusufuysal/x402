@@ -2887,6 +2887,7 @@ ${entries}
       schemaVersion: "1.0.0",
       generatedAt: new Date().toISOString(),
       ...paymentLedger.getReconciliationReport(),
+      creditLiability: creditStore.getLiabilityReport(),
     });
   });
 

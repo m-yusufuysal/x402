@@ -82,6 +82,19 @@ export interface FinalizePaymentResult {
   entryCount: number;
 }
 
+export interface RecordJournalEntryInput {
+  txGroupId?: string;
+  entries: LedgerEntryInput[];
+  note?: string;
+  paymentIdentity?: string | null;
+}
+
+export interface RecordJournalEntryResult {
+  ok: true;
+  txGroupId: string;
+  entryCount: number;
+}
+
 export interface ReconciliationStageSummary {
   count: number;
   amountMicroUsd: number;
@@ -402,20 +415,10 @@ export class PaymentLedger {
     return txn.immediate();
   }
 
-  finalizePayment(input: FinalizePaymentInput): FinalizePaymentResult {
-    const paymentIdentity = this.normalizeIdentity(input.paymentIdentity);
-    if (!paymentIdentity) {
-      throw new Error("[PaymentLedger] paymentIdentity must be non-empty");
-    }
-    const stage: ReconciliationStage = input.reconciliationStage ?? "authorized";
-    if (!VALID_STAGES.has(stage)) {
-      throw new Error(`[PaymentLedger] Invalid reconciliationStage: ${String(stage)}`);
-    }
-
-    const entries = input.entries;
+  private validateDoubleEntries(entries: LedgerEntryInput[], context: string): void {
     if (!Array.isArray(entries) || entries.length < 2) {
       throw new Error(
-        "[PaymentLedger] Double-entry violation: finalizePayment requires at least 2 ledger entries"
+        `[PaymentLedger] Double-entry violation: ${context} requires at least 2 ledger entries`
       );
     }
 
@@ -450,6 +453,20 @@ export class PaymentLedger {
         `[PaymentLedger] Double-entry imbalance: sum(DEBIT)=${debitSum} !== sum(CREDIT)=${creditSum}`
       );
     }
+  }
+
+  finalizePayment(input: FinalizePaymentInput): FinalizePaymentResult {
+    const paymentIdentity = this.normalizeIdentity(input.paymentIdentity);
+    if (!paymentIdentity) {
+      throw new Error("[PaymentLedger] paymentIdentity must be non-empty");
+    }
+    const stage: ReconciliationStage = input.reconciliationStage ?? "authorized";
+    if (!VALID_STAGES.has(stage)) {
+      throw new Error(`[PaymentLedger] Invalid reconciliationStage: ${String(stage)}`);
+    }
+
+    const entries = input.entries;
+    this.validateDoubleEntries(entries, "finalizePayment");
 
     const amountMicroUsd = Math.max(0, Math.round(input.amountMicroUsd));
     const txGroupId = input.txGroupId?.trim() || crypto.randomUUID();
@@ -518,6 +535,52 @@ export class PaymentLedger {
       return {
         ok: true,
         paymentIdentity,
+        txGroupId,
+        entryCount: entries.length,
+      };
+    });
+
+    return txn.immediate();
+  }
+
+  /**
+   * Records a standalone balanced double-entry journal transaction (e.g. prepaid
+   * credit consumption: DEBIT liability:prepaid_credits / CREDIT revenue:api_usage)
+   * without requiring a new `payment_claims` row.
+   */
+  recordJournalEntry(input: RecordJournalEntryInput): RecordJournalEntryResult {
+    const entries = input.entries;
+    this.validateDoubleEntries(entries, "recordJournalEntry");
+
+    const txGroupId = input.txGroupId?.trim() || crypto.randomUUID();
+    const paymentIdentity =
+      typeof input.paymentIdentity === "string" && input.paymentIdentity.trim().length > 0
+        ? this.normalizeIdentity(input.paymentIdentity)
+        : null;
+    const defaultNote =
+      typeof input.note === "string" && input.note.trim().length > 0 ? input.note.trim() : null;
+    const now = new Date().toISOString();
+
+    const insertEntry = this.db.prepare(
+      `INSERT INTO ledger_entries (
+        tx_group_id, payment_identity, account, direction, amount_micro_usd, created_at, note
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)`
+    );
+
+    const txn = this.db.transaction((): RecordJournalEntryResult => {
+      for (const entry of entries) {
+        insertEntry.run(
+          txGroupId,
+          paymentIdentity,
+          entry.account.trim(),
+          entry.direction,
+          entry.amountMicroUsd,
+          now,
+          entry.note ?? defaultNote
+        );
+      }
+      return {
+        ok: true,
         txGroupId,
         entryCount: entries.length,
       };
