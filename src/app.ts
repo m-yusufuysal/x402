@@ -980,6 +980,16 @@ export function createApp(options: CreateAppOptions): {
     res.status(200).type("text/plain; charset=utf-8").send(token);
   });
 
+  // Glama MCP Connector Ownership Claim Verification (must precede /mcp handler, no auth/redirect)
+  const glamaClaimPayload = {
+    $schema: "https://glama.ai/mcp/schemas/connector.json",
+    claim: process.env.GLAMA_CLAIM_TOKEN?.trim() || "glama_claim_ijLzTp4H0pTFffwDp39SD3rrvN2UYAnO",
+  };
+  app.get(["/mcp/.well-known/glama.json", "/.well-known/glama.json"], (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.status(200).json(glamaClaimPayload);
+  });
+
   // Hash-Chained Public Score–Outcome Ledger (HTML, JSON summary, JSON verifier)
   app.get("/ledger", (req: Request, res: Response) => {
     const limitRaw = Number(req.query.limit ?? 50);
