@@ -738,7 +738,8 @@ export function renderShell(params: {
         <small>x402</small>
       </a>
       <div class="nav-links">
-        <a href="/radar">Live Radar</a>
+        <a href="/radar" style="color:var(--matrix-glow);font-weight:700;">Live Radar</a>
+        <a href="/credits" style="color:var(--caramel-gold);font-weight:700;">Prepaid Credits</a>
         <a href="/trading-bots">Trading Bots</a>
         <a href="/directory">Directory</a>
         <a href="/docs">Docs</a>

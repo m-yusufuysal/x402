@@ -351,7 +351,6 @@ import {
 import {
   FEATURED_BASE_TOKENS,
   renderDirectoryHtml,
-  renderRadarHtml,
   renderTradingBotsHtml,
   renderDocsHtml,
   renderFaviconSvg,
@@ -359,6 +358,13 @@ import {
   renderTokenAuditPageHtml,
   renderTrustHtml,
 } from "./web.js";
+import {
+  RADAR_FEED_COST_MICRO_USD,
+  RADAR_FEED_PATH,
+  buildRadarFeed,
+  renderCreditsCheckoutHtml,
+  renderLiveRadarHtml,
+} from "./radar-ui.js";
 
 const EIP3009_TRANSFER_WITH_AUTH_TYPES = {
   TransferWithAuthorization: [
@@ -2445,7 +2451,13 @@ ${entries}
   app.get("/radar", (_req: Request, res: Response) => {
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Cache-Control", "public, max-age=60");
-    res.send(renderRadarHtml(config, recentFeed.list(20)));
+    res.send(renderLiveRadarHtml(config));
+  });
+
+  app.get("/credits", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=60");
+    res.send(renderCreditsCheckoutHtml(config));
   });
 
   app.get("/trading-bots", (_req: Request, res: Response) => {
@@ -2672,6 +2684,92 @@ ${entries}
   app.get("/api/v1/credits/plans", (_req: Request, res: Response) => {
     res.setHeader("Cache-Control", "public, max-age=300");
     res.json(buildCreditPlansPayload());
+  });
+
+  // Self-Serve Live Radar Aggregated Feed (Free top-2 server-side redacted preview; $0.002 X-API-Key or RapidAPI unlock)
+  app.get(RADAR_FEED_PATH, async (req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+
+    let unlocked = false;
+    let authMode: "free_preview" | "api_key" | "rapidapi" = "free_preview";
+    let authError: string | null = null;
+    let balanceMicroUsd: number | null = null;
+    let costMicroUsd = 0;
+    let chargedApiKey: string | null = null;
+
+    const rapidSecret = process.env.RAPIDAPI_PROXY_SECRET?.trim();
+    const providedRapidSecret = req.header("X-RapidAPI-Proxy-Secret")?.trim();
+    if (rapidSecret && providedRapidSecret) {
+      const a = Buffer.from(rapidSecret, "utf8");
+      const b = Buffer.from(providedRapidSecret, "utf8");
+      if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+        unlocked = true;
+        authMode = "rapidapi";
+      }
+    }
+
+    if (!unlocked) {
+      const providedXApiKey = req.header("X-API-Key")?.trim() || "";
+      const rawKey = extractApiKeyFromReq(req);
+      if (rawKey) {
+        const acct = creditStore.getAccount(rawKey);
+        if (!acct) {
+          authError = "INVALID_API_KEY";
+        } else if (acct.balanceMicroUsd < RADAR_FEED_COST_MICRO_USD) {
+          authError = "INSUFFICIENT_BALANCE";
+          balanceMicroUsd = acct.balanceMicroUsd;
+        } else {
+          const charged = creditStore.charge(rawKey, RADAR_FEED_COST_MICRO_USD);
+          if (charged.ok) {
+            unlocked = true;
+            authMode = "api_key";
+            balanceMicroUsd = charged.balanceMicroUsd;
+            costMicroUsd = RADAR_FEED_COST_MICRO_USD;
+            chargedApiKey = rawKey;
+          } else {
+            authError = "INSUFFICIENT_BALANCE";
+            balanceMicroUsd = charged.balanceMicroUsd;
+          }
+        }
+      } else if (providedXApiKey) {
+        authError = "INVALID_API_KEY";
+      }
+    }
+
+    let response: Awaited<ReturnType<typeof buildRadarFeed>>["response"];
+    let anyCategoryOk = false;
+    try {
+      const built = await buildRadarFeed({
+        unlocked,
+        authMode,
+        authError,
+        balanceMicroUsd,
+        costMicroUsd,
+        outboundFetch: options.outboundFetch,
+      });
+      response = built.response;
+      anyCategoryOk = built.anyCategoryOk;
+    } catch (err) {
+      if (chargedApiKey) {
+        creditStore.refund(chargedApiKey, RADAR_FEED_COST_MICRO_USD);
+      }
+      throw err;
+    }
+
+    if (chargedApiKey && !anyCategoryOk) {
+      creditStore.refund(chargedApiKey, RADAR_FEED_COST_MICRO_USD);
+      const refundedAcct = creditStore.getAccount(chargedApiKey);
+      response.costUsd = "$0.000";
+      response.balanceUsd = refundedAcct
+        ? Number((refundedAcct.balanceMicroUsd / 1_000_000).toFixed(6))
+        : response.balanceUsd;
+    }
+
+    if (response.balanceUsd !== null) {
+      res.setHeader("X-BaseGuard-Credits-Remaining-Usd", response.balanceUsd.toFixed(6));
+    }
+    res.setHeader("X-Oracle-Latency-Ms", String(response.latencyMs));
+    res.status(200).json(response);
   });
 
   app.post("/api/v1/credits/quote", (req: Request, res: Response) => {

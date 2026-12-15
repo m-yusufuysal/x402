@@ -6929,4 +6929,344 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       rmSync(revTempDir, { recursive: true, force: true });
     }
   }, 30_000);
+
+  it("serves self-serve /radar + /credits HTML with zero vendor leaks and enforces server-side paywall + $0.002 X-API-Key deduction on GET /api/v1/radar/feed", async () => {
+    const radarTempDir = mkdtempSync(join(tmpdir(), "baseguard-radar-ui-"));
+    const prevRapidSecret = process.env.RAPIDAPI_PROXY_SECRET;
+    process.env.RAPIDAPI_PROXY_SECRET = "radar-rapid-secret-test-99";
+    let failAllUpstreams = false;
+
+    const mockOutboundFetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (failAllUpstreams) {
+        return new Response("upstream down", { status: 503 });
+      }
+      // 1) Polymarket Gamma markets (5 actionable binary surebets)
+      if (url.includes("gamma-api.polymarket.com/markets")) {
+        const markets = [
+          { id: "m1", question: "Will BTC close above $120k this month?", slug: "btc-120k", outcomePrices: JSON.stringify(["0.42", "0.50"]), liquidity: 95000, volume24hr: 42000 },
+          { id: "m2", question: "Will ETH ETF net inflows exceed $1B?", slug: "eth-etf-1b", outcomePrices: JSON.stringify(["0.44", "0.50"]), liquidity: 80000, volume24hr: 31000 },
+          { id: "m3", question: "SECRET_LOCKED_POLY_ROW_3: SOL flips BNB?", slug: "sol-bnb", outcomePrices: JSON.stringify(["0.45", "0.50"]), liquidity: 65000, volume24hr: 22000 },
+          { id: "m4", question: "SECRET_LOCKED_POLY_ROW_4: Base TVL hits $20B?", slug: "base-tvl-20b", outcomePrices: JSON.stringify(["0.46", "0.50"]), liquidity: 55000, volume24hr: 18000 },
+          { id: "m5", question: "SECRET_LOCKED_POLY_ROW_5: Fed cuts 50bps?", slug: "fed-50bps", outcomePrices: JSON.stringify(["0.47", "0.50"]), liquidity: 45000, volume24hr: 15000 },
+        ];
+        return new Response(JSON.stringify(markets), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      // 2) RSS catalysts (5 items, including vendor-name test & secret locked row markers)
+      if (url.includes("coindesk.com") || url.includes("cointelegraph.com")) {
+        const rss = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>
+          <item><title>Major BTC Spot ETF Inflow Surge Breaks Record - CoinDesk</title><description>BTC institutional demand accelerates across major venues.</description><pubDate>Tue, 15 Dec 2026 07:00:00 GMT</pubDate></item>
+          <item><title>ETH Staking Upgrade Approved by Core Developers</title><description>ETH validator throughput increases 3x on mainnet.</description><pubDate>Tue, 15 Dec 2026 06:45:00 GMT</pubDate></item>
+          <item><title>SECRET_LOCKED_CATALYST_ROW_3: SOL Treasury Allocation Announced</title><description>SOL liquidity expands on Cointelegraph report.</description><pubDate>Tue, 15 Dec 2026 06:30:00 GMT</pubDate></item>
+          <item><title>SECRET_LOCKED_CATALYST_ROW_4: XRP Settlement Corridor Launches</title><description>XRP cross-border rails go live.</description><pubDate>Tue, 15 Dec 2026 06:15:00 GMT</pubDate></item>
+          <item><title>SECRET_LOCKED_CATALYST_ROW_5: AVAX Institutional Subnet Live</title><description>AVAX tokenized fund settles on-chain.</description><pubDate>Tue, 15 Dec 2026 06:00:00 GMT</pubDate></item>
+        </channel></rss>`;
+        return new Response(rss, {
+          status: 200,
+          headers: { "Content-Type": "application/rss+xml" },
+        });
+      }
+      // 3) OKX Perp Funding / OI / Ticker (SWAP)
+      if (url.includes("okx.com/api/v5/public/funding-rate")) {
+        const symMatch = url.match(/instId=([A-Z0-9]+)-USDT-SWAP/i);
+        const sym = (symMatch?.[1] || "BTC").toUpperCase();
+        const rateMap: Record<string, string> = {
+          BTC: "0.0008",
+          ETH: "0.0007",
+          SOL: "0.0006",
+          DOGE: "0.0005",
+          XRP: "0.0004",
+          BNB: "0.0003",
+          AVAX: "0.0002",
+          SUI: "0.0001",
+        };
+        return new Response(
+          JSON.stringify({ data: [{ fundingRate: rateMap[sym] || "0.0002" }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.includes("okx.com/api/v5/public/open-interest")) {
+        return new Response(
+          JSON.stringify({ data: [{ oiCcy: "12000" }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.includes("okx.com/api/v5/market/ticker") && url.includes("-SWAP")) {
+        return new Response(
+          JSON.stringify({ data: [{ last: "100", open24h: "95", high24h: "104", low24h: "94" }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      // 4) CEX Spot venues (Binance, Coinbase, OKX spot, Bybit)
+      const basePrices: Record<string, number> = {
+        BTC: 95000,
+        ETH: 3500,
+        SOL: 210,
+        BNB: 680,
+        XRP: 2.4,
+        DOGE: 0.35,
+        AVAX: 44,
+        SUI: 4.2,
+      };
+      const spreadFactors: Record<string, number> = {
+        BTC: 1.004,
+        ETH: 1.0035,
+        SOL: 1.003,
+        BNB: 1.0025,
+        XRP: 1.002,
+        DOGE: 1.0018,
+        AVAX: 1.0015,
+        SUI: 1.0012,
+      };
+      if (url.includes("api.binance.com/api/v3/ticker/bookTicker")) {
+        const m = url.match(/symbol=([A-Z0-9]+)USDT/i);
+        const sym = (m?.[1] || "BTC").toUpperCase();
+        const p = basePrices[sym] || 100;
+        return new Response(
+          JSON.stringify({ bidPrice: String(p), askPrice: String(p) }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.includes("api.exchange.coinbase.com/products/")) {
+        const m = url.match(/products\/([A-Z0-9]+)-USD/i);
+        const sym = (m?.[1] || "BTC").toUpperCase();
+        const p = (basePrices[sym] || 100) * (spreadFactors[sym] || 1.002);
+        return new Response(
+          JSON.stringify({ price: String(p), bid: String(p), ask: String(p), volume: "5000" }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.includes("okx.com/api/v5/market/ticker")) {
+        const m = url.match(/instId=([A-Z0-9]+)-USDT/i);
+        const sym = (m?.[1] || "BTC").toUpperCase();
+        const p = (basePrices[sym] || 100) * 1.001;
+        return new Response(
+          JSON.stringify({ data: [{ last: String(p), bidPx: String(p), askPx: String(p), volCcy24h: "1000000" }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.includes("api.bybit.com/v5/market/tickers")) {
+        const m = url.match(/symbol=([A-Z0-9]+)USDT/i);
+        const sym = (m?.[1] || "BTC").toUpperCase();
+        const p = (basePrices[sym] || 100) * 1.0005;
+        return new Response(
+          JSON.stringify({ result: { list: [{ lastPrice: String(p), bid1Price: String(p), ask1Price: String(p), turnover24h: "800000" }] } }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response("not mocked", { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const radarFac = await startLocalFacilitator();
+    const radarConfig = loadConfig({
+      PORT: "0",
+      X402_PAY_TO: "0x1111111111111111111111111111111111111111",
+      X402_NETWORK: "base-sepolia",
+      FACILITATOR_URL: radarFac.url,
+      PUBLIC_BASE_URL: "http://127.0.0.1:0",
+      ORACLE_CACHE_TTL_MS: "0",
+      METRICS_LOG_PATH: join(radarTempDir, "telemetry.jsonl"),
+    });
+    const { app: radarApp, creditStore: radarCreditStore } = createApp({
+      config: radarConfig,
+      inspector: createMockInspector(),
+      outboundFetch: mockOutboundFetch,
+    });
+    const radarServer = radarApp.listen(0, "127.0.0.1");
+    await new Promise<void>((r) => radarServer.once("listening", r));
+    const radarAddr = radarServer.address() as AddressInfo;
+    const radarUrl = `http://127.0.0.1:${radarAddr.port}`;
+
+    try {
+      const forbiddenVendors = /dexscreener|goplus|honeypot\.is|blockscout|coindesk|cointelegraph/i;
+
+      // 1. GET /radar, GET /credits, and homepage nav links return 200 OK with zero vendor leaks
+      const [homeRes, radarPageRes, creditsPageRes] = await Promise.all([
+        fetch(`${radarUrl}/`, { headers: { Accept: "text/html" } }),
+        fetch(`${radarUrl}/radar`, { headers: { Accept: "text/html" } }),
+        fetch(`${radarUrl}/credits`, { headers: { Accept: "text/html" } }),
+      ]);
+      expect(homeRes.status).toBe(200);
+      expect(radarPageRes.status).toBe(200);
+      expect(creditsPageRes.status).toBe(200);
+
+      const homeHtml = await homeRes.text();
+      const radarHtml = await radarPageRes.text();
+      const creditsHtml = await creditsPageRes.text();
+
+      expect(homeHtml).toContain('href="/radar"');
+      expect(homeHtml).toContain('href="/credits"');
+
+      expect(radarHtml).toContain("CEX Arbitrage");
+      expect(radarHtml).toContain("Perp Funding &amp; Liquidations");
+      expect(radarHtml).toContain("Polymarket Arbitrage");
+      expect(radarHtml).toContain("Breaking Crypto Catalysts");
+      expect(radarHtml).toContain('href="/credits"');
+      expect(radarHtml).toContain("https://t.me/BaseGuardRadarBot");
+      expect(radarHtml).not.toMatch(forbiddenVendors);
+
+      expect(creditsHtml).toContain("$10");
+      expect(creditsHtml).toContain("$10.50");
+      expect(creditsHtml).toContain("$25");
+      expect(creditsHtml).toContain("$27.50");
+      expect(creditsHtml).toContain("$50");
+      expect(creditsHtml).toContain("$57.50");
+      expect(creditsHtml).toContain("personal_sign");
+      expect(creditsHtml).toContain("BaseGuard Credit Topup:");
+      expect(creditsHtml).toContain("/api/v1/credits/topup");
+      expect(creditsHtml).not.toMatch(forbiddenVendors);
+
+      // 2. Unauthenticated GET /api/v1/radar/feed returns unlocked: false, <= 2 items per category, and NEVER leaks locked rows
+      const freeRes = await fetch(`${radarUrl}/api/v1/radar/feed`);
+      expect(freeRes.status).toBe(200);
+      const freeText = await freeRes.text();
+      expect(freeText).not.toMatch(forbiddenVendors);
+      expect(freeText).not.toContain("SECRET_LOCKED_POLY_ROW_3");
+      expect(freeText).not.toContain("SECRET_LOCKED_CATALYST_ROW_3");
+
+      const freeJson = JSON.parse(freeText) as {
+        unlocked: boolean;
+        authMode: string;
+        categories: Record<string, { items: unknown[]; lockedCount: number; totalAvailable: number }>;
+      };
+      expect(freeJson.unlocked).toBe(false);
+      expect(freeJson.authMode).toBe("free_preview");
+      for (const catKey of ["cexArb", "perpLiquidations", "polymarketArb", "catalysts"]) {
+        expect(freeJson.categories[catKey].items.length).toBeLessThanOrEqual(2);
+        expect(freeJson.categories[catKey].items.length).toBe(2);
+        expect(freeJson.categories[catKey].lockedCount).toBeGreaterThan(0);
+      }
+
+      // 3. Invalid X-API-Key remains locked with authError = INVALID_API_KEY
+      const badKeyRes = await fetch(`${radarUrl}/api/v1/radar/feed`, {
+        headers: { "X-API-Key": "bg_live_nonexistent_key_12345" },
+      });
+      expect(badKeyRes.status).toBe(200);
+      const badKeyJson = (await badKeyRes.json()) as {
+        unlocked: boolean;
+        authError: string | null;
+        categories: Record<string, { items: unknown[] }>;
+      };
+      expect(badKeyJson.unlocked).toBe(false);
+      expect(badKeyJson.authError).toBe("INVALID_API_KEY");
+      expect(badKeyJson.categories.cexArb.items.length).toBe(2);
+
+      // 4. Funded X-API-Key unlocks all items (up to 8 per category) and deducts $0.002 (2,000 micro-USD)
+      const minted = radarCreditStore.redeemDeposit({
+        txHash: "0x" + "a1".repeat(32),
+        depositedMicroUsd: 10_000_000, // $10 -> $10.50 (+5% = 10,500,000 micro-USD)
+      });
+      const initialBalance = minted.balanceMicroUsd;
+      expect(initialBalance).toBe(10_500_000);
+
+      const proRes = await fetch(`${radarUrl}/api/v1/radar/feed`, {
+        headers: { "X-API-Key": minted.apiKey },
+      });
+      expect(proRes.status).toBe(200);
+      const proText = await proRes.text();
+      expect(proText).not.toMatch(forbiddenVendors);
+      const proJson = JSON.parse(proText) as {
+        unlocked: boolean;
+        authMode: string;
+        costUsd: string;
+        balanceUsd: number;
+        categories: Record<string, { items: unknown[]; lockedCount: number }>;
+      };
+      expect(proJson.unlocked).toBe(true);
+      expect(proJson.authMode).toBe("api_key");
+      expect(proJson.costUsd).toBe("$0.002");
+      expect(proJson.categories.cexArb.items.length).toBe(8);
+      expect(proJson.categories.perpLiquidations.items.length).toBe(8);
+      expect(proJson.categories.polymarketArb.items.length).toBe(5);
+      expect(proJson.categories.catalysts.items.length).toBe(5);
+      for (const catKey of ["cexArb", "perpLiquidations", "polymarketArb", "catalysts"]) {
+        expect(proJson.categories[catKey].lockedCount).toBe(0);
+      }
+
+      const afterAcct = radarCreditStore.getAccount(minted.apiKey);
+      expect(afterAcct?.balanceMicroUsd).toBe(initialBalance - 2_000);
+      expect(proJson.balanceUsd).toBeCloseTo((initialBalance - 2_000) / 1_000_000, 6);
+
+      // 5. Valid X-RapidAPI-Proxy-Secret unlocks full feed without charging any API key
+      const rapidRes = await fetch(`${radarUrl}/api/v1/radar/feed`, {
+        headers: { "X-RapidAPI-Proxy-Secret": "radar-rapid-secret-test-99" },
+      });
+      expect(rapidRes.status).toBe(200);
+      const rapidJson = (await rapidRes.json()) as {
+        unlocked: boolean;
+        authMode: string;
+        costUsd: string;
+        categories: Record<string, { items: unknown[]; lockedCount: number }>;
+      };
+      expect(rapidJson.unlocked).toBe(true);
+      expect(rapidJson.authMode).toBe("rapidapi");
+      expect(rapidJson.costUsd).toBe("$0.000");
+      expect(rapidJson.categories.cexArb.items.length).toBe(8);
+      expect(rapidJson.categories.polymarketArb.lockedCount).toBe(0);
+
+      // 6. Paid-on-Proof: if all 4 upstreams fail, the $0.002 charge is refunded
+      failAllUpstreams = true;
+      const beforeFailBal = radarCreditStore.getAccount(minted.apiKey)!.balanceMicroUsd;
+      const failRes = await fetch(`${radarUrl}/api/v1/radar/feed`, {
+        headers: { "X-API-Key": minted.apiKey },
+      });
+      expect(failRes.status).toBe(200);
+      const failJson = (await failRes.json()) as { costUsd: string };
+      expect(failJson.costUsd).toBe("$0.000");
+      expect(radarCreditStore.getAccount(minted.apiKey)!.balanceMicroUsd).toBe(beforeFailBal);
+      failAllUpstreams = false;
+
+      // 7. Concurrent GET /api/v1/radar/feed on a key with exactly $0.002 (2,000 micro-USD):
+      //    exactly 1 request unlocks and charges $0.002; the second gets INSUFFICIENT_BALANCE (no over-debit)
+      const exactKey = radarCreditStore.redeemDeposit({
+        txHash: "0x" + "b2".repeat(32),
+        depositedMicroUsd: 2_000, // $0.002 exact
+      });
+      expect(exactKey.balanceMicroUsd).toBe(2_000);
+      const [c1Res, c2Res] = await Promise.all([
+        fetch(`${radarUrl}/api/v1/radar/feed`, { headers: { "X-API-Key": exactKey.apiKey } }),
+        fetch(`${radarUrl}/api/v1/radar/feed`, { headers: { "X-API-Key": exactKey.apiKey } }),
+      ]);
+      expect(c1Res.status).toBe(200);
+      expect(c2Res.status).toBe(200);
+      const c1 = (await c1Res.json()) as { unlocked: boolean; authError: string | null; categories: { cexArb: { items: unknown[] } } };
+      const c2 = (await c2Res.json()) as { unlocked: boolean; authError: string | null; categories: { cexArb: { items: unknown[] } } };
+      expect([c1.unlocked, c2.unlocked].filter(Boolean).length).toBe(1);
+      const lockedOne = c1.unlocked ? c2 : c1;
+      expect(lockedOne.authError).toBe("INSUFFICIENT_BALANCE");
+      expect(lockedOne.categories.cexArb.items.length).toBe(2);
+      expect(radarCreditStore.getAccount(exactKey.apiKey)!.balanceMicroUsd).toBe(0);
+
+      // 8. Dust-balance key ($0.001 < $0.002) stays locked with INSUFFICIENT_BALANCE and reports remaining balance header
+      const dustKey = radarCreditStore.redeemDeposit({
+        txHash: "0x" + "c3".repeat(32),
+        depositedMicroUsd: 1_000, // $0.001
+      });
+      const dustRes = await fetch(`${radarUrl}/api/v1/radar/feed`, {
+        headers: { "X-API-Key": dustKey.apiKey },
+      });
+      expect(dustRes.status).toBe(200);
+      expect(dustRes.headers.get("x-baseguard-credits-remaining-usd")).toBe("0.001000");
+      const dustJson = (await dustRes.json()) as {
+        unlocked: boolean;
+        authError: string | null;
+        balanceUsd: number;
+        categories: { cexArb: { items: unknown[] } };
+      };
+      expect(dustJson.unlocked).toBe(false);
+      expect(dustJson.authError).toBe("INSUFFICIENT_BALANCE");
+      expect(dustJson.balanceUsd).toBeCloseTo(0.001, 6);
+      expect(dustJson.categories.cexArb.items.length).toBe(2);
+      expect(radarCreditStore.getAccount(dustKey.apiKey)!.balanceMicroUsd).toBe(1_000);
+    } finally {
+      if (prevRapidSecret === undefined) delete process.env.RAPIDAPI_PROXY_SECRET;
+      else process.env.RAPIDAPI_PROXY_SECRET = prevRapidSecret;
+      await new Promise<void>((r) => radarServer.close(() => r()));
+      await radarFac.close();
+      rmSync(radarTempDir, { recursive: true, force: true });
+    }
+  }, 30_000);
 });
