@@ -1,0 +1,26 @@
+# Glama MCP servers (stdio) image — NOT used by Railway.
+# Railway production build is pinned in railway.json to ./Dockerfile,
+# whose CMD runs the HTTP API (dist/server.js). Glama's servers
+# directory instead builds/runs the MCP server over stdio and sends
+# initialize + tools/list, so this image's CMD is dist/mcp-server.js.
+# No secrets are required to start or list tools.
+FROM node:20-alpine AS builder
+WORKDIR /app
+# Native build toolchain for better-sqlite3 compilation on Alpine
+RUN apk add --no-cache python3 make g++
+COPY package.json package-lock.json* ./
+RUN npm ci || npm install
+COPY tsconfig.json ./
+COPY src ./src
+RUN npm run build && npm prune --omit=dev
+
+FROM node:20-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+COPY package.json package-lock.json* ./
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/dist ./dist
+USER appuser
+# stdio MCP transport: no port, no healthcheck.
+CMD ["node", "dist/mcp-server.js"]
