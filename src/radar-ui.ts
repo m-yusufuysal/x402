@@ -41,7 +41,9 @@ export interface RadarCategoryPayload<T> {
   ok: boolean;
   items: T[];
   totalAvailable: number;
+  lockedTopCount: number;
   lockedCount: number;
+  dataAgeMs?: number;
 }
 
 export interface RadarFeedResponse {
@@ -77,18 +79,41 @@ function escapeHtml(input: string): string {
     .replace(/'/g, "&#39;");
 }
 
-function redactCategory<T>(
+function sanitizeRadarCopy(text: string): string {
+  return text
+    .replace(/\block\s*\$/gi, "indicative $")
+    .replace(/\bsurebets?\b/gi, "pricing dislocation")
+    .replace(/\bactionable\s+arb\b/gi, "indicative spread");
+}
+
+export function redactCategory<T>(
   allItems: T[],
   ok: boolean,
-  unlocked: boolean
+  unlocked: boolean,
+  dataAgeMs?: number
 ): RadarCategoryPayload<T> {
   const capped = allItems.slice(0, RADAR_UNLOCKED_LIMIT);
+  const ageField = typeof dataAgeMs === "number" && Number.isFinite(dataAgeMs) ? { dataAgeMs } : {};
   if (unlocked) {
     return {
       ok,
       items: capped,
       totalAvailable: capped.length,
+      lockedTopCount: 0,
       lockedCount: 0,
+      ...ageField,
+    };
+  }
+  if (capped.length >= 3) {
+    const lockedTopCount = RADAR_FREE_PREVIEW_LIMIT;
+    const visible = capped.slice(lockedTopCount, lockedTopCount + RADAR_FREE_PREVIEW_LIMIT);
+    return {
+      ok,
+      items: visible,
+      totalAvailable: capped.length,
+      lockedTopCount,
+      lockedCount: Math.max(0, capped.length - visible.length),
+      ...ageField,
     };
   }
   const visible = capped.slice(0, RADAR_FREE_PREVIEW_LIMIT);
@@ -96,7 +121,9 @@ function redactCategory<T>(
     ok,
     items: visible,
     totalAvailable: capped.length,
+    lockedTopCount: 0,
     lockedCount: Math.max(0, capped.length - visible.length),
+    ...ageField,
   };
 }
 
@@ -156,23 +183,38 @@ export async function buildRadarFeed(params: {
   let perpItems: PerpLiquidationSignal[] = [];
   let perpOk = false;
   if (perpSettled.status === "fulfilled") {
-    perpItems = perpSettled.value.signals ?? [];
+    perpItems = (perpSettled.value.signals ?? []).map((s) => ({
+      ...s,
+      actionableSignal: sanitizeRadarCopy(s.actionableSignal),
+    }));
     perpOk = true;
   }
 
   let polyItems: PolymarketArbOpportunity[] = [];
   let polyOk = false;
   if (polySettled.status === "fulfilled") {
-    polyItems = polySettled.value.opportunities ?? [];
+    polyItems = (polySettled.value.opportunities ?? []).map((p) => ({
+      ...p,
+      actionableStrategy: sanitizeRadarCopy(p.actionableStrategy),
+    }));
     polyOk = true;
   }
 
   let catalystItems: CryptoCatalystItem[] = [];
   let catOk = false;
+  let catAgeMs = 0;
   if (catSettled.status === "fulfilled") {
     catalystItems = catSettled.value.catalysts ?? [];
+    catAgeMs = catSettled.value.dataAgeMs ?? 0;
     catOk = true;
   }
+
+  const cexAgeMs =
+    cexItems.length > 0 ? Math.max(...cexItems.map((i) => i.dataAgeMs ?? 0)) : 0;
+  const perpAgeMs =
+    perpSettled.status === "fulfilled" && perpSettled.value.cacheHit ? 1000 : 0;
+  const polyAgeMs =
+    polySettled.status === "fulfilled" && polySettled.value.cacheHit ? 1000 : 0;
 
   const anyCategoryOk = cexOk || perpOk || polyOk || catOk;
   const response: RadarFeedResponse = {
@@ -193,10 +235,10 @@ export async function buildRadarFeed(params: {
       refreshCostUsd: "$0.002",
     },
     categories: {
-      cexArb: redactCategory(cexItems, cexOk, params.unlocked),
-      perpLiquidations: redactCategory(perpItems, perpOk, params.unlocked),
-      polymarketArb: redactCategory(polyItems, polyOk, params.unlocked),
-      catalysts: redactCategory(catalystItems, catOk, params.unlocked),
+      cexArb: redactCategory(cexItems, cexOk, params.unlocked, cexAgeMs),
+      perpLiquidations: redactCategory(perpItems, perpOk, params.unlocked, perpAgeMs),
+      polymarketArb: redactCategory(polyItems, polyOk, params.unlocked, polyAgeMs),
+      catalysts: redactCategory(catalystItems, catOk, params.unlocked, catAgeMs),
     },
     latencyMs: Date.now() - t0,
     timestamp: new Date().toISOString(),
@@ -454,15 +496,22 @@ function renderAppShell(params: {
         <a href="/docs">API Docs</a>
         <a href="/guides">Guides</a>
         <a href="/trust">Trust</a>
+        <a href="/security-audit">Security Audit</a>
+        <a href="/methodology">Methodology</a>
         <a href="/">Home</a>
       </div>
     </nav>
     ${params.bodyHtml}
     <footer>
-      <div>BASEGUARD AUTONOMOUS TRADING &amp; RISK INFRASTRUCTURE // BASE MAINNET</div>
+      <div>
+        <div>BASEGUARD AUTONOMOUS TRADING &amp; RISK INFRASTRUCTURE // BASE MAINNET</div>
+        <div style="font-size:0.74rem;color:var(--muted-sage);margin-top:4px;">Informational market telemetry only — not financial advice or guaranteed executable arbitrage.</div>
+      </div>
       <div>
         <a href="/radar">Live Radar</a> ·
         <a href="/credits">Prepaid Credits</a> ·
+        <a href="/security-audit">Security Audit</a> ·
+        <a href="/methodology">Methodology</a> ·
         <a href="${TELEGRAM_RADAR_BOT_URL}" target="_blank" rel="noopener noreferrer">Telegram Pro Bot</a> ·
         <a href="/docs">Docs</a>
       </div>
@@ -629,9 +678,9 @@ export function renderLiveRadarHtml(config: AppConfig): string {
   const bodyHtml = `
     <section class="hero-bar">
       <div>
-        <span id="access-pill" class="pill pill-gold">FREE PREVIEW · TOP 2 SIGNALS / TAB</span>
+        <span id="access-pill" class="pill pill-gold">FREE PREVIEW · TOP #1–#2 LOCKED</span>
         <h1>BaseGuard <em>Live Alpha Radar</em></h1>
-        <p class="hero-sub">Real-time cross-exchange spreads, perpetual funding &amp; liquidation clusters, Polymarket mispricings, and breaking crypto catalysts. Unlock all 8 rows per tab with a Prepaid API Key ($0.002/refresh).</p>
+        <p class="hero-sub">Real-time indicative cross-exchange bid/ask spreads, estimated perpetual funding &amp; liquidation clusters, prediction market pricing dislocations, and crypto catalysts. <strong>$0.002/refresh deducted when unlocked with API Key</strong>.</p>
       </div>
       <div class="hero-actions">
         <a class="btn btn-primary" href="/credits">Get Prepaid API Key (+15% Bonus)</a>
@@ -641,11 +690,12 @@ export function renderLiveRadarHtml(config: AppConfig): string {
 
     <section class="card control-bar">
       <div class="key-group">
-        <input id="api-key-input" class="input" type="password" autocomplete="off" placeholder="Paste bg_live_... API Key to unlock all rows" aria-label="BaseGuard Prepaid API Key" />
+        <input id="api-key-input" class="input" type="password" autocomplete="off" placeholder="Paste bg_live_... API Key to unlock Top #1–#2 &amp; all rows ($0.002/refresh)" aria-label="BaseGuard Prepaid API Key" />
         <button id="unlock-btn" class="btn btn-primary" type="button">Unlock Pro</button>
         <button id="clear-key-btn" class="btn btn-ghost" type="button" style="display:none;">Clear Key</button>
       </div>
       <div class="meta-group">
+        <span class="pill pill-gold" style="font-size:0.66rem;">$0.002/refresh deducted when unlocked with API Key</span>
         <span id="balance-badge"></span>
         <span id="updated-at">Loading live feed...</span>
         <button id="refresh-btn" class="btn btn-ghost" type="button">Refresh</button>
@@ -675,9 +725,9 @@ export function renderLiveRadarHtml(config: AppConfig): string {
 
     <section id="paywall-banner" class="paywall-banner" style="display:none;">
       <div>
-        <strong style="color:#f6d58c;font-family:var(--font-mono);">ROWS 3-8 SERVER-SIDE LOCKED IN FREE PREVIEW</strong>
+        <strong style="color:#f6d58c;font-family:var(--font-mono);">TOP #1–#2 HIGHEST-RANKED SIGNALS LOCKED IN FREE PREVIEW</strong>
         <div style="font-size:0.86rem;color:var(--mint-cream);margin-top:4px;">
-          Top up a self-serve Base USDC Prepaid API Key ($10/+5%, $25/+10%, $50/+15%) to unlock all 8 live rows per tab at $0.002/refresh, or subscribe on Telegram Pro for instant push alerts.
+          Top up a self-serve Base USDC Prepaid API Key ($10/+5%, $25/+10%, $50/+15%) to unlock Top #1–#2 and all 8 live rows per tab ($0.002/refresh deducted when unlocked with API Key), or subscribe on Telegram Pro for instant push alerts.
         </div>
       </div>
       <div class="hero-actions">
@@ -746,9 +796,17 @@ export function renderLiveRadarHtml(config: AppConfig): string {
         } catch (_) {}
       }
 
-      function renderLockedCards(count) {
+      function fmtAge(ms) {
+        const n = Number(ms);
+        if (!Number.isFinite(n) || n < 0) return "0ms";
+        if (n < 1000) return Math.round(n) + "ms";
+        return (n / 1000).toFixed(1) + "s";
+      }
+
+      function renderLockedCards(count, startRank, isTopLock) {
         let html = "";
         for (let i = 0; i < count; i++) {
+          const rank = startRank + i;
           html += '<article class="locked-card">'
             + '<div class="locked-skeleton" aria-hidden="true">'
             + '<div class="skel-bar w60"></div>'
@@ -757,9 +815,9 @@ export function renderLiveRadarHtml(config: AppConfig): string {
             + '<div class="skel-bar w85"></div>'
             + '</div>'
             + '<div class="locked-overlay">'
-            + '<span class="pill pill-gold">PRO SIGNAL LOCKED</span>'
-            + '<strong>Unlock Row #' + (i + 3) + '</strong>'
-            + '<span>Redacted server-side in free preview. Unlock with X-API-Key ($0.002) or Telegram Pro.</span>'
+            + '<span class="pill pill-gold">' + (isTopLock ? 'TOP #' + rank + ' PRO SIGNAL LOCKED' : 'PRO SIGNAL LOCKED') + '</span>'
+            + '<strong>Unlock Rank #' + rank + '</strong>'
+            + '<span>Redacted server-side in free preview. Unlock with X-API-Key ($0.002/refresh) or Telegram Pro.</span>'
             + '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:4px;">'
             + '<a class="btn btn-primary" href="/credits" style="padding:6px 11px;font-size:0.72rem;">Get API Key</a>'
             + '<a class="btn btn-gold" href="' + esc(TELEGRAM_URL) + '" target="_blank" rel="noopener noreferrer" style="padding:6px 11px;font-size:0.72rem;">Telegram Pro</a>'
@@ -774,46 +832,57 @@ export function renderLiveRadarHtml(config: AppConfig): string {
         return '<article class="signal-card">'
           + '<div class="signal-top">'
           + '<div><div class="signal-title">' + esc(item.symbol) + ' / USD</div>'
-          + '<span class="pill ' + netClass + '">' + (item.actionableArb ? "ACTIONABLE ARB" : "LIVE SPREAD") + '</span></div>'
+          + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">'
+          + '<span class="pill ' + netClass + '">' + (item.actionableArb ? "PRICING DISLOCATION" : "INDICATIVE SPREAD") + '</span>'
+          + '<span class="pill pill-gold">AGE ' + esc(fmtAge(item.dataAgeMs)) + '</span>'
+          + '</div></div>'
           + '<div class="signal-metric">' + Number(item.spreadBps).toFixed(2) + ' bps</div>'
           + '</div>'
           + '<div class="signal-kv">'
-          + '<div><span class="k">Best Buy</span><span class="v">' + esc(item.bestBuyVenue) + ' · ' + fmtUsd(item.bestBuyPriceUsd) + '</span></div>'
-          + '<div><span class="k">Best Sell</span><span class="v">' + esc(item.bestSellVenue) + ' · ' + fmtUsd(item.bestSellPriceUsd) + '</span></div>'
-          + '<div><span class="k">Net After Fees</span><span class="v">' + Number(item.estimatedNetBpsAfterFees).toFixed(2) + ' bps</span></div>'
+          + '<div><span class="k">Best Buy (Ask)</span><span class="v">' + esc(item.bestBuyVenue) + ' · ' + fmtUsd(item.bestBuyPriceUsd) + '</span></div>'
+          + '<div><span class="k">Best Sell (Bid)</span><span class="v">' + esc(item.bestSellVenue) + ' · ' + fmtUsd(item.bestSellPriceUsd) + '</span></div>'
+          + '<div><span class="k">Est. Net After Fees</span><span class="v">' + Number(item.estimatedNetBpsAfterFees).toFixed(2) + ' bps</span></div>'
           + '<div><span class="k">Venues Tracked</span><span class="v">' + esc(item.venueCount) + ' exchanges</span></div>'
           + '</div>'
           + '</article>';
       }
 
-      function renderPerpCard(item) {
+      function renderPerpCard(item, catAgeMs) {
         const pillClass = item.liquidationRiskScore >= 65 ? "pill-red" : item.liquidationRiskScore >= 40 ? "pill-gold" : "pill-green";
         return '<article class="signal-card">'
           + '<div class="signal-top">'
           + '<div><div class="signal-title">' + esc(item.symbol) + '-USDT-SWAP</div>'
-          + '<span class="pill ' + pillClass + '">' + esc(item.squeezeDirection) + ' · RISK ' + esc(item.liquidationRiskScore) + '/100</span></div>'
+          + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">'
+          + '<span class="pill ' + pillClass + '">' + esc(item.squeezeDirection) + ' · RISK ' + esc(item.liquidationRiskScore) + '/100</span>'
+          + '<span class="pill pill-gold">ESTIMATED CLUSTER</span>'
+          + '<span class="pill pill-gold">AGE ' + esc(fmtAge(catAgeMs)) + '</span>'
+          + '</div></div>'
           + '<div class="signal-metric">' + Number(item.annualizedAprPct).toFixed(1) + '% APR</div>'
           + '</div>'
           + '<div class="signal-kv">'
           + '<div><span class="k">Price (24h)</span><span class="v">' + fmtUsd(item.priceUsd) + ' (' + Number(item.change24hPct).toFixed(2) + '%)</span></div>'
           + '<div><span class="k">Open Interest</span><span class="v">' + fmtUsd(item.openInterestUsd) + '</span></div>'
-          + '<div><span class="k">Long Liq Cluster</span><span class="v">' + fmtUsd(item.longLiqClusterPriceUsd) + '</span></div>'
-          + '<div><span class="k">Short Liq Cluster</span><span class="v">' + fmtUsd(item.shortLiqClusterPriceUsd) + '</span></div>'
+          + '<div><span class="k">Est. Long Liq Cluster</span><span class="v">' + fmtUsd(item.longLiqClusterPriceUsd) + '</span></div>'
+          + '<div><span class="k">Est. Short Liq Cluster</span><span class="v">' + fmtUsd(item.shortLiqClusterPriceUsd) + '</span></div>'
           + '</div>'
           + '<p class="signal-note">' + esc(item.actionableSignal) + '</p>'
           + '</article>';
       }
 
-      function renderPolyCard(item) {
+      function renderPolyCard(item, catAgeMs) {
         return '<article class="signal-card">'
           + '<div class="signal-top">'
           + '<div class="signal-title">' + esc(item.question) + '</div>'
           + '<div class="signal-metric">+' + Number(item.netEdgePct).toFixed(2) + '%</div>'
           + '</div>'
-          + '<div><span class="pill pill-green">' + esc(item.arbType) + '</span></div>'
+          + '<div style="display:flex;gap:6px;flex-wrap:wrap;">'
+          + '<span class="pill pill-green">PRICING DISLOCATION</span>'
+          + '<span class="pill pill-gold">INDICATIVE SPREAD</span>'
+          + '<span class="pill pill-gold">AGE ' + esc(fmtAge(catAgeMs)) + '</span>'
+          + '</div>'
           + '<div class="signal-kv">'
           + '<div><span class="k">YES / NO</span><span class="v">' + Number(item.yesPrice).toFixed(3) + ' / ' + Number(item.noPrice).toFixed(3) + '</span></div>'
-          + '<div><span class="k">Gross Edge</span><span class="v">' + Number(item.grossEdgePct).toFixed(2) + '%</span></div>'
+          + '<div><span class="k">Indicative Gross</span><span class="v">' + Number(item.grossEdgePct).toFixed(2) + '%</span></div>'
           + '<div><span class="k">Liquidity</span><span class="v">' + fmtUsd(item.liquidityUsd) + '</span></div>'
           + '<div><span class="k">Max Size Hint</span><span class="v">' + fmtUsd(item.maxSizeHintUsd) + '</span></div>'
           + '</div>'
@@ -821,7 +890,7 @@ export function renderLiveRadarHtml(config: AppConfig): string {
           + '</article>';
       }
 
-      function renderCatalystCard(item) {
+      function renderCatalystCard(item, catAgeMs) {
         const dirClass = item.direction === "BULLISH" ? "pill-green" : item.direction === "BEARISH" ? "pill-red" : "pill-gold";
         const tickers = Array.isArray(item.tickers) && item.tickers.length ? item.tickers.join(", ") : "MACRO";
         return '<article class="signal-card">'
@@ -833,6 +902,7 @@ export function renderLiveRadarHtml(config: AppConfig): string {
           + '<span class="pill ' + dirClass + '">' + esc(item.direction) + '</span>'
           + '<span class="pill pill-gold">' + esc(item.catalystType) + '</span>'
           + '<span class="pill pill-green">' + esc(tickers) + '</span>'
+          + '<span class="pill pill-gold">AGE ' + esc(fmtAge(catAgeMs)) + '</span>'
           + '</div>'
           + '<p class="signal-note">' + esc(item.summary) + '</p>'
           + '</article>';
@@ -851,14 +921,20 @@ export function renderLiveRadarHtml(config: AppConfig): string {
         if (!cat) return;
 
         let html = "";
+        const lockedTop = !latestData.unlocked ? Number(cat.lockedTopCount || 0) : 0;
+        if (lockedTop > 0) {
+          html += renderLockedCards(lockedTop, 1, true);
+        }
+        const catAgeMs = Number(cat.dataAgeMs || 0);
         for (const item of cat.items || []) {
           if (activeTab === "cexArb") html += renderCexCard(item);
-          else if (activeTab === "perpLiquidations") html += renderPerpCard(item);
-          else if (activeTab === "polymarketArb") html += renderPolyCard(item);
-          else html += renderCatalystCard(item);
+          else if (activeTab === "perpLiquidations") html += renderPerpCard(item, catAgeMs);
+          else if (activeTab === "polymarketArb") html += renderPolyCard(item, catAgeMs);
+          else html += renderCatalystCard(item, catAgeMs);
         }
-        if (!latestData.unlocked && cat.lockedCount > 0) {
-          html += renderLockedCards(cat.lockedCount);
+        const remainingLocked = !latestData.unlocked ? Math.max(0, Number(cat.lockedCount || 0) - lockedTop) : 0;
+        if (remainingLocked > 0) {
+          html += renderLockedCards(remainingLocked, lockedTop + (cat.items ? cat.items.length : 0) + 1, false);
         }
         if (!html) {
           html = '<div class="signal-card"><div class="signal-title">No live signals available in this category right now.</div><p class="signal-note">Try refreshing in a few seconds.</p></div>';
@@ -876,6 +952,9 @@ export function renderLiveRadarHtml(config: AppConfig): string {
         try {
           const headers = { Accept: "application/json" };
           if (key) headers["X-API-Key"] = key;
+          const urlParams = new URLSearchParams(window.location.search);
+          const attrSrc = urlParams.get("src") || urlParams.get("utm_source");
+          if (attrSrc) headers["X-BaseGuard-Source"] = attrSrc;
           const res = await fetch("/api/v1/radar/feed", { headers });
           const data = await res.json().catch(function () { return {}; });
           if (!res.ok) {
@@ -895,7 +974,7 @@ export function renderLiveRadarHtml(config: AppConfig): string {
             showAlert("", "ok");
           } else {
             accessPill.className = "pill pill-gold";
-            accessPill.textContent = "FREE PREVIEW · TOP 2 SIGNALS / TAB";
+            accessPill.textContent = "FREE PREVIEW · TOP #1–#2 LOCKED";
             balanceBadge.textContent =
               typeof data.balanceUsd === "number" ? "Balance: $" + data.balanceUsd.toFixed(4) : "";
             if (data.authError === "INVALID_API_KEY") {
@@ -1278,9 +1357,13 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
       }
 
       async function submitTopup(txHash, signature, message) {
+        const headers = { "Content-Type": "application/json", Accept: "application/json" };
+        const urlParams = new URLSearchParams(window.location.search);
+        const attrSrc = urlParams.get("src") || urlParams.get("utm_source");
+        if (attrSrc) headers["X-BaseGuard-Source"] = attrSrc;
         const res = await fetch("/api/v1/credits/topup", {
           method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          headers: headers,
           body: JSON.stringify({ txHash: txHash, signature: signature, message: message }),
         });
         const json = await res.json().catch(function () { return {}; });

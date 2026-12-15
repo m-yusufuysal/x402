@@ -42,6 +42,35 @@ export function resolvePersistentFilePath(
   return target;
 }
 
+export function backupCorruptJsonFile(
+  filePath: string,
+  storeName: string,
+  err: unknown,
+  options?: { critical?: boolean }
+): string | null {
+  const critical = options?.critical ?? true;
+  const backupPath = `${filePath}.corrupt.${Date.now()}`;
+  try {
+    renameSync(filePath, backupPath);
+  } catch {
+    // Best-effort backup if filesystem is read-only
+  }
+  console.error(
+    `[CRITICAL][${storeName}] Persisted JSON at ${filePath} is corrupt and could not be parsed. Backed up to ${backupPath}.`,
+    err
+  );
+  const isTestEnv =
+    process.env.NODE_ENV === "test" ||
+    Boolean(process.env.VITEST) ||
+    Boolean(process.env.JEST_WORKER_ID);
+  if (critical && !isTestEnv) {
+    throw new Error(
+      `[${storeName}] Refusing to silently reset corrupt persisted ledger at ${filePath} (backed up to ${backupPath})`
+    );
+  }
+  return backupPath;
+}
+
 export type RedeemedTxPurpose = "credits" | "telegram-pro";
 
 export interface RedeemedTxRecord {
@@ -77,24 +106,38 @@ export class SharedRedeemedTxStore {
 
   private load(): void {
     if (!this.persistPath || !existsSync(this.persistPath)) return;
+    let raw: string;
     try {
-      const raw = readFileSync(this.persistPath, "utf8");
-      const parsed = JSON.parse(raw) as Partial<PersistedRedeemedTxState>;
-      if (parsed.records && typeof parsed.records === "object") {
-        for (const [k, v] of Object.entries(parsed.records)) {
-          if (v && typeof v.purpose === "string" && typeof v.redeemedAt === "string") {
-            const norm = this.normalize(k);
-            this.records.set(norm, {
-              txHash: norm,
-              purpose: v.purpose === "telegram-pro" ? "telegram-pro" : "credits",
-              redeemedAt: v.redeemedAt,
-              beneficiary: String(v.beneficiary ?? ""),
-            });
-          }
+      raw = readFileSync(this.persistPath, "utf8");
+    } catch {
+      return;
+    }
+    if (raw.trim().length === 0) return;
+
+    let parsed: Partial<PersistedRedeemedTxState>;
+    try {
+      const json = JSON.parse(raw) as unknown;
+      if (!json || typeof json !== "object" || Array.isArray(json)) {
+        throw new Error("Persisted state root is not a JSON object");
+      }
+      parsed = json as Partial<PersistedRedeemedTxState>;
+    } catch (err) {
+      backupCorruptJsonFile(this.persistPath, "SharedRedeemedTxStore", err);
+      return;
+    }
+
+    if (parsed.records && typeof parsed.records === "object") {
+      for (const [k, v] of Object.entries(parsed.records)) {
+        if (v && typeof v.purpose === "string" && typeof v.redeemedAt === "string") {
+          const norm = this.normalize(k);
+          this.records.set(norm, {
+            txHash: norm,
+            purpose: v.purpose === "telegram-pro" ? "telegram-pro" : "credits",
+            redeemedAt: v.redeemedAt,
+            beneficiary: String(v.beneficiary ?? ""),
+          });
         }
       }
-    } catch {
-      // Ignore corrupt/empty state on cold boot
     }
   }
 

@@ -748,6 +748,8 @@ export function renderShell(params: {
         <a href="/benchmarks">Benchmarks</a>
         <a href="/install">Install</a>
         <a href="/trust">Trust &amp; Verifier</a>
+        <a href="/security-audit">Security Audit</a>
+        <a href="/methodology">Methodology</a>
         <a href="/llms.txt">llms.txt</a>
       </div>
     </nav>
@@ -755,6 +757,8 @@ export function renderShell(params: {
     <footer>
       <div>BASEGUARD PRE-EXECUTION RISK &amp; GAS-SHIELD ENGINE // BASE MAINNET (8453)</div>
       <div>
+        <a href="/security-audit">security-audit</a> ·
+        <a href="/methodology">methodology</a> ·
         <a href="/llms-full.txt">llms-full.txt</a> ·
         <a href="/feed.json">feed.json</a> ·
         <a href="/.well-known/x402.json">x402.json</a> ·
@@ -1066,7 +1070,7 @@ export function renderLandingHtml(
             <button class="btn-secondary" onclick="probe402('${PAID_ENDPOINT_PATH}','POST')">Probe Token Audit</button>
             <button class="btn-secondary" onclick="copyMcp(this)">Copy MCP URL</button>
           </div>
-          <pre id="previewOut">// Ready. Test a free address preview or click "Probe 402" on any of our 46 paid endpoints below.</pre>
+          <pre id="previewOut">// Ready. Test a free address preview or click "Probe 402" on any of our 58 paid endpoints below.</pre>
         </div>
       </div>
     </section>
@@ -1077,17 +1081,17 @@ export function renderLandingHtml(
         <div class="flow-step">
           <div class="flow-num">Rail 01 // Base x402 v2</div>
           <h3>Base Mainnet USDC</h3>
-          <p class="muted">Zero API keys. Instant EIP-3009 USDC micropayments from <strong>$0.001</strong> via Coinbase CDP &amp; Fluxa across all 46 endpoints.</p>
+          <p class="muted">Zero API keys. Instant EIP-3009 USDC micropayments from <strong>$0.001</strong> via Coinbase CDP &amp; Fluxa across all 58 paid endpoints.</p>
         </div>
         <div class="flow-step">
           <div class="flow-num">Rail 02 // Solana x402 v2</div>
           <h3>Solana Mainnet USDC</h3>
-          <p class="muted">Native Solana SPL USDC settlement with PayAI <code>feePayer</code> across all 46 APIs, plus Solana SPL audits, RPC &amp; alpha.</p>
+          <p class="muted">Native Solana SPL USDC settlement with PayAI <code>feePayer</code> across all 58 paid APIs, plus Solana SPL audits, RPC &amp; alpha.</p>
         </div>
         <div class="flow-step">
           <div class="flow-num">Rail 03 // Prepaid API Key</div>
-          <h3>$5 / $9 / $25 Credit Packs</h3>
-          <p class="muted">No x402 wallet needed. Top up USDC on Base via <a href="/api/v1/credits/plans"><code>/api/v1/credits/plans</code></a> for an instant <code>bg_live_...</code> key (+10% to +32% bonus).</p>
+          <h3>$10 / $25 / $50 Credit Packs</h3>
+          <p class="muted">No x402 wallet needed. Top up USDC on Base via <a href="/credits"><code>/credits</code></a> or <a href="/api/v1/credits/plans"><code>/api/v1/credits/plans</code></a> for an instant <code>bg_live_...</code> key (+5% / +10% / +15% bonus).</p>
         </div>
         <div class="flow-step">
           <div class="flow-num">Rail 04 // Direct ETH &amp; Flashloan</div>
@@ -1107,7 +1111,7 @@ export function renderLandingHtml(
         <button class="filter-btn" onclick="filterApis('ai', this)">AI, LLM &amp; Image</button>
         <button class="filter-btn" onclick="filterApis('data', this)">RPC &amp; Web/PDF</button>
         <button class="filter-btn" onclick="filterApis('utility', this)">Utility &amp; Crypto ($0.001)</button>
-        <input id="apiSearch" class="api-search" type="search" placeholder="Filter 46 APIs (e.g. solana, image, llm, rpc, hash)..." oninput="applyApiFilter()" />
+        <input id="apiSearch" class="api-search" type="search" placeholder="Filter 58 paid APIs (e.g. solana, image, llm, rpc, hash)..." oninput="applyApiFilter()" />
       </div>
       <div class="grid" id="apiCatalogGrid">
         ${catalogCardsHtml}
@@ -1820,22 +1824,22 @@ export function renderRadarHtml(config: AppConfig, recentFeed: RecentFeedItem[])
     </section>
 
     <section>
-      <h2>Self-Serve Developer Prepaid API Keys ($5 / $9 / $25)</h2>
+      <h2>Self-Serve Developer Prepaid API Keys ($10 / $25 / $50)</h2>
       <div class="terminal-box">
         <div class="terminal-head">
           <span>NO x402 WALLET NEEDED — INSTANT ON-CHAIN USDC TOP-UP</span>
-          <span>UP TO +32% BONUS CREDITS</span>
+          <span>+5% / +10% / +15% BONUS CREDITS</span>
         </div>
         <div class="terminal-body">
-          <pre><code># 1) View credit packs ($5 -> $5.50, $9 -> $11.00, $25 -> $33.00)
+          <pre><code># 1) View credit packs ($10 -> $10.50 (+5%), $25 -> $27.50 (+10%), $50 -> $57.50 (+15%))
 curl ${baseUrl}/api/v1/credits/plans
 
-# 2) Send USDC on Base Mainnet to ${config.payTo}, then redeem your txHash:
+# 2) Send USDC on Base Mainnet to ${config.payTo}, sign with your paying wallet, and redeem:
 curl -X POST ${baseUrl}/api/v1/credits/topup \\
   -H "Content-Type: application/json" \\
-  -d '{"txHash":"0xYOUR_BASE_USDC_TX_HASH"}'
+  -d '{"txHash":"0xYOUR_BASE_USDC_TX_HASH","signature":"0xYOUR_EIP191_SIGNATURE"}'
 
-# 3) Call any of the 25 BaseGuard endpoints with your bg_live_... key:
+# 3) Call any of the 58 paid BaseGuard endpoints with your bg_live_... key:
 curl -X POST ${baseUrl}/api/v1/solana-token-audit \\
   -H "X-API-Key: bg_live_YOUR_KEY" \\
   -H "Content-Type: application/json" \\
@@ -1938,6 +1942,161 @@ def safe_to_buy(token_address: str, chain: str = "base", api_key: str = "bg_live
         "@type": "TechArticle",
         headline: "BaseGuard AI Trading Bot Integration (Grok, Claude, MCP, x402)",
         url: `${baseUrl}/trading-bots`,
+      },
+    ],
+    bodyHtml,
+  });
+}
+
+export function renderSecurityAuditHtml(config: AppConfig): string {
+  const baseUrl = config.publicBaseUrl;
+  const bodyHtml = `
+    <section class="hero">
+      <span class="tag">SECURITY AUDIT &amp; HARDENING LOG // v${escapeHtml(config.agentVersion)}</span>
+      <h1>BaseGuard Security Audit &amp; Verified Controls</h1>
+      <div class="answer-nugget">
+        <strong>Verification Status:</strong> Every critical payment, replay, SSRF, and anti-abuse control below is implemented in production code and continuously verified by <strong>44+ automated end-to-end security &amp; regression tests</strong> (<code>tests/e2e.test.ts</code>).
+      </div>
+      <p class="lead">
+        BaseGuard operates with zero user custody, strict fail-closed verification on deposit &amp; webhook rails, and deterministic cryptographic attestation.
+      </p>
+
+      <div class="grid">
+        <div class="card">
+          <span class="tag">K1 // FRONT-RUNNING DEFENSE</span>
+          <h3>Target-Bound EIP-191 Payer Signatures</h3>
+          <p class="muted"><code>POST /api/v1/credits/topup</code> requires a 65-byte EIP-191 <code>personal_sign</code> signature from the exact on-chain USDC depositor bound to <code>txHash:targetBinding</code> (new key or SHA-256 hash of <code>existingApiKey</code>). Telegram <code>/verify &lt;txHash&gt; &lt;signature&gt;</code> enforces an EIP-191 payer signature bound to <code>BaseGuard Telegram Pro: &lt;txHash&gt;:&lt;chatId&gt;</code>, eliminating public txHash front-running.</p>
+        </div>
+        <div class="card">
+          <span class="tag">K2 // CROSS-PRODUCT LEDGER</span>
+          <h3>Unified Redeemed-Tx Ledger</h3>
+          <p class="muted">Prepaid API Credits and Telegram Pro share a single persistent <code>SharedRedeemedTxStore</code> ledger so no Base USDC deposit transaction hash can ever be double-redeemed across products or restarts.</p>
+        </div>
+        <div class="card">
+          <span class="tag">K3 // RACE &amp; CORRUPTION SAFETY</span>
+          <h3>Atomic In-Flight Lock &amp; Corrupt-JSON Backup</h3>
+          <p class="muted">Synchronous <code>tryAcquireTxLock</code> eliminates concurrent <code>Promise.all</code> double-spend races before Base RPC returns. Persisted ledgers never silently reset on JSON corruption — corrupt files are backed up to <code>*.corrupt.&lt;timestamp&gt;</code> and production boots fail closed.</p>
+        </div>
+        <div class="card">
+          <span class="tag">K4 // FAIL-CLOSED RAILS</span>
+          <h3>Webhooks, Stars, 24h Window &amp; Admin Auth</h3>
+          <p class="muted">Telegram webhooks enforce timing-safe secret validation; Telegram Stars (<code>XTR</code>) validate currency, payload chat binding, and minimum Stars; USDC deposits enforce a fail-closed 24-hour block-age check; and <code>/metrics</code> + <code>/api/v1/admin/*</code> fail closed with timing-safe secret comparison.</p>
+        </div>
+        <div class="card">
+          <span class="tag">EIP-3009 // IDEMPOTENCY</span>
+          <h3>Cryptographic Payer Binding &amp; Expiry</h3>
+          <p class="muted"><code>Idempotency-Key</code> replay protection verifies the EIP-712 <code>TransferWithAuthorization</code> signature via <code>verifyTypedData</code> and rejects expired authorizations (<code>validBefore &lt;= now</code>) so forged or historical headers cannot spoof another payer's cached response.</p>
+        </div>
+        <div class="card">
+          <span class="tag tag-gold">SSRF &amp; ANTI-FARMING</span>
+          <h3>DNS-Rebinding SSRF &amp; Anti-Referral-Loop</h3>
+          <p class="muted">Outbound webhook &amp; URL inspectors block private IPv4/IPv6/NAT64 ranges, DNS rebinding, and redirect SSRF, with webhook auto-pause and subscription caps. Referral &amp; loyalty engines block self-referrals, prepaid-loop farming, and idempotency-replay double-crediting.</p>
+        </div>
+      </div>
+
+      <div class="terminal-box">
+        <div class="terminal-head">
+          <span>SECURITY DISCLOSURE &amp; ATTESTATION ENDPOINTS</span>
+          <span>RFC 9116 · RFC 8785 · Ed25519</span>
+        </div>
+        <div class="terminal-body">
+          <pre><code>• Security Contact:   ${baseUrl}/.well-known/security.txt
+• Public JWKS Key:    ${baseUrl}/.well-known/jwks.json
+• Client Verifier:    ${baseUrl}/trust
+• Scoring Methods:    ${baseUrl}/methodology
+• Automated Suite:    44+ E2E security, payment, SSRF, concurrency &amp; regression tests</code></pre>
+        </div>
+      </div>
+    </section>
+  `;
+
+  return renderShell({
+    title: "Security Audit & Verified Controls — BaseGuard",
+    description:
+      "Public security audit log documenting BaseGuard's K1–K4 payment hardening, EIP-3009 idempotency verification, SSRF defenses, and anti-referral-loop controls.",
+    canonicalUrl: `${baseUrl}/security-audit`,
+    baseUrl,
+    network: config.network,
+    jsonLd: [
+      {
+        "@context": "https://schema.org",
+        "@type": "TechArticle",
+        headline: "BaseGuard Security Audit & Verified Controls",
+        url: `${baseUrl}/security-audit`,
+      },
+    ],
+    bodyHtml,
+  });
+}
+
+export function renderMethodologyHtml(config: AppConfig): string {
+  const baseUrl = config.publicBaseUrl;
+  const bodyHtml = `
+    <section class="hero">
+      <span class="tag">TRANSPARENT TELEMETRY METHODOLOGY // v${escapeHtml(config.agentVersion)}</span>
+      <h1>Scoring &amp; Market Telemetry Methodology</h1>
+      <div class="answer-nugget">
+        <strong>Honest Scope:</strong> BaseGuard publishes deterministic pre-trade risk signals and indicative market telemetry. Every score and spread has defined mathematical inputs and explicit limitations — nothing on this platform guarantees future contract safety or executable arbitrage profits.
+      </div>
+      <p class="lead">
+        Below is how BaseGuard computes token risk scores, heuristic wallet profiles, CEX bid/ask spreads, and perpetual liquidation cluster estimates — and what each metric does <em>not</em> guarantee.
+      </p>
+
+      <div class="grid">
+        <div class="card">
+          <span class="tag">01 // TOKEN RISK SCORING</span>
+          <h3>S = min(100, &Sigma; w<sub>i</sub> &middot; signal<sub>i</sub>)</h3>
+          <p class="muted"><strong>How it works:</strong> Deterministic weighted aggregation across 6 layers: bytecode VM opcode scan, EIP-1967 proxy resolution, simulated swap execution, liquidity &amp; tax checks, deployer history, and threat consensus.</p>
+          <p class="muted"><strong>What it does NOT guarantee:</strong> A low risk score at query time cannot guarantee that an upgradeable proxy, privileged admin, or off-chain team will not introduce malicious logic or pull unlocked liquidity later.</p>
+        </div>
+        <div class="card">
+          <span class="tag">02 // WALLET PROFILES</span>
+          <h3>Heuristic Smart-Money Estimates</h3>
+          <p class="muted"><strong>How it works:</strong> <code>smart-money-pnl</code> computes heuristic activity, win-rate, and notional estimates from observable public on-chain transfers and swaps, explicitly flagged with heuristic confidence fields.</p>
+          <p class="muted"><strong>What it does NOT guarantee:</strong> It does not capture off-chain centralized exchange hedges, OTC fills, or unobserved multi-wallet cost bases; treat wallet profiles as directional heuristics, not audited tax or P&amp;L statements.</p>
+        </div>
+        <div class="card">
+          <span class="tag">03 // CEX BID/ASK SPREADS</span>
+          <h3>Executable Top-of-Book Pricing</h3>
+          <p class="muted"><strong>How it works:</strong> <code>cex-arb-scanner</code> compares the lowest executable venue <code>askUsd</code> (buy side) against the highest executable venue <code>bidUsd</code> (sell side) across major exchanges (falling back to last trade price only when a venue omits book quotes), then subtracts an indicative 15 bps taker-fee buffer.</p>
+          <p class="muted"><strong>What it does NOT guarantee:</strong> Indicative top-of-book spreads do not account for orderbook depth, slippage on larger size, withdrawal/deposit latency, network transfer fees, or exchange geo/account restrictions.</p>
+        </div>
+        <div class="card">
+          <span class="tag tag-gold">04 // LIQUIDATION CLUSTERS</span>
+          <h3>Estimated Pressure Zones</h3>
+          <p class="muted"><strong>How it works:</strong> <code>perp-liquidation-radar</code> combines live perpetual funding rates, annualized APR skew, open interest, and 24h price range heuristics to estimate likely long/short liquidation cluster zones and squeeze risk (0–100).</p>
+          <p class="muted"><strong>What it does NOT guarantee:</strong> Cluster prices are modeled heuristic estimates — not exact proprietary exchange liquidation orderbooks or guaranteed price magnets.</p>
+        </div>
+      </div>
+
+      <div class="terminal-box">
+        <div class="terminal-head">
+          <span>DATA FRESHNESS &amp; RISK DISCLAIMER</span>
+          <span>SWR TELEMETRY · NO FINANCIAL ADVICE</span>
+        </div>
+        <div class="terminal-body">
+          <pre><code>• Freshness Metadata:  Market endpoints return explicit dataAgeMs, cacheHit, and staleServed fields
+                       so downstream agents and traders can enforce their own staleness thresholds.
+• Risk Disclaimer:     Informational market telemetry only — not financial advice, investment
+                       recommendation, or guaranteed executable arbitrage.</code></pre>
+        </div>
+      </div>
+    </section>
+  `;
+
+  return renderShell({
+    title: "Methodology & Telemetry Limitations — BaseGuard",
+    description:
+      "Transparent documentation of how BaseGuard computes token risk scores, heuristic wallet profiles, executable CEX bid/ask spreads, and estimated liquidation clusters.",
+    canonicalUrl: `${baseUrl}/methodology`,
+    baseUrl,
+    network: config.network,
+    jsonLd: [
+      {
+        "@context": "https://schema.org",
+        "@type": "TechArticle",
+        headline: "BaseGuard Scoring & Market Telemetry Methodology",
+        url: `${baseUrl}/methodology`,
       },
     ],
     bodyHtml,

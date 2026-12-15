@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Express, Request, Response } from "express";
+import { verifyMessage, type Hex } from "viem";
 import { resolvePersistentFilePath, type SharedRedeemedTxStore } from "./storage.js";
 import {
   runCexArbScanner,
@@ -606,7 +607,7 @@ function buildProMessage(isPro: boolean): string {
     `• ⚡ <b>7-Day Trial:</b> <b>750 Stars</b> (~$15)\n` +
     `• 💎 <b>30-Day Pro:</b> <b>2,500 Stars</b> (~$49) <i>(Best Value)</i>\n\n` +
     `<b>Or pay with Crypto (Base USDC):</b>\n` +
-    `Tap <b>"Pay with Base USDC"</b> below → send $15 or $49 USDC → <code>/verify 0xTX</code>`
+    `Tap <b>"Pay with Base USDC"</b> below → send $15 or $49 USDC → sign at https://baseguard.xyz/credits → <code>/verify 0xTX 0xSIG</code>`
   );
 }
 
@@ -617,6 +618,7 @@ export function registerTelegramBot(
     sharedRedeemedTxStore?: SharedRedeemedTxStore;
     outboundFetch?: typeof fetch;
     payTo?: string;
+    onProActivated?: (info: { chatId: number; method: "stars" | "usdc"; days: number }) => void;
   }
 ): { store: TelegramStateStore } {
   const token = (process.env.TELEGRAM_BOT_TOKEN || "").trim();
@@ -730,7 +732,8 @@ export function registerTelegramBot(
           `<code>${PAY_TO_BASE}</code>\n\n` +
           `• Send <b>$15 USDC</b> → 7-Day Pro Trial\n` +
           `• Send <b>$49 USDC</b> → 30-Day Full Pro\n\n` +
-          `After sending, reply here with:\n<code>/verify 0xYOUR_TX_HASH</code>`,
+          `After sending, sign <code>BaseGuard Telegram Pro: &lt;txHash&gt;:${chatId}</code> with the paying wallet at https://baseguard.xyz/credits and reply:\n<code>/verify 0xYOUR_TX_HASH 0xYOUR_EIP191_SIGNATURE</code>\n\n` +
+          `⚡ Want 1-tap activation without signing? Use <b>Telegram Stars</b> via /pro.`,
       });
       return;
     }
@@ -746,9 +749,10 @@ export function registerTelegramBot(
           `1️⃣ Open your wallet (Coinbase Wallet, MetaMask, Rabby, Trust)\n` +
           `2️⃣ Open the USDC transfer you just sent on <b>Base</b>\n` +
           `3️⃣ Tap <b>"View on BaseScan"</b> and copy the <b>Transaction Hash</b> (starts with <code>0x...</code>)\n` +
-          `4️⃣ Paste it here like this:\n` +
-          `<code>/verify 0x1234abcd...</code>\n\n` +
-          `✅ Your Pro access unlocks <b>automatically in 3 seconds!</b>`,
+          `4️⃣ Sign <code>BaseGuard Telegram Pro: &lt;txHash&gt;:${chatId}</code> with the paying wallet at https://baseguard.xyz/credits\n` +
+          `5️⃣ Paste both here like this:\n` +
+          `<code>/verify 0x1234abcd... 0xYOUR_EIP191_SIGNATURE</code>\n\n` +
+          `⚡ Prefer zero-signature 1-tap checkout? Tap <b>Telegram Stars</b> below!`,
       });
       return;
     }
@@ -781,14 +785,26 @@ export function registerTelegramBot(
       return;
     }
 
-    // /verify <txHash>
+    // /verify <txHash> <eip191_signature>
     if (lower.startsWith("/verify")) {
-      const txHash = text.split(/\s+/)[1] || "";
-      if (!txHash) {
+      const parts = text.split(/\s+/);
+      const txHash = parts[1] || "";
+      const signature = parts[2] || "";
+      const txLower = txHash.trim().toLowerCase();
+      const expectedMessage = `BaseGuard Telegram Pro: ${txLower || "<txHash>"}:${chatId}`;
+
+      if (!txHash || !signature || !/^0x[a-fA-F0-9]{130}$/.test(signature)) {
         await sendTgApi(botToken, "sendMessage", {
           chat_id: chatId,
           parse_mode: "HTML",
-          text: `Usage: <code>/verify 0xYOUR_BASE_USDC_TX_HASH</code>`,
+          reply_markup: PRO_KEYBOARD,
+          text:
+            `🔐 <b>Payer Ownership Signature Required</b>\n\n` +
+            `To protect deposits from public txHash front-running, <code>/verify</code> requires a 65-byte EIP-191 <code>personal_sign</code> signature from the paying wallet over:\n` +
+            `<code>${escapeHtml(expectedMessage)}</code>\n\n` +
+            `Usage:\n<code>/verify 0xYOUR_BASE_USDC_TX_HASH 0xYOUR_EIP191_SIGNATURE</code>\n\n` +
+            `• ⚡ <b>Fastest (1-tap, no signing):</b> Pay via <b>Telegram Stars</b> below\n` +
+            `• ✍️ <b>Or sign &amp; top up online:</b> https://baseguard.xyz/credits`,
         });
         return;
       }
@@ -820,6 +836,29 @@ export function registerTelegramBot(
           });
           return;
         }
+
+        let validSig = false;
+        try {
+          validSig = await verifyMessage({
+            address: check.payer as Hex,
+            message: expectedMessage,
+            signature: signature as Hex,
+          });
+        } catch {
+          validSig = false;
+        }
+        if (!validSig) {
+          await sendTgApi(botToken, "sendMessage", {
+            chat_id: chatId,
+            parse_mode: "HTML",
+            reply_markup: PRO_KEYBOARD,
+            text:
+              `❌ <b>Verification Failed:</b> EIP-191 signature does not match the on-chain USDC deposit payer wallet for this chat.\n\n` +
+              `Sign <code>${escapeHtml(expectedMessage)}</code> with the depositing wallet via https://baseguard.xyz/credits, or unlock in 1 tap with <b>Telegram Stars</b> below.`,
+          });
+          return;
+        }
+
         const days =
           check.depositedMicroUsd >= PRO_MONTHLY_MICRO_USD
             ? 30
@@ -843,6 +882,7 @@ export function registerTelegramBot(
           });
           return;
         }
+        options?.onProActivated?.({ chatId, method: "usdc", days });
         await sendTgApi(botToken, "sendMessage", {
           chat_id: chatId,
           parse_mode: "HTML",
@@ -1051,6 +1091,7 @@ export function registerTelegramBot(
       if (!act.ok) {
         return;
       }
+      options?.onProActivated?.({ chatId: chat.id, method: "stars", days });
       void sendTgApi(activeToken, "sendMessage", {
         chat_id: chat.id,
         parse_mode: "HTML",

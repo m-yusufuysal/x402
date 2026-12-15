@@ -348,11 +348,33 @@ export async function runCexArbScanner(
       throw new Error(`No live CEX spot quotes found for symbol ${sym}`);
     }
     venues.sort((a, b) => a.priceUsd - b.priceUsd);
-    const lowest = venues[0];
-    const highest = venues[venues.length - 1];
+    const getBuyPrice = (v: VenueQuote) =>
+      typeof v.askUsd === "number" && Number.isFinite(v.askUsd) && v.askUsd > 0 ? v.askUsd : v.priceUsd;
+    const getSellPrice = (v: VenueQuote) =>
+      typeof v.bidUsd === "number" && Number.isFinite(v.bidUsd) && v.bidUsd > 0 ? v.bidUsd : v.priceUsd;
+    let bestBuy = venues[0];
+    let bestSell = venues[0];
+    if (venues.length >= 2) {
+      let bestPairSpread = -Infinity;
+      for (const buyCandidate of venues) {
+        const buyPx = getBuyPrice(buyCandidate);
+        for (const sellCandidate of venues) {
+          if (sellCandidate.venue === buyCandidate.venue) continue;
+          const sellPx = getSellPrice(sellCandidate);
+          const pairSpread = sellPx - buyPx;
+          if (pairSpread > bestPairSpread) {
+            bestPairSpread = pairSpread;
+            bestBuy = buyCandidate;
+            bestSell = sellCandidate;
+          }
+        }
+      }
+    }
+    const bestBuyPriceUsd = getBuyPrice(bestBuy);
+    const bestSellPriceUsd = getSellPrice(bestSell);
     const medianPriceUsd = venues[Math.floor(venues.length / 2)].priceUsd;
-    const spreadUsd = Number((highest.priceUsd - lowest.priceUsd).toFixed(6));
-    const spreadPct = Number((((highest.priceUsd - lowest.priceUsd) / lowest.priceUsd) * 100).toFixed(4));
+    const spreadUsd = Number((bestSellPriceUsd - bestBuyPriceUsd).toFixed(6));
+    const spreadPct = Number((((bestSellPriceUsd - bestBuyPriceUsd) / bestBuyPriceUsd) * 100).toFixed(4));
     const spreadBps = Number((spreadPct * 100).toFixed(2));
     // Typical taker fee across 2 venues ~10-20 bps
     const estimatedNetBpsAfterFees = Number((spreadBps - 15).toFixed(2));
@@ -361,10 +383,10 @@ export async function runCexArbScanner(
       symbol: sym,
       venueCount: venues.length,
       medianPriceUsd,
-      bestBuyVenue: lowest.venue,
-      bestBuyPriceUsd: lowest.priceUsd,
-      bestSellVenue: highest.venue,
-      bestSellPriceUsd: highest.priceUsd,
+      bestBuyVenue: bestBuy.venue,
+      bestBuyPriceUsd,
+      bestSellVenue: bestSell.venue,
+      bestSellPriceUsd,
       spreadUsd,
       spreadPct,
       spreadBps,

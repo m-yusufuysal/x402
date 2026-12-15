@@ -1,0 +1,210 @@
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { backupCorruptJsonFile, resolvePersistentFilePath } from "./storage.js";
+
+export type FunnelEventName =
+  | "page_view"
+  | "radar_unlock"
+  | "credits_topup_success"
+  | "telegram_pro_activated";
+
+export interface FunnelCounters {
+  page_view: number;
+  radar_unlock: number;
+  credits_topup_success: number;
+  telegram_pro_activated: number;
+}
+
+interface PersistedFunnelState {
+  totals: FunnelCounters;
+  bySource: Record<string, FunnelCounters>;
+  byPage: Record<string, number>;
+  updatedAt: string;
+}
+
+function emptyCounters(): FunnelCounters {
+  return {
+    page_view: 0,
+    radar_unlock: 0,
+    credits_topup_success: 0,
+    telegram_pro_activated: 0,
+  };
+}
+
+export function normalizeAttributionSource(raw: unknown): string {
+  if (typeof raw !== "string") return "direct";
+  const cleaned = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "_")
+    .replace(/_+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 48);
+  return cleaned || "direct";
+}
+
+export function extractAttributionSource(req: {
+  query?: Record<string, unknown>;
+  body?: unknown;
+  header?: (name: string) => string | undefined;
+}): string {
+  const qSrc = req.query?.src ?? req.query?.utm_source;
+  if (typeof qSrc === "string" && qSrc.trim().length > 0) {
+    return normalizeAttributionSource(qSrc);
+  }
+  const bodyObj = req.body && typeof req.body === "object" ? (req.body as Record<string, unknown>) : null;
+  const bSrc = bodyObj?.src ?? bodyObj?.utm_source ?? bodyObj?.utmSource;
+  if (typeof bSrc === "string" && bSrc.trim().length > 0) {
+    return normalizeAttributionSource(bSrc);
+  }
+  const hSrc = req.header?.("x-baseguard-source") || req.header?.("x-attribution-source");
+  if (typeof hSrc === "string" && hSrc.trim().length > 0) {
+    return normalizeAttributionSource(hSrc);
+  }
+  return "direct";
+}
+
+export class FunnelTracker {
+  private totals: FunnelCounters = emptyCounters();
+  private bySource: Record<string, FunnelCounters> = Object.create(null) as Record<
+    string,
+    FunnelCounters
+  >;
+  private byPage: Record<string, number> = Object.create(null) as Record<string, number>;
+  private updatedAt: string = new Date().toISOString();
+  private readonly persistPath: string | null;
+
+  constructor(persistPath?: string) {
+    this.persistPath = persistPath?.trim() || null;
+    this.load();
+  }
+
+  static forDataDir(fallbackDir?: string): FunnelTracker {
+    const path = resolvePersistentFilePath(
+      process.env.FUNNEL_STATE_PATH,
+      "baseguard-funnel.json",
+      fallbackDir
+    );
+    return new FunnelTracker(path);
+  }
+
+  private load(): void {
+    if (!this.persistPath || !existsSync(this.persistPath)) return;
+    let raw: string;
+    try {
+      raw = readFileSync(this.persistPath, "utf8");
+    } catch {
+      return;
+    }
+    if (raw.trim().length === 0) return;
+
+    let parsed: Partial<PersistedFunnelState>;
+    try {
+      const json = JSON.parse(raw) as unknown;
+      if (!json || typeof json !== "object" || Array.isArray(json)) {
+        throw new Error("Persisted funnel state root is not a JSON object");
+      }
+      parsed = json as Partial<PersistedFunnelState>;
+    } catch (err) {
+      backupCorruptJsonFile(this.persistPath, "FunnelTracker", err, { critical: false });
+      return;
+    }
+
+    if (parsed.totals && typeof parsed.totals === "object") {
+      this.totals = {
+        page_view: Number(parsed.totals.page_view) || 0,
+        radar_unlock: Number(parsed.totals.radar_unlock) || 0,
+        credits_topup_success: Number(parsed.totals.credits_topup_success) || 0,
+        telegram_pro_activated: Number(parsed.totals.telegram_pro_activated) || 0,
+      };
+    }
+    if (parsed.bySource && typeof parsed.bySource === "object") {
+      for (const [src, counts] of Object.entries(parsed.bySource)) {
+        if (counts && typeof counts === "object") {
+          const norm = normalizeAttributionSource(src);
+          this.bySource[norm] = {
+            page_view: Number(counts.page_view) || 0,
+            radar_unlock: Number(counts.radar_unlock) || 0,
+            credits_topup_success: Number(counts.credits_topup_success) || 0,
+            telegram_pro_activated: Number(counts.telegram_pro_activated) || 0,
+          };
+        }
+      }
+    }
+    if (parsed.byPage && typeof parsed.byPage === "object") {
+      for (const [page, count] of Object.entries(parsed.byPage)) {
+        const n = Number(count);
+        if (Number.isFinite(n) && n >= 0) {
+          this.byPage[page] = n;
+        }
+      }
+    }
+    if (typeof parsed.updatedAt === "string") {
+      this.updatedAt = parsed.updatedAt;
+    }
+  }
+
+  private save(): void {
+    if (!this.persistPath) return;
+    try {
+      mkdirSync(dirname(this.persistPath), { recursive: true });
+      const state: PersistedFunnelState = {
+        totals: this.totals,
+        bySource: this.bySource,
+        byPage: this.byPage,
+        updatedAt: this.updatedAt,
+      };
+      const tmp = `${this.persistPath}.tmp`;
+      writeFileSync(tmp, JSON.stringify(state, null, 2), "utf8");
+      renameSync(tmp, this.persistPath);
+    } catch {
+      // Non-fatal in read-only/ephemeral containers
+    }
+  }
+
+  track(event: FunnelEventName, sourceRaw?: unknown, pagePath?: string): void {
+    const source = normalizeAttributionSource(sourceRaw);
+    this.totals[event] = (this.totals[event] || 0) + 1;
+
+    const hasOwn = Object.prototype.hasOwnProperty;
+    if (!hasOwn.call(this.bySource, source)) {
+      if (Object.keys(this.bySource).length >= 500) {
+        // Bound cardinality under arbitrary query-string fuzzing
+        const fallback = hasOwn.call(this.bySource, "other")
+          ? this.bySource["other"]
+          : emptyCounters();
+        fallback[event] = (fallback[event] || 0) + 1;
+        this.bySource["other"] = fallback;
+      } else {
+        this.bySource[source] = emptyCounters();
+        this.bySource[source][event] = 1;
+      }
+    } else {
+      this.bySource[source][event] = (this.bySource[source][event] || 0) + 1;
+    }
+
+    if (event === "page_view" && pagePath) {
+      const current = hasOwn.call(this.byPage, pagePath) ? this.byPage[pagePath] : 0;
+      this.byPage[pagePath] = (current || 0) + 1;
+    }
+
+    this.updatedAt = new Date().toISOString();
+    this.save();
+  }
+
+  getSummary(): {
+    totals: FunnelCounters;
+    bySource: Record<string, FunnelCounters>;
+    byPage: Record<string, number>;
+    updatedAt: string;
+  } {
+    return {
+      totals: { ...this.totals },
+      bySource: Object.fromEntries(
+        Object.entries(this.bySource).map(([k, v]) => [k, { ...v }])
+      ),
+      byPage: { ...this.byPage },
+      updatedAt: this.updatedAt,
+    };
+  }
+}

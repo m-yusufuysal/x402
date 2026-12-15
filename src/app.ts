@@ -355,9 +355,12 @@ import {
   renderDocsHtml,
   renderFaviconSvg,
   renderLandingHtml,
+  renderMethodologyHtml,
+  renderSecurityAuditHtml,
   renderTokenAuditPageHtml,
   renderTrustHtml,
 } from "./web.js";
+import { FunnelTracker, extractAttributionSource } from "./funnel.js";
 import {
   RADAR_FEED_COST_MICRO_USD,
   RADAR_FEED_PATH,
@@ -415,7 +418,8 @@ async function verifyXPaymentHeaderPayer(
     const value = BigInt(auth.value ?? -1);
     const validAfter = BigInt(auth.validAfter ?? -1);
     const validBefore = BigInt(auth.validBefore ?? -1);
-    if (value < 0n || validAfter < 0n || validBefore < 0n) {
+    const nowSec = BigInt(Math.floor(Date.now() / 1000));
+    if (value < 0n || validAfter < 0n || validBefore <= nowSec) {
       return null;
     }
     const valid = await verifyTypedData({
@@ -485,6 +489,7 @@ export function createApp(options: CreateAppOptions): {
       config.fallbackRpcUrls.length > 0 ? { [config.network]: config.fallbackRpcUrls } : undefined
     );
   const dataDir = dirname(config.metricsLogPath);
+  const funnelTracker = FunnelTracker.forDataDir(dataDir);
   const ethReplayGuard =
     options.ethReplayGuard ??
     new EthTxReplayGuard(join(dataDir, "eth-replay-guard.jsonl"));
@@ -2259,6 +2264,9 @@ ${entries}
   // Free Endpoints: SSR Web UI (AIO/GEO/SEO), Directory, Docs, Programmatic Token Pages
   // ---------------------------------------------------------------------------
   app.get(["/", "/index.md", "/.md"], (req: Request, res: Response) => {
+    if (req.path === "/") {
+      funnelTracker.track("page_view", extractAttributionSource(req), "/");
+    }
     if (wantsMarkdown(req)) {
       sendMarkdown(
         res,
@@ -2448,16 +2456,67 @@ ${entries}
     });
   });
 
-  app.get("/radar", (_req: Request, res: Response) => {
+  app.get("/radar", (req: Request, res: Response) => {
+    funnelTracker.track("page_view", extractAttributionSource(req), "/radar");
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Cache-Control", "public, max-age=60");
     res.send(renderLiveRadarHtml(config));
   });
 
-  app.get("/credits", (_req: Request, res: Response) => {
+  app.get("/credits", (req: Request, res: Response) => {
+    funnelTracker.track("page_view", extractAttributionSource(req), "/credits");
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Cache-Control", "public, max-age=60");
     res.send(renderCreditsCheckoutHtml(config));
+  });
+
+  app.get("/security-audit", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(renderSecurityAuditHtml(config));
+  });
+
+  app.get("/methodology", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(renderMethodologyHtml(config));
+  });
+
+  app.get("/api/v1/admin/funnel", (req: Request, res: Response) => {
+    const rapidExpected = (process.env.RAPIDAPI_PROXY_SECRET || "").trim();
+    const adminExpected = (config.adminApiKey || process.env.ADMIN_API_KEY || "").trim();
+    const providedRapid = String(req.header("x-rapidapi-proxy-secret") || "").trim();
+    const authHeader = String(req.header("authorization") || "").trim();
+    const bearerToken = authHeader.toLowerCase().startsWith("bearer ")
+      ? authHeader.slice(7).trim()
+      : "";
+    const providedAdmin = String(
+      req.header("x-admin-key") || req.header("x-admin-secret") || bearerToken || ""
+    ).trim();
+
+    const safeEq = (a: string, b: string) => {
+      if (!a || !b) return false;
+      const bufA = Buffer.from(a, "utf8");
+      const bufB = Buffer.from(b, "utf8");
+      return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+    };
+
+    const authorized =
+      safeEq(providedRapid, rapidExpected) ||
+      safeEq(providedAdmin, adminExpected) ||
+      safeEq(providedAdmin, rapidExpected);
+
+    if (!authorized) {
+      res.status(401).json({ error: "UNAUTHORIZED" });
+      return;
+    }
+
+    res.setHeader("Cache-Control", "no-store");
+    res.status(200).json({
+      schemaVersion: "1.0.0",
+      generatedAt: new Date().toISOString(),
+      ...funnelTracker.getSummary(),
+    });
   });
 
   app.get("/trading-bots", (_req: Request, res: Response) => {
@@ -2763,6 +2822,8 @@ ${entries}
       response.balanceUsd = refundedAcct
         ? Number((refundedAcct.balanceMicroUsd / 1_000_000).toFixed(6))
         : response.balanceUsd;
+    } else if (unlocked) {
+      funnelTracker.track("radar_unlock", extractAttributionSource(req));
     }
 
     if (response.balanceUsd !== null) {
@@ -2890,6 +2951,7 @@ ${entries}
         depositedMicroUsd: verification.depositedMicroUsd,
         existingApiKey,
       });
+      funnelTracker.track("credits_topup_success", extractAttributionSource(req));
       res.status(201).json({
         ok: true,
         apiKey: issued.apiKey,
@@ -6259,6 +6321,12 @@ ${entries}
     sharedRedeemedTxStore,
     outboundFetch: options.outboundFetch,
     payTo: config.payTo,
+    onProActivated: (info) => {
+      funnelTracker.track(
+        "telegram_pro_activated",
+        info.method === "stars" ? "telegram_stars" : "telegram_usdc"
+      );
+    },
   });
 
   // JSON parse / Paid-on-Proof 503 / unexpected error handler

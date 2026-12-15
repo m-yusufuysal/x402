@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import express from "express";
 import { createHash, createPublicKey, verify as cryptoVerify } from "node:crypto";
 import type { Server } from "node:http";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -13,11 +13,13 @@ import { createSigner, decodeXPaymentResponse, wrapFetchWithPayment } from "x402
 import { BaseGuardApiError, BaseGuardClient } from "../src/sdk/baseguard-client.js";
 import { encodeAbiParameters } from "viem";
 import { createApp } from "../src/app.js";
-import { PrepaidCreditStore } from "../src/credits.js";
+import { PrepaidCreditStore, verifyBaseUsdcDepositTx } from "../src/credits.js";
 import { SharedRedeemedTxStore } from "../src/storage.js";
+import { FunnelTracker } from "../src/funnel.js";
+import { redactCategory } from "../src/radar-ui.js";
 import { canonicalizeJson } from "../src/attestation.js";
 import { extractBuyerIdentity, normalizeBotRequestAliases } from "../src/buyer-retention.js";
-import { clearCexSwrCacheForTests, swrFetch } from "../src/cex-trading-services.js";
+import { clearCexSwrCacheForTests, runCexArbScanner, swrFetch } from "../src/cex-trading-services.js";
 import {
   clearP1SwrCacheForTests,
   runPerpLiquidationRadar,
@@ -6279,6 +6281,9 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       expect(k2aRes.status).toBe(201);
       expect(sharedRedeemedTxStore.getRecord(txK2CreditsFirst)?.purpose).toBe("credits");
 
+      const sigTgDup = await depositorAccount.signMessage({
+        message: `BaseGuard Telegram Pro: ${txK2CreditsFirst.toLowerCase()}:10001`,
+      });
       const tgVerifyDupRes = await fetch(`${secUrl}/telegram/webhook`, {
         method: "POST",
         headers: {
@@ -6288,7 +6293,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         body: JSON.stringify({
           message: {
             message_id: 1,
-            text: `/verify ${txK2CreditsFirst}`,
+            text: `/verify ${txK2CreditsFirst} ${sigTgDup}`,
             chat: { id: 10001, type: "private" },
             from: { id: 10001, username: "alice" },
           },
@@ -6299,6 +6304,9 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       expect(telegramStore.isPro(10001)).toBe(false);
 
       // (b) Redeem txK2TgFirst on Telegram /verify -> activates Pro -> then attempt Credits topup -> 409 TX_ALREADY_REDEEMED
+      const sigTgFresh = await depositorAccount.signMessage({
+        message: `BaseGuard Telegram Pro: ${txK2TgFirst.toLowerCase()}:10002`,
+      });
       const tgVerifyFreshRes = await fetch(`${secUrl}/telegram/webhook`, {
         method: "POST",
         headers: {
@@ -6308,7 +6316,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         body: JSON.stringify({
           message: {
             message_id: 2,
-            text: `/verify ${txK2TgFirst}`,
+            text: `/verify ${txK2TgFirst} ${sigTgFresh}`,
             chat: { id: 10002, type: "private" },
             from: { id: 10002, username: "bob" },
           },
@@ -6822,6 +6830,14 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       expect(((await hijackRes.json()) as { error: string }).error).toBe("SIGNATURE_TARGET_MISMATCH");
 
       // 4. Concurrent Telegram /verify race (K3 on Telegram path) -> only 1 chat gets Pro
+      const [sigRace1, sigRace2] = await Promise.all([
+        depositorAccount.signMessage({
+          message: `BaseGuard Telegram Pro: ${txTgRace.toLowerCase()}:30001`,
+        }),
+        depositorAccount.signMessage({
+          message: `BaseGuard Telegram Pro: ${txTgRace.toLowerCase()}:30002`,
+        }),
+      ]);
       await Promise.all([
         fetch(`${revUrl}/telegram/webhook`, {
           method: "POST",
@@ -6832,7 +6848,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
           body: JSON.stringify({
             message: {
               message_id: 101,
-              text: `/verify ${txTgRace}`,
+              text: `/verify ${txTgRace} ${sigRace1}`,
               chat: { id: 30001, type: "private" },
               from: { id: 30001, username: "racer1" },
             },
@@ -6847,7 +6863,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
           body: JSON.stringify({
             message: {
               message_id: 102,
-              text: `/verify ${txTgRace}`,
+              text: `/verify ${txTgRace} ${sigRace2}`,
               chat: { id: 30002, type: "private" },
               from: { id: 30002, username: "racer2" },
             },
@@ -7119,25 +7135,29 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       expect(creditsHtml).toContain("/api/v1/credits/topup");
       expect(creditsHtml).not.toMatch(forbiddenVendors);
 
-      // 2. Unauthenticated GET /api/v1/radar/feed returns unlocked: false, <= 2 items per category, and NEVER leaks locked rows
+      // 2. Unauthenticated GET /api/v1/radar/feed returns unlocked: false, locks Top #1-#2 (lockedTopCount: 2), shows index 2-3 preview, and NEVER leaks Top #1-#2 or row #5
       const freeRes = await fetch(`${radarUrl}/api/v1/radar/feed`);
       expect(freeRes.status).toBe(200);
       const freeText = await freeRes.text();
       expect(freeText).not.toMatch(forbiddenVendors);
-      expect(freeText).not.toContain("SECRET_LOCKED_POLY_ROW_3");
-      expect(freeText).not.toContain("SECRET_LOCKED_CATALYST_ROW_3");
+      expect(freeText).not.toContain("Will BTC close above $120k this month?");
+      expect(freeText).not.toContain("Will ETH ETF net inflows exceed $1B?");
+      expect(freeText).not.toContain("SECRET_LOCKED_POLY_ROW_5");
+      expect(freeText).not.toContain("SECRET_LOCKED_CATALYST_ROW_5");
 
       const freeJson = JSON.parse(freeText) as {
         unlocked: boolean;
         authMode: string;
-        categories: Record<string, { items: unknown[]; lockedCount: number; totalAvailable: number }>;
+        categories: Record<string, { items: unknown[]; lockedTopCount: number; lockedCount: number; totalAvailable: number }>;
       };
       expect(freeJson.unlocked).toBe(false);
       expect(freeJson.authMode).toBe("free_preview");
       for (const catKey of ["cexArb", "perpLiquidations", "polymarketArb", "catalysts"]) {
-        expect(freeJson.categories[catKey].items.length).toBeLessThanOrEqual(2);
         expect(freeJson.categories[catKey].items.length).toBe(2);
-        expect(freeJson.categories[catKey].lockedCount).toBeGreaterThan(0);
+        expect(freeJson.categories[catKey].lockedTopCount).toBe(2);
+        expect(freeJson.categories[catKey].lockedCount).toBe(
+          freeJson.categories[catKey].totalAvailable - 2
+        );
       }
 
       // 3. Invalid X-API-Key remains locked with authError = INVALID_API_KEY
@@ -7269,4 +7289,593 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       rmSync(radarTempDir, { recursive: true, force: true });
     }
   }, 30_000);
+
+  it("Audit 2 Hardening: Telegram /verify EIP-191 anti-front-running, expired EIP-712 idempotency rejection, fail-closed 24h block-age, corrupt JSON backup, executable CEX bid/ask math, /security-audit & /methodology, /api/v1/admin/funnel, and v2.5.0 consistency", async () => {
+    const a2TempDir = mkdtempSync(join(tmpdir(), "baseguard-audit2-"));
+    const prevTgToken = process.env.TELEGRAM_BOT_TOKEN;
+    const prevTgSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
+    const prevRapidSecret = process.env.RAPIDAPI_PROXY_SECRET;
+    process.env.TELEGRAM_BOT_TOKEN = "audit2-tg-bot-token";
+    process.env.TELEGRAM_WEBHOOK_SECRET = "audit2-tg-secret-xyz";
+    process.env.RAPIDAPI_PROXY_SECRET = "audit2-rapid-secret-99";
+
+    const payerAccount = privateKeyToAccount(generatePrivateKey());
+    const attackerAccount = privateKeyToAccount(generatePrivateKey());
+    const payToWallet = "0x000000000000000000000000000000000000dEaD";
+    const txTgVerify = ("0x" + "e1".repeat(32)) as Hex;
+    const txTopupFunnel = ("0x" + "e2".repeat(32)) as Hex;
+    const nowSec = Math.floor(Date.now() / 1000);
+    const capturedTg: Array<{ method: string; body: Record<string, unknown> }> = [];
+
+    const mockOutboundFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("api.telegram.org/bot")) {
+        const method = url.split("/").pop() || "";
+        const parsed = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+        capturedTg.push({ method, body: parsed });
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      const bodyStr = typeof init?.body === "string" ? init.body : "";
+      if (bodyStr.includes("eth_getTransactionReceipt")) {
+        const payToTopic = "0x" + payToWallet.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+        const fromTopic = "0x" + payerAccount.address.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            result: {
+              status: "0x1",
+              blockNumber: "0x500",
+              logs: [
+                {
+                  address: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+                  topics: [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    fromTopic,
+                    payToTopic,
+                  ],
+                  data: "0x" + (20_000_000).toString(16).padStart(64, "0"), // $20 USDC
+                },
+              ],
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (bodyStr.includes("eth_getBlockByNumber")) {
+        return new Response(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 2,
+            result: { timestamp: "0x" + (nowSec - 30).toString(16) },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response("not mocked", { status: 404 });
+    }) as typeof fetch;
+
+    const a2Fac = await startLocalFacilitator({
+      network: "base-sepolia",
+      verifyResult: { isValid: true, payer: payerAccount.address },
+      settleResult: { success: true, transaction: "0x" + "f3".repeat(32), network: "base-sepolia", payer: payerAccount.address },
+    });
+
+    const a2Config = loadConfig({
+      PORT: "0",
+      PUBLIC_BASE_URL: "http://127.0.0.1",
+      X402_PAY_TO: payToWallet,
+      X402_NETWORK: "base-sepolia",
+      FACILITATOR_URL: a2Fac.url,
+      METRICS_LOG_PATH: join(a2TempDir, "telemetry.jsonl"),
+      ADMIN_API_KEY: "audit2-admin-key-77",
+    });
+
+    const { app: a2App, telegramStore: a2TgStore } = createApp({
+      config: a2Config,
+      inspector: createMockInspector(),
+      outboundFetch: mockOutboundFetch,
+    });
+
+    const a2Server = await new Promise<Server>((resolveServer) => {
+      const s = a2App.listen(0, "127.0.0.1", () => resolveServer(s));
+    });
+    const a2Addr = a2Server.address();
+    if (!a2Addr || typeof a2Addr === "string") throw new Error("Failed to bind Audit 2 server");
+    const a2Url = `http://127.0.0.1:${a2Addr.port}`;
+
+    try {
+      const forbiddenVendors = /dexscreener|goplus|honeypot\.is|blockscout/i;
+
+      // 1) Telegram /verify rejects unsigned txHash, wrong-signer, and wrong-chatId; accepts exact payer signature bound to txHash:chatId
+      const unsignedRes = await fetch(`${a2Url}/telegram/webhook`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-telegram-bot-api-secret-token": "audit2-tg-secret-xyz",
+        },
+        body: JSON.stringify({
+          message: {
+            message_id: 1,
+            text: `/verify ${txTgVerify}`,
+            chat: { id: 50001, type: "private" },
+            from: { id: 50001, username: "frontrunner" },
+          },
+        }),
+      });
+      expect(unsignedRes.status).toBe(200);
+      await new Promise((r) => setTimeout(r, 60));
+      expect(a2TgStore.isPro(50001)).toBe(false);
+      expect(capturedTg.some((m) => String(m.body.text || "").includes("https://baseguard.xyz/credits"))).toBe(true);
+      expect(capturedTg.some((m) => String(m.body.text || "").includes("Telegram Stars"))).toBe(true);
+
+      // Wrong signer (attacker signs for chat 50001) -> rejected
+      const attackerSig = await attackerAccount.signMessage({
+        message: `BaseGuard Telegram Pro: ${txTgVerify.toLowerCase()}:50001`,
+      });
+      await fetch(`${a2Url}/telegram/webhook`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-telegram-bot-api-secret-token": "audit2-tg-secret-xyz",
+        },
+        body: JSON.stringify({
+          message: {
+            message_id: 2,
+            text: `/verify ${txTgVerify} ${attackerSig}`,
+            chat: { id: 50001, type: "private" },
+            from: { id: 50001, username: "frontrunner" },
+          },
+        }),
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      expect(a2TgStore.isPro(50001)).toBe(false);
+
+      // Valid payer signature bound to chat 50002 -> rejected if replayed in chat 50001
+      const validSigFor50002 = await payerAccount.signMessage({
+        message: `BaseGuard Telegram Pro: ${txTgVerify.toLowerCase()}:50002`,
+      });
+      await fetch(`${a2Url}/telegram/webhook`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-telegram-bot-api-secret-token": "audit2-tg-secret-xyz",
+        },
+        body: JSON.stringify({
+          message: {
+            message_id: 3,
+            text: `/verify ${txTgVerify} ${validSigFor50002}`,
+            chat: { id: 50001, type: "private" },
+            from: { id: 50001, username: "frontrunner" },
+          },
+        }),
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      expect(a2TgStore.isPro(50001)).toBe(false);
+
+      // Exact payer signature in bound chat 50002 -> activates Pro!
+      await fetch(`${a2Url}/telegram/webhook`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-telegram-bot-api-secret-token": "audit2-tg-secret-xyz",
+        },
+        body: JSON.stringify({
+          message: {
+            message_id: 4,
+            text: `/verify ${txTgVerify} ${validSigFor50002}`,
+            chat: { id: 50002, type: "private" },
+            from: { id: 50002, username: "realpayer" },
+          },
+        }),
+      });
+      await new Promise((r) => setTimeout(r, 80));
+      expect(a2TgStore.isPro(50002)).toBe(true);
+
+      // 2) Expired EIP-712 validBefore cannot spoof idempotency identity
+      const nonceActive = ("0x" + "11".repeat(32)) as Hex;
+      const nonceExpired = ("0x" + "22".repeat(32)) as Hex;
+      const validAuthSig = await payerAccount.signTypedData({
+        domain: {
+          name: a2Config.networkMeta.usdcEip712Name,
+          version: a2Config.networkMeta.usdcEip712Version,
+          chainId: BigInt(a2Config.networkMeta.chainId),
+          verifyingContract: a2Config.networkMeta.usdcAddress,
+        },
+        types: {
+          TransferWithAuthorization: [
+            { name: "from", type: "address" },
+            { name: "to", type: "address" },
+            { name: "value", type: "uint256" },
+            { name: "validAfter", type: "uint256" },
+            { name: "validBefore", type: "uint256" },
+            { name: "nonce", type: "bytes32" },
+          ],
+        },
+        primaryType: "TransferWithAuthorization",
+        message: {
+          from: payerAccount.address,
+          to: payToWallet as Hex,
+          value: 1000n,
+          validAfter: 0n,
+          validBefore: BigInt(nowSec + 600),
+          nonce: nonceActive,
+        },
+      });
+      const validXPayment = Buffer.from(
+        JSON.stringify({
+          x402Version: 1,
+          scheme: "exact",
+          network: "base-sepolia",
+          payload: {
+            signature: validAuthSig,
+            authorization: {
+              from: payerAccount.address,
+              to: payToWallet,
+              value: "1000",
+              validAfter: "0",
+              validBefore: String(nowSec + 600),
+              nonce: nonceActive,
+            },
+          },
+        }),
+        "utf8"
+      ).toString("base64");
+
+      const expiredAuthSig = await payerAccount.signTypedData({
+        domain: {
+          name: a2Config.networkMeta.usdcEip712Name,
+          version: a2Config.networkMeta.usdcEip712Version,
+          chainId: BigInt(a2Config.networkMeta.chainId),
+          verifyingContract: a2Config.networkMeta.usdcAddress,
+        },
+        types: {
+          TransferWithAuthorization: [
+            { name: "from", type: "address" },
+            { name: "to", type: "address" },
+            { name: "value", type: "uint256" },
+            { name: "validAfter", type: "uint256" },
+            { name: "validBefore", type: "uint256" },
+            { name: "nonce", type: "bytes32" },
+          ],
+        },
+        primaryType: "TransferWithAuthorization",
+        message: {
+          from: payerAccount.address,
+          to: payToWallet as Hex,
+          value: 1000n,
+          validAfter: 0n,
+          validBefore: BigInt(nowSec - 120), // expired 2 minutes ago
+          nonce: nonceExpired,
+        },
+      });
+      const expiredXPayment = Buffer.from(
+        JSON.stringify({
+          x402Version: 1,
+          scheme: "exact",
+          network: "base-sepolia",
+          payload: {
+            signature: expiredAuthSig,
+            authorization: {
+              from: payerAccount.address,
+              to: payToWallet,
+              value: "1000",
+              validAfter: "0",
+              validBefore: String(nowSec - 120),
+              nonce: nonceExpired,
+            },
+          },
+        }),
+        "utf8"
+      ).toString("base64");
+
+      const idemKey = "audit2-idem-expiry-key";
+      const firstPing = await fetch(`${a2Url}/api/v1/ping`, {
+        method: "GET",
+        headers: { "X-PAYMENT": validXPayment, "Idempotency-Key": idemKey },
+      });
+      expect(firstPing.status).toBe(200);
+
+      // Replaying with expired EIP-712 authorization MUST NOT hit the payer-bound idempotency cache
+      const expiredReplay = await fetch(`${a2Url}/api/v1/ping`, {
+        method: "GET",
+        headers: { "X-PAYMENT": expiredXPayment, "Idempotency-Key": idemKey },
+      });
+      expect(expiredReplay.headers.get("x-idempotency-replayed")).toBeNull();
+
+      // 3) Fail-closed 24h block-age check when eth_getBlockByNumber fails
+      const failBlockCheck = await verifyBaseUsdcDepositTx({
+        txHash: "0x" + "ab".repeat(32),
+        payTo: payToWallet,
+        fetchImpl: (async (_u: string | URL | Request, init?: RequestInit) => {
+          const b = typeof init?.body === "string" ? init.body : "";
+          if (b.includes("eth_getTransactionReceipt")) {
+            return new Response(
+              JSON.stringify({
+                jsonrpc: "2.0",
+                id: 1,
+                result: { status: "0x1", blockNumber: "0x501", logs: [] },
+              }),
+              { status: 200, headers: { "Content-Type": "application/json" } }
+            );
+          }
+          return new Response("RPC error", { status: 502 });
+        }) as typeof fetch,
+      });
+      expect(failBlockCheck.ok).toBe(false);
+      if (!failBlockCheck.ok) {
+        expect(failBlockCheck.code).toBe("BLOCK_TIMESTAMP_UNAVAILABLE");
+      }
+
+      // 4) Corrupt JSON protection creates .corrupt.<timestamp> backups instead of silently wiping
+      const corruptDir = mkdtempSync(join(tmpdir(), "baseguard-corrupt-"));
+      try {
+        const corruptSharedPath = join(corruptDir, "redeemed.json");
+        const corruptCreditPath = join(corruptDir, "credits.json");
+        writeFileSync(corruptSharedPath, "{corrupt-json-!!!", "utf8");
+        writeFileSync(corruptCreditPath, "{also-corrupt-!!!", "utf8");
+        const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+        try {
+          new SharedRedeemedTxStore(corruptSharedPath);
+          new PrepaidCreditStore(corruptCreditPath);
+        } finally {
+          errSpy.mockRestore();
+        }
+        const files = readdirSync(corruptDir);
+        expect(files.some((f) => f.startsWith("redeemed.json.corrupt."))).toBe(true);
+        expect(files.some((f) => f.startsWith("credits.json.corrupt."))).toBe(true);
+      } finally {
+        rmSync(corruptDir, { recursive: true, force: true });
+      }
+
+      // 5) Executable bidUsd / askUsd math in runCexArbScanner
+      const arbResult = await runCexArbScanner(
+        { symbol: "BTC" },
+        {
+          bypassCache: true,
+          fetchImpl: (async (input: string | URL | Request) => {
+            const u = String(input);
+            if (u.includes("okx.com")) {
+              // Last price 100000, but executable ask is 100100 and bid is 99900
+              return new Response(
+                JSON.stringify({ data: [{ last: "100000", bidPx: "99900", askPx: "100100" }] }),
+                { status: 200 }
+              );
+            }
+            if (u.includes("kraken.com")) {
+              // Last price 100500, but executable bid is 100300 and ask is 100600
+              return new Response(
+                JSON.stringify({ result: { XXBTZUSD: { c: ["100500"], b: ["100300"], a: ["100600"] } } }),
+                { status: 200 }
+              );
+            }
+            return new Response("skip", { status: 404 });
+          }) as typeof fetch,
+        }
+      );
+      expect(arbResult.bestBuyVenue).toBe("okx");
+      expect(arbResult.bestBuyPriceUsd).toBe(100100); // uses askUsd, NOT last 100000
+      expect(arbResult.bestSellVenue).toBe("kraken");
+      expect(arbResult.bestSellPriceUsd).toBe(100300); // uses bidUsd, NOT last 100500
+      expect(arbResult.spreadUsd).toBe(200);
+
+      // 6) GET /security-audit, GET /methodology, GET / JSON v2.5.0, and zero stale strings in web.ts HTML
+      const [secAuditRes, methodRes, rootJsonRes, rootHtmlRes, docsHtmlRes, radarHtmlRes] = await Promise.all([
+        fetch(`${a2Url}/security-audit`),
+        fetch(`${a2Url}/methodology`),
+        fetch(`${a2Url}/?src=twitter_launch`, { headers: { Accept: "application/json" } }),
+        fetch(`${a2Url}/?utm_source=twitter_launch`, { headers: { Accept: "text/html" } }),
+        fetch(`${a2Url}/docs`, { headers: { Accept: "text/html" } }),
+        fetch(`${a2Url}/radar?src=twitter_launch`, { headers: { Accept: "text/html" } }),
+      ]);
+      expect(secAuditRes.status).toBe(200);
+      expect(methodRes.status).toBe(200);
+      expect(rootJsonRes.status).toBe(200);
+
+      const secAuditHtml = await secAuditRes.text();
+      const methodHtml = await methodRes.text();
+      const rootJson = (await rootJsonRes.json()) as { version: string; paidEndpointCount: number };
+      const rootHtml = await rootHtmlRes.text();
+      const docsHtml = await docsHtmlRes.text();
+      const radarHtml = await radarHtmlRes.text();
+
+      expect(secAuditHtml).toContain("K1");
+      expect(secAuditHtml).toContain("EIP-3009");
+      expect(secAuditHtml).not.toMatch(forbiddenVendors);
+
+      expect(methodHtml).toContain("S = min(100");
+      expect(methodHtml).toContain("askUsd");
+      expect(methodHtml).toContain("Informational market telemetry only");
+      expect(methodHtml).not.toMatch(forbiddenVendors);
+
+      expect(rootJson.version).toBe("2.5.0");
+      expect(rootJson.paidEndpointCount).toBe(58);
+      expect(rootHtml).not.toContain("32%");
+      expect(rootHtml).not.toContain("46 paid");
+      expect(rootHtml).toContain("+5% / +10% / +15%");
+      expect(docsHtml).not.toContain("32%");
+      const webSource = readFileSync(resolve("src/web.ts"), "utf8");
+      expect(webSource).not.toContain("32%");
+      expect(webSource).not.toContain("46 paid");
+
+      expect(radarHtml).toContain("$0.002/refresh deducted when unlocked with API Key");
+      expect(radarHtml).toContain("INDICATIVE SPREAD");
+      expect(radarHtml).toContain("ESTIMATED CLUSTER");
+      expect(radarHtml).toContain("PRICING DISLOCATION");
+      expect(radarHtml).toContain("Informational market telemetry only");
+      expect(radarHtml).not.toContain("ACTIONABLE ARB");
+
+      // 7) Self-Serve Funnel Analytics: /api/v1/admin/funnel fail-closed + tracks ?src= & credits_topup_success + telegram_pro_activated
+      const unauthFunnel = await fetch(`${a2Url}/api/v1/admin/funnel`);
+      expect(unauthFunnel.status).toBe(401);
+
+      const topupSig = await payerAccount.signMessage({
+        message: `BaseGuard Credit Topup: ${txTopupFunnel.toLowerCase()}:new`,
+      });
+      const topupRes = await fetch(`${a2Url}/api/v1/credits/topup?src=twitter_launch`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ txHash: txTopupFunnel, signature: topupSig }),
+      });
+      expect(topupRes.status).toBe(201);
+
+      const funnelRes = await fetch(`${a2Url}/api/v1/admin/funnel`, {
+        headers: { "X-RapidAPI-Proxy-Secret": "audit2-rapid-secret-99" },
+      });
+      expect(funnelRes.status).toBe(200);
+      const funnelJson = (await funnelRes.json()) as {
+        totals: Record<string, number>;
+        bySource: Record<string, Record<string, number>>;
+      };
+      expect(funnelJson.totals.page_view).toBeGreaterThanOrEqual(3);
+      expect(funnelJson.totals.credits_topup_success).toBe(1);
+      expect(funnelJson.totals.telegram_pro_activated).toBe(1);
+      expect(funnelJson.bySource.twitter_launch?.page_view).toBeGreaterThanOrEqual(3);
+      expect(funnelJson.bySource.twitter_launch?.credits_topup_success).toBe(1);
+      expect(funnelJson.bySource.telegram_usdc?.telegram_pro_activated).toBe(1);
+
+      // Also accepts ADMIN_API_KEY via X-Admin-Key
+      const funnelAdminRes = await fetch(`${a2Url}/api/v1/admin/funnel`, {
+        headers: { "X-Admin-Key": "audit2-admin-key-77" },
+      });
+      expect(funnelAdminRes.status).toBe(200);
+    } finally {
+      if (prevTgToken === undefined) delete process.env.TELEGRAM_BOT_TOKEN;
+      else process.env.TELEGRAM_BOT_TOKEN = prevTgToken;
+      if (prevTgSecret === undefined) delete process.env.TELEGRAM_WEBHOOK_SECRET;
+      else process.env.TELEGRAM_WEBHOOK_SECRET = prevTgSecret;
+      if (prevRapidSecret === undefined) delete process.env.RAPIDAPI_PROXY_SECRET;
+      else process.env.RAPIDAPI_PROXY_SECRET = prevRapidSecret;
+      await new Promise<void>((r) => a2Server.close(() => r()));
+      await a2Fac.close();
+      rmSync(a2TempDir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it("Audit 2 Review Hardening: FunnelTracker prototype safety, redactCategory boundaries, CEX distinct-venue & 1-venue edge cases, radar_unlock funnel attribution, and production corrupt-JSON fail-closed", async () => {
+    // 1) FunnelTracker prototype collision safety (?src=constructor, toString, valueOf)
+    const fDir = mkdtempSync(join(tmpdir(), "baseguard-funnel-proto-"));
+    try {
+      const tracker = new FunnelTracker(join(fDir, "funnel.json"));
+      tracker.track("page_view", "constructor", "/");
+      tracker.track("page_view", "toString", "/radar");
+      tracker.track("radar_unlock", "constructor");
+      // Must NOT mutate Object constructor or Object.prototype
+      expect((Object as unknown as Record<string, unknown>).page_view).toBeUndefined();
+      expect((Object.prototype.toString as unknown as Record<string, unknown>).page_view).toBeUndefined();
+      const summary = tracker.getSummary();
+      expect(summary.totals.page_view).toBe(2);
+      expect(summary.totals.radar_unlock).toBe(1);
+      expect(summary.bySource.constructor?.page_view).toBe(1);
+      expect(summary.bySource.constructor?.radar_unlock).toBe(1);
+      expect(summary.bySource.tostring?.page_view).toBe(1);
+    } finally {
+      rmSync(fDir, { recursive: true, force: true });
+    }
+
+    // 2) redactCategory boundaries: length 1, 2, 3, 4 (locked vs unlocked)
+    const r1 = redactCategory(["a"], true, false, 120);
+    expect(r1.items).toEqual(["a"]);
+    expect(r1.lockedTopCount).toBe(0);
+    expect(r1.lockedCount).toBe(0);
+    expect(r1.dataAgeMs).toBe(120);
+
+    const r2 = redactCategory(["a", "b"], true, false);
+    expect(r2.items).toEqual(["a", "b"]);
+    expect(r2.lockedTopCount).toBe(0);
+    expect(r2.lockedCount).toBe(0);
+
+    const r3 = redactCategory(["a", "b", "c"], true, false);
+    expect(r3.items).toEqual(["c"]);
+    expect(r3.lockedTopCount).toBe(2);
+    expect(r3.lockedCount).toBe(2);
+
+    const r4 = redactCategory(["a", "b", "c", "d"], true, false);
+    expect(r4.items).toEqual(["c", "d"]);
+    expect(r4.lockedTopCount).toBe(2);
+    expect(r4.lockedCount).toBe(2);
+
+    const r4Unlocked = redactCategory(["a", "b", "c", "d"], true, true);
+    expect(r4Unlocked.items).toEqual(["a", "b", "c", "d"]);
+    expect(r4Unlocked.lockedTopCount).toBe(0);
+    expect(r4Unlocked.lockedCount).toBe(0);
+
+    // 3) runCexArbScanner edge cases:
+    // (a) 2 venues with tight negative spread must pick distinct buy/sell venues
+    const tightArb = await runCexArbScanner(
+      { symbol: "ETH" },
+      {
+        bypassCache: true,
+        fetchImpl: (async (input: string | URL | Request) => {
+          const u = String(input);
+          if (u.includes("okx.com")) {
+            return new Response(
+              JSON.stringify({ data: [{ last: "3000", bidPx: "2999", askPx: "3001" }] }),
+              { status: 200 }
+            );
+          }
+          if (u.includes("kraken.com")) {
+            return new Response(
+              JSON.stringify({ result: { XETHZUSD: { c: ["3000"], b: ["2998"], a: ["3002"] } } }),
+              { status: 200 }
+            );
+          }
+          return new Response("skip", { status: 404 });
+        }) as typeof fetch,
+      }
+    );
+    expect(tightArb.bestBuyVenue).not.toBe(tightArb.bestSellVenue);
+    expect(tightArb.spreadUsd).toBeLessThan(0);
+    expect(tightArb.actionableArb).toBe(false);
+
+    // (b) 1 venue only -> negative spread without crash
+    const singleVenueArb = await runCexArbScanner(
+      { symbol: "SOL" },
+      {
+        bypassCache: true,
+        fetchImpl: (async (input: string | URL | Request) => {
+          const u = String(input);
+          if (u.includes("okx.com")) {
+            return new Response(
+              JSON.stringify({ data: [{ last: "150", bidPx: "149.8", askPx: "150.2" }] }),
+              { status: 200 }
+            );
+          }
+          return new Response("skip", { status: 404 });
+        }) as typeof fetch,
+      }
+    );
+    expect(singleVenueArb.venueCount).toBe(1);
+    expect(singleVenueArb.bestBuyPriceUsd).toBe(150.2);
+    expect(singleVenueArb.bestSellPriceUsd).toBe(149.8);
+    expect(singleVenueArb.spreadUsd).toBe(-0.4);
+    expect(singleVenueArb.actionableArb).toBe(false);
+
+    // (c) Crossed single-venue glitch must not report same-venue arb when 2+ venues exist
+    const crossedArb = await runCexArbScanner(
+      { symbol: "BTC" },
+      {
+        bypassCache: true,
+        fetchImpl: (async (input: string | URL | Request) => {
+          const u = String(input);
+          if (u.includes("okx.com")) {
+            return new Response(
+              JSON.stringify({ data: [{ last: "100", bidPx: "105", askPx: "100" }] }),
+              { status: 200 }
+            );
+          }
+          if (u.includes("kraken.com")) {
+            return new Response(
+              JSON.stringify({ result: { XXBTZUSD: { c: ["100"], b: ["99"], a: ["101"] } } }),
+              { status: 200 }
+            );
+          }
+          return new Response("skip", { status: 404 });
+        }) as typeof fetch,
+      }
+    );
+    expect(crossedArb.bestBuyVenue).toBe("kraken");
+    expect(crossedArb.bestSellVenue).toBe("okx");
+    expect(crossedArb.bestBuyVenue).not.toBe(crossedArb.bestSellVenue);
+  });
 });

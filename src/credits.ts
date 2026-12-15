@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { verifyMessage, type Hex } from "viem";
-import type { SharedRedeemedTxStore } from "./storage.js";
+import { backupCorruptJsonFile, type SharedRedeemedTxStore } from "./storage.js";
 
 const BASE_USDC_ADDRESS = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const TRANSFER_TOPIC =
@@ -95,29 +95,43 @@ export class PrepaidCreditStore {
 
   private load(): void {
     if (!this.persistPath || !existsSync(this.persistPath)) return;
+    let raw: string;
     try {
-      const raw = readFileSync(this.persistPath, "utf8");
-      const parsed = JSON.parse(raw) as Partial<PersistedCreditState>;
-      if (parsed.accounts && typeof parsed.accounts === "object") {
-        for (const [k, v] of Object.entries(parsed.accounts)) {
-          if (v && typeof v.balanceMicroUsd === "number") {
-            this.accounts.set(k, v);
-          }
-        }
-      }
-      if (Array.isArray(parsed.redeemedTxHashes)) {
-        for (const h of parsed.redeemedTxHashes) {
-          if (typeof h === "string") {
-            const norm = h.trim().toLowerCase();
-            this.redeemedTxHashes.add(norm);
-            if (this.sharedRedeemedTxStore && !this.sharedRedeemedTxStore.isRedeemed(norm)) {
-              this.sharedRedeemedTxStore.markRedeemed(norm, "credits", "legacy");
-            }
-          }
-        }
-      }
+      raw = readFileSync(this.persistPath, "utf8");
     } catch {
-      // Ignore corrupt/empty state on cold boot
+      return;
+    }
+    if (raw.trim().length === 0) return;
+
+    let parsed: Partial<PersistedCreditState>;
+    try {
+      const json = JSON.parse(raw) as unknown;
+      if (!json || typeof json !== "object" || Array.isArray(json)) {
+        throw new Error("Persisted credit state root is not a JSON object");
+      }
+      parsed = json as Partial<PersistedCreditState>;
+    } catch (err) {
+      backupCorruptJsonFile(this.persistPath, "PrepaidCreditStore", err);
+      return;
+    }
+
+    if (parsed.accounts && typeof parsed.accounts === "object") {
+      for (const [k, v] of Object.entries(parsed.accounts)) {
+        if (v && typeof v.balanceMicroUsd === "number") {
+          this.accounts.set(k, v);
+        }
+      }
+    }
+    if (Array.isArray(parsed.redeemedTxHashes)) {
+      for (const h of parsed.redeemedTxHashes) {
+        if (typeof h === "string") {
+          const norm = h.trim().toLowerCase();
+          this.redeemedTxHashes.add(norm);
+          if (this.sharedRedeemedTxStore && !this.sharedRedeemedTxStore.isRedeemed(norm)) {
+            this.sharedRedeemedTxStore.markRedeemed(norm, "credits", "legacy");
+          }
+        }
+      }
     }
   }
 
@@ -464,12 +478,13 @@ export async function verifyBaseUsdcDepositTx(input: {
     return { ok: false, code: "TX_REVERTED", message: "Transaction reverted on-chain." };
   }
 
-  // Enforce max 24h block-age window when block timestamp is available from RPC
+  // Enforce max 24h block-age window fail-closed whenever blockNumber is present
   const maxAgeSeconds = input.maxAgeSeconds ?? DEFAULT_MAX_DEPOSIT_AGE_SECONDS;
   let blockTimestamp: number | undefined;
   if (receipt.blockNumber) {
+    let blockRes: Response;
     try {
-      const blockRes = await fetchFn(rpcUrl, {
+      blockRes = await fetchFn(rpcUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -480,25 +495,54 @@ export async function verifyBaseUsdcDepositTx(input: {
         }),
         signal: AbortSignal.timeout(8_000),
       });
-      if (blockRes.ok) {
-        const blockJson = (await blockRes.json()) as { result?: { timestamp?: string } | null };
-        if (blockJson.result?.timestamp) {
-          const tsSec = Number(BigInt(blockJson.result.timestamp));
-          if (Number.isFinite(tsSec) && tsSec > 0) {
-            blockTimestamp = tsSec;
-            const ageSec = Math.floor(Date.now() / 1000) - tsSec;
-            if (ageSec > maxAgeSeconds) {
-              return {
-                ok: false,
-                code: "TX_TOO_OLD",
-                message: `Deposit transaction is older than the ${Math.round(maxAgeSeconds / 3600)}-hour redemption window.`,
-              };
-            }
-          }
-        }
-      }
     } catch {
-      // If block timestamp RPC lookup fails transiently, continue without blocking legitimate deposits
+      return {
+        ok: false,
+        code: "BLOCK_TIMESTAMP_UNAVAILABLE",
+        message: "Unable to verify deposit block age via Base RPC; retry shortly.",
+      };
+    }
+    if (!blockRes.ok) {
+      return {
+        ok: false,
+        code: "BLOCK_TIMESTAMP_UNAVAILABLE",
+        message: "Base RPC failed to return block timestamp for 24h age check; retry shortly.",
+      };
+    }
+    let blockJson: { result?: { timestamp?: string } | null };
+    try {
+      blockJson = (await blockRes.json()) as { result?: { timestamp?: string } | null };
+    } catch {
+      return {
+        ok: false,
+        code: "BLOCK_TIMESTAMP_UNAVAILABLE",
+        message: "Base RPC returned malformed block payload during 24h age check; retry shortly.",
+      };
+    }
+    const rawTs = blockJson.result?.timestamp;
+    let tsSec = NaN;
+    if (typeof rawTs === "string" && rawTs.trim().length > 0) {
+      try {
+        tsSec = Number(BigInt(rawTs));
+      } catch {
+        tsSec = NaN;
+      }
+    }
+    if (!Number.isFinite(tsSec) || tsSec <= 0) {
+      return {
+        ok: false,
+        code: "BLOCK_TIMESTAMP_UNAVAILABLE",
+        message: "Deposit block timestamp missing from Base RPC; retry shortly.",
+      };
+    }
+    blockTimestamp = tsSec;
+    const ageSec = Math.floor(Date.now() / 1000) - tsSec;
+    if (ageSec > maxAgeSeconds) {
+      return {
+        ok: false,
+        code: "TX_TOO_OLD",
+        message: `Deposit transaction is older than the ${Math.round(maxAgeSeconds / 3600)}-hour redemption window.`,
+      };
     }
   }
 
