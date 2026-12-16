@@ -13,6 +13,7 @@ Support: support@baseguard.xyz
 [![npm](https://img.shields.io/npm/v/@baseguard1324/x402-oracle?style=flat-square&logo=npm&color=cb3837)](https://www.npmjs.com/package/@baseguard1324/x402-oracle)
 [![x402scan](https://img.shields.io/badge/x402scan-62%2F62%20verified-00c853?style=flat-square)](https://www.x402scan.com/server/8293a3eb-60f0-4a81-9045-d9138cc116b1)
 [![Glama MCP](https://glama.ai/mcp/connectors/xyz.baseguard/x402-token-risk-oracle/badges/score.svg)](https://glama.ai/mcp/connectors/xyz.baseguard/x402-token-risk-oracle)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-xyz.baseguard%2Fx402--token--risk--oracle%20v2.5.1-6366f1?style=flat-square)](https://registry.modelcontextprotocol.io/v0/servers?search=x402-token-risk-oracle&version=latest)
 [![Settlement-verified on PayAPI Market](https://payapi.market/badge/baseguard-crypto-trading-security-ai-apis.svg)](https://payapi.market/api/baseguard-crypto-trading-security-ai-apis)
 [![MCP](https://img.shields.io/badge/MCP-42%20remote%20tools-6366f1?style=flat-square)](https://glama.ai/mcp/connectors/xyz.baseguard/x402-token-risk-oracle)
 [![Apify](https://img.shields.io/badge/Apify%20Store-5%20Actors-00b894?style=flat-square)](https://apify.com/baseguardxx)
