@@ -914,6 +914,49 @@ export async function verifyReferralClaimSignature(input: {
   }
 }
 
+
+// Primary (env/config) + public Base RPC fallbacks. Verification stays
+// fail-closed: a result is only trusted from a successful JSON-RPC response,
+// and RPC_UNAVAILABLE is returned only after every endpoint fails.
+export const BASE_RPC_FALLBACK_URLS = [
+  "https://mainnet.base.org",
+  "https://base-rpc.publicnode.com",
+  "https://base.llamarpc.com",
+] as const;
+
+export function baseRpcUrls(primary?: string): string[] {
+  const urls = [primary?.trim(), process.env.BASE_RPC_URL?.trim(), ...BASE_RPC_FALLBACK_URLS]
+    .filter((u): u is string => Boolean(u));
+  return [...new Set(urls)];
+}
+
+async function baseRpcCall<T>(
+  fetchFn: typeof fetch,
+  urls: string[],
+  method: string,
+  params: unknown[],
+): Promise<{ ok: true; result: T | null } | { ok: false }> {
+  let sawNull = false;
+  for (const url of urls) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetchFn(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+          signal: AbortSignal.timeout(5_000),
+        });
+        if (!res.ok) continue;
+        const json = (await res.json()) as { result?: T | null; error?: unknown };
+        if (json.error || !("result" in json)) continue;
+        if (json.result == null) { sawNull = true; break; } // try next RPC (propagation)
+        return { ok: true, result: json.result };
+      } catch { /* timeout/network: retry, then next RPC */ }
+    }
+  }
+  return sawNull ? { ok: true, result: null } : { ok: false };
+}
+
 export async function verifyBaseUsdcDepositTx(input: {
   txHash: string;
   payTo: string;
@@ -929,30 +972,17 @@ export async function verifyBaseUsdcDepositTx(input: {
     return { ok: false, code: "INVALID_TX_HASH", message: "Provide a valid 0x-prefixed 64-hex Base transaction hash." };
   }
 
-  const rpcUrl = input.rpcUrl || process.env.BASE_RPC_URL || "https://base-rpc.publicnode.com";
+  const rpcUrls = baseRpcUrls(input.rpcUrl);
   const fetchFn = input.fetchImpl ?? fetch;
-  const res = await fetchFn(rpcUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: 1,
-      method: "eth_getTransactionReceipt",
-      params: [txHash],
-    }),
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!res.ok) {
+  const receiptCall = await baseRpcCall<{
+    status?: string;
+    blockNumber?: string;
+    logs?: Array<{ address?: string; topics?: string[]; data?: string }>;
+  }>(fetchFn, rpcUrls, "eth_getTransactionReceipt", [txHash]);
+  if (!receiptCall.ok) {
     return { ok: false, code: "RPC_UNAVAILABLE", message: "Base RPC temporarily unavailable; retry shortly." };
   }
-  const rpcJson = (await res.json()) as {
-    result?: {
-      status?: string;
-      blockNumber?: string;
-      logs?: Array<{ address?: string; topics?: string[]; data?: string }>;
-    } | null;
-  };
-  const receipt = rpcJson.result;
+  const receipt = receiptCall.result;
   if (!receipt) {
     return { ok: false, code: "TX_NOT_FOUND", message: "Transaction not yet confirmed on Base Mainnet." };
   }
@@ -964,43 +994,17 @@ export async function verifyBaseUsdcDepositTx(input: {
   const maxAgeSeconds = input.maxAgeSeconds ?? DEFAULT_MAX_DEPOSIT_AGE_SECONDS;
   let blockTimestamp: number | undefined;
   if (receipt.blockNumber) {
-    let blockRes: Response;
-    try {
-      blockRes = await fetchFn(rpcUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 2,
-          method: "eth_getBlockByNumber",
-          params: [receipt.blockNumber, false],
-        }),
-        signal: AbortSignal.timeout(8_000),
-      });
-    } catch {
+    const blockCall = await baseRpcCall<{ timestamp?: string }>(
+      fetchFn, rpcUrls, "eth_getBlockByNumber", [receipt.blockNumber, false],
+    );
+    if (!blockCall.ok || !blockCall.result) {
       return {
         ok: false,
         code: "BLOCK_TIMESTAMP_UNAVAILABLE",
         message: "Unable to verify deposit block age via Base RPC; retry shortly.",
       };
     }
-    if (!blockRes.ok) {
-      return {
-        ok: false,
-        code: "BLOCK_TIMESTAMP_UNAVAILABLE",
-        message: "Base RPC failed to return block timestamp for 24h age check; retry shortly.",
-      };
-    }
-    let blockJson: { result?: { timestamp?: string } | null };
-    try {
-      blockJson = (await blockRes.json()) as { result?: { timestamp?: string } | null };
-    } catch {
-      return {
-        ok: false,
-        code: "BLOCK_TIMESTAMP_UNAVAILABLE",
-        message: "Base RPC returned malformed block payload during 24h age check; retry shortly.",
-      };
-    }
+    const blockJson = { result: blockCall.result };
     const rawTs = blockJson.result?.timestamp;
     let tsSec = NaN;
     if (typeof rawTs === "string" && rawTs.trim().length > 0) {
