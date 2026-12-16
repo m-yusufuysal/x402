@@ -1,4 +1,5 @@
 import { renderCreemCheckoutButtonsHtml, isCreemCheckoutEnabled } from "./card-checkout.js";
+import { renderShell } from "./web.js";
 
 export const REPORT_TIERS = {
   snapshot: { id: "snapshot", label: "Snapshot", priceUsd: 29, amountMicroUsd: 29_000_000 },
@@ -12,33 +13,70 @@ export function reportSignMessage(tier: ReportTierId, address: string, txHash: s
 
 const USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 
-export function renderReportHtml(config: { payTo: string; publicBaseUrl: string }): string {
+export function renderReportHtml(config: { payTo: string; publicBaseUrl: string; network?: string }): string {
   const cardButtons = renderCreemCheckoutButtonsHtml(["signed_report_79"]);
   const cardNote = isCreemCheckoutEnabled()
     ? "Pay by card below, or pay in USDC on Base with your wallet."
     : "Card checkout is not open yet; pay in USDC on Base with your wallet.";
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Token Risk Report — BaseGuard</title>
-<meta name="description" content="Free token risk preview, $29 Snapshot and $79 Ed25519-signed token-risk report. Pay in USDC on Base. No custody, no trade execution.">
-<style>body{font-family:system-ui,sans-serif;background:#0b0f0e;color:#e8f0ec;margin:0;padding:24px}main{max-width:820px;margin:0 auto}.card{background:#121816;border:1px solid #24302b;border-radius:14px;padding:20px;margin:16px 0}input{width:100%;padding:12px;border-radius:8px;border:1px solid #33423b;background:#0b0f0e;color:#e8f0ec;box-sizing:border-box}button{background:#c9a227;color:#111;border:0;padding:12px 18px;border-radius:8px;font-weight:700;cursor:pointer;margin:8px 8px 0 0}button.secondary{background:#24302b;color:#e8f0ec}pre{white-space:pre-wrap;word-break:break-word;background:#0b0f0e;padding:14px;border-radius:8px;overflow:auto}a{color:#c9a227}.muted{color:#9db3a8;font-size:.9rem}</style></head>
-<body><main>
-<h1>Token Risk Report</h1>
-<p>Check any Base token contract before you trust it. Start with the free preview, then get the full report.</p>
-<section class="card"><h2>Free preview</h2>
-<input id="addr" placeholder="Token contract address 0x..." autocomplete="off">
-<button id="previewBtn">Run free preview</button>
-<pre id="previewOut" hidden></pre></section>
-<section class="card"><h2>Snapshot — $29</h2>
-<p>Full token-risk audit: risk score, verdict, security signals, token metadata and findings, delivered instantly as JSON.</p>
-<button data-tier="snapshot">Pay $29 in USDC</button></section>
-<section class="card"><h2>Signed Report — $79</h2>
-<p>Deep honeypot audit plus Ed25519-signed, timestamped attestation you can share and verify. Delivered instantly as JSON.</p>
-<button data-tier="signed">Pay $79 in USDC</button>
-${cardButtons}</section>
-<p class="muted">${cardNote} Payment goes to <code>${config.payTo}</code> on Base. After paying, your wallet signs a short message binding the payment to your report; the report is delivered in this page. Informational security data only — no custody, no trade execution, no profit guarantee, no personalized investment advice.</p>
-<pre id="out" hidden></pre>
-<footer class="muted"><a href="/terms">Terms</a> · <a href="/refund">Refund Policy</a> · <a href="/privacy">Privacy</a> · <a href="/methodology">Methodology</a> · Support: <a href="mailto:support@baseguard.xyz">support@baseguard.xyz</a></footer>
-</main>
+  const bodyHtml = `
+    <section class="hero">
+      <span class="tag tag-gold">Token Risk Report</span>
+      <h1>Check any Base token contract <em>before you trust it</em></h1>
+      <p class="lead">Start with the free preview, then get the full report. Informational security data only — no custody, no trade execution, no profit guarantee, no personalized investment advice.</p>
+      <div class="trust-badges">
+        <span class="trust-badge"><b>Free</b> preview</span>
+        <span class="trust-badge"><b>USDC</b> on Base</span>
+        <span class="trust-badge"><b>Ed25519</b> signed report</span>
+        <span class="trust-badge"><b>Instant</b> delivery</span>
+      </div>
+    </section>
+    <section class="card card-featured">
+      <span class="cat-tag">Free preview</span>
+      <h3>Headline risk check</h3>
+      <p class="muted">Enter a Base token contract address to see the headline findings at no cost.</p>
+      <div class="scanner">
+        <input type="text" id="addr" placeholder="Token contract address 0x..." autocomplete="off" inputmode="text" spellcheck="false">
+        <button id="previewBtn">Run free preview</button>
+      </div>
+      <pre id="previewOut" hidden></pre>
+    </section>
+    <div class="grid">
+      <section class="card">
+        <span class="cat-tag">Snapshot</span>
+        <div class="price">$29 <small>USDC</small></div>
+        <h3>Full token-risk audit</h3>
+        <p class="muted">Risk score, verdict, security signals, token metadata and findings, delivered instantly as JSON.</p>
+        <button data-tier="snapshot">Pay $29 in USDC</button>
+      </section>
+      <section class="card card-featured">
+        <span class="cat-tag">Signed Report</span>
+        <div class="price">$79 <small>USDC</small></div>
+        <h3>Deep honeypot audit + attestation</h3>
+        <p class="muted">Deep honeypot audit plus Ed25519-signed, timestamped attestation you can share and verify. Delivered instantly as JSON.</p>
+        <button data-tier="signed">Pay $79 in USDC</button>
+        ${cardButtons}
+      </section>
+    </div>
+    <p class="muted">${cardNote} Payment goes to <code>${config.payTo}</code> on Base. After paying, your wallet signs a short message binding the payment to your report; the report is delivered in this page.</p>
+    <pre id="out" hidden></pre>
+    <style>
+      @media (max-width: 640px) {
+        .scanner { flex-direction: column; }
+        .scanner input[type="text"], .scanner button, .card button { width: 100%; min-width: 0; }
+        .brand-mark, .brand-mark img { width: 56px; height: 56px; }
+        .page-wrap { padding: 0 16px 64px; }
+      }
+      #out, #previewOut { white-space: pre-wrap; word-break: break-word; margin-top: 14px; }
+    </style>
+`;
+  return renderShell({
+    title: "Token Risk Report — BaseGuard",
+    description: "Free token risk preview, $29 Snapshot and $79 Ed25519-signed token-risk report. Pay in USDC on Base. No custody, no trade execution.",
+    canonicalUrl: `${config.publicBaseUrl}/report`,
+    baseUrl: config.publicBaseUrl,
+    network: config.network ?? "base",
+    jsonLd: [],
+    bodyHtml: bodyHtml + `
 <script>
 const PAY_TO=${JSON.stringify(config.payTo)},USDC=${JSON.stringify(USDC_BASE)};
 const $=id=>document.getElementById(id);
@@ -68,5 +106,6 @@ async function pay(tier,price){
  }catch(e){show($("out"),"Payment not completed: "+(e&&e.message?e.message:String(e))+"\\nIf USDC was sent, email support@baseguard.xyz with the tx hash.")}
 }
 document.querySelectorAll("[data-tier]").forEach(b=>b.onclick=()=>pay(b.dataset.tier,b.dataset.tier==="signed"?79:29));
-</script></body></html>`;
+</script>`
+  });
 }
