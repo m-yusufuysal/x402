@@ -355,7 +355,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       payer: null,
       inspector,
     });
-    expect(offlineResult.risk.confidenceScore).toBe(0.25);
+    expect(offlineResult.risk.confidenceScore).toBe(0.15); // 0/8 layers measured: completeness-derived floor
     expect(offlineResult.findings.some((f) => f.id === "RPC_UNAVAILABLE")).toBe(true);
 
     // Bytecode scanner skips PUSH2 0xfff4 literal bytes
@@ -968,8 +968,8 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     }
   });
 
-  it("enforces trade-secret protection (zero vendor names across all public HTML, discovery & API JSON) and serves /favicon.svg + /trust SHA-256 verifier", async () => {
-    const forbiddenVendorPattern = /goplus|honeypot\.is|dexscreener|blockscout/i;
+  it("attributes third-party data sources honestly (no proprietary-consensus or insider-bundle claims) and serves /favicon.svg + /trust SHA-256 verifier", async () => {
+    const forbiddenClaimPattern = /proprietary consensus|insider bundle/i;
 
     const publicPaths = [
       "/",
@@ -1004,7 +1004,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       });
       expect(res.status, `GET ${p} failed`).toBe(200);
       const text = await res.text();
-      expect(text, `Vendor name leaked in GET ${p}`).not.toMatch(forbiddenVendorPattern);
+      expect(text, `Dishonest claim in GET ${p}`).not.toMatch(forbiddenClaimPattern);
     }
 
     // Verify /favicon.svg
@@ -1194,7 +1194,9 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       expect(wethBody.mevAndFlashloanSignals).toBeDefined();
       expect(wethBody.ownerJustification.costUsd).toBe("$0.05");
       expect(wethBody.ownerJustification.attestationRef).toBe(wethBody.attestation.payloadHash);
-      expect(JSON.stringify(wethBody)).not.toMatch(/goplus|honeypot\.is|dexscreener|blockscout/i);
+      expect(JSON.stringify(wethBody)).toMatch(/GoPlus/); // vendor sources are attributed, not hidden
+      expect(wethBody.detectiveNarrative).toContain("uncalibrated");
+      expect(wethBody.ownershipGraph.fundingCheck.status).toBe("NOT_MEASURED");
 
       // 5. Rejects insufficient value, wrong recipient, reverted tx, and malformed hash
       for (const [tx, expectedCode] of [
@@ -1448,7 +1450,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
   }, 30_000);
 
   it("supports Cloudflare Markdown-for-Agents negotiation (Accept: text/markdown & .md) with x-markdown-tokens and Content-Signal", async () => {
-    const forbiddenVendorPattern = /goplus|honeypot\.is|dexscreener|blockscout/i;
+    const forbiddenVendorPattern = /proprietary consensus|insider bundle/i;
     const negotiablePaths: Array<{ base: string; mdPath: string }> = [
       { base: "/", mdPath: "/index.md" },
       { base: "/docs", mdPath: "/docs.md" },
@@ -1484,7 +1486,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
   });
 
   it("publishes 5 scientific GEO /research articles with TechArticle + FAQPage JSON-LD, /feed.json, /sitemap.xml, and zero vendor leaks", async () => {
-    const forbiddenVendorPattern = /goplus|honeypot\.is|dexscreener|blockscout/i;
+    const forbiddenVendorPattern = /proprietary consensus|insider bundle/i;
     expect(RESEARCH_ARTICLES.length).toBe(5);
 
     const indexRes = await fetch(`${baseUrl}/research`, { headers: { Accept: "text/html" } });

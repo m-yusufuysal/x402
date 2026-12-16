@@ -38,7 +38,8 @@
     "test:buyer": "tsx scripts/test-buyer-agent.ts",
     "marketing:alerts": "tsx scripts/marketing-alert-bot.ts",
     "seo:ping": "tsx scripts/ping-search-engines.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "label-outcomes": "tsx scripts/label-outcomes.ts"
   },
   "dependencies": {
     "@coinbase/x402": "^2.1.0",

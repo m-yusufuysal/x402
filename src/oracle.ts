@@ -30,9 +30,24 @@ import type {
 } from "./schemas.js";
 import {
   fetchConsensusLayersIntel,
+  fetchRecentFunders,
   fetchWalletComplianceIntel,
   type ConsensusLayersIntel,
 } from "./threat-intel.js";
+import {
+  authoritySignals,
+  buildDetectiveNarrative,
+  buildOwnershipGraph,
+  checkLookalike,
+  computeDataCompleteness,
+  ev,
+  lpLockSignal,
+  type EvidenceLayerStatus,
+} from "./detective.js";
+import {
+  interpretEvidenceWithAi,
+  type AiInterpretationDeps,
+} from "./ai-interpretation.js";
 
 // Standard EIP-1967 storage slots
 const EIP1967_IMPLEMENTATION_SLOT: Hex =
@@ -781,7 +796,7 @@ function buildOwnerJustification(params: {
     deep: [
       "honeypot_unsellable_trap",
       "rug_pull_deployer",
-      "insider_bundle_dump",
+      "holder_concentration_linked_clusters",
       "flashloan_liquidity_trap",
       "revert_gas_burn",
     ],
@@ -816,6 +831,58 @@ function buildOwnerJustification(params: {
     attestationRef: params.attestationRef,
     roiContext: `${params.costUsd} pre-execution verification vs. potential principal loss, OFAC compliance breach, or failed-transaction gas burn.`,
   };
+}
+
+const FINDING_EVIDENCE_SOURCE: Record<string, string> = {
+  PROXY: "Base RPC EIP-1967 storage slot read",
+  PRIVILEGE: "BaseGuard bytecode selector scan (Base RPC)",
+  OPCODE: "BaseGuard bytecode opcode scan (Base RPC)",
+  ERC20: "Base RPC ERC-20 view calls",
+  ACCOUNT_TYPE: "Base RPC eth_getCode",
+  LIQUIDITY: "Base RPC pool reserve reads / DexScreener API",
+  HONEYPOT: "BaseGuard eth_call simulation / Honeypot.is API / GoPlus Token Security API",
+  COMPLIANCE: "GoPlus Address Security API",
+  FLASHLOAN_TRAP: "DexScreener API liquidity/volume aggregation",
+  LOOKALIKE: "BaseGuard canonical-token registry (on-chain symbol verification)",
+  AUTHORITY: "GoPlus Token Security API",
+  OWNERSHIP_GRAPH: "GoPlus Token Security API (holders) + Blockscout API (bounded funder sample)",
+};
+
+/** Guarantees every finding carries at least one sourced evidence item. */
+const FINDING_ID_EVIDENCE_SOURCE: Record<string, string> = {
+  ACTIVE_OWNER: "Base RPC owner() call",
+  EIP1967_PROXY: "Base RPC EIP-1967 storage slot read",
+  RPC_UNAVAILABLE: "Base RPC (no response within timeout)",
+  EOA_NOT_CONTRACT: "Base RPC eth_getCode (empty bytecode)",
+  NON_STANDARD_ERC20: "Base RPC ERC-20 view calls",
+  HONEYPOT_TRANSFER_REVERTED: "BaseGuard 1-wei eth_call transfer simulation (Base RPC)",
+  NO_ACTIVE_V2_LIQUIDITY: "BaseGuard Uniswap V2 / Aerodrome V2 factory + reserve reads (Base RPC)",
+  OWNER_SUPPLY_CONCENTRATION: "Base RPC balanceOf(owner) / totalSupply",
+  HIGH_SWAP_TAX: "GoPlus Token Security API + Honeypot.is API",
+  OWNER_BALANCE_OR_SELL_TRAP: "GoPlus Token Security API",
+  FLASHLOAN_LIQUIDITY_TRAP: "DexScreener API liquidity/volume aggregation",
+  SERIAL_RUG_DEPLOYER: "GoPlus Address Security API (creator wallet)",
+  FRESH_DEPLOYER_WALLET: "Blockscout API address counters (creator wallet)",
+};
+
+function enrichFindingEvidence(findings: RiskFinding[], checkedAt: string): RiskFinding[] {
+  return findings.map((f) =>
+    f.evidence && f.evidence.length > 0
+      ? f
+      : {
+          ...f,
+          evidence: [
+            ev(
+              `finding.${f.id.toLowerCase()}`,
+              f.title,
+              FINDING_ID_EVIDENCE_SOURCE[f.id] ??
+                FINDING_EVIDENCE_SOURCE[f.category] ??
+                "BaseGuard deterministic checks",
+              checkedAt
+            ),
+          ],
+        }
+  );
 }
 
 export async function auditContractRisk(params: {
@@ -1005,16 +1072,113 @@ export async function auditContractRisk(params: {
     });
   }
 
+  const checkedAt = new Date().toISOString();
+  const lookalikeCheck = checkLookalike(snapshot.symbol, checksummed);
+  if (lookalikeCheck.status === "LOOKALIKE_SYMBOL") {
+    riskScore += 45;
+    findings.push({
+      id: "LOOKALIKE_CANONICAL_SYMBOL",
+      severity: "CRITICAL",
+      category: "LOOKALIKE",
+      title: `Symbol ${snapshot.symbol} impersonates canonical ${lookalikeCheck.canonicalName} at a different address`,
+      detail: `This contract uses the symbol ${snapshot.symbol}, whose canonical Base deployment is ${lookalikeCheck.canonicalAddress}. This address (${checksummed}) is not that contract.`,
+      scoreImpact: 45,
+      evidence: [
+        ev("erc20.symbol", snapshot.symbol, "Base RPC symbol() call", checkedAt),
+        ev("canonical.address", lookalikeCheck.canonicalAddress, "BaseGuard canonical-token registry (on-chain symbol verification)", checkedAt),
+        ev("target.address", checksummed, "Audit request", checkedAt),
+      ],
+    });
+  } else if (lookalikeCheck.status === "CANONICAL_MATCH") {
+    findings.push({
+      id: "CANONICAL_TOKEN_MATCH",
+      severity: "INFO",
+      category: "LOOKALIKE",
+      title: `Canonical Base deployment of ${snapshot.symbol}`,
+      detail: `Address matches the canonical ${lookalikeCheck.canonicalName} deployment on Base; no lookalike impersonation.`,
+      scoreImpact: 0,
+      evidence: [
+        ev("canonical.address", lookalikeCheck.canonicalAddress, "BaseGuard canonical-token registry (on-chain symbol verification)", checkedAt),
+      ],
+    });
+  }
+
   riskScore = Math.min(100, Math.max(0, riskScore));
   const { verdict, recommendedAction } = classifyVerdict(riskScore);
 
-  const confidenceScore = !snapshot.rpcReachable
-    ? 0.25
-    : hasCode
-      ? isErc20Compliant
-        ? 0.96
-        : 0.88
-      : 0.99;
+  const enrichedFindings = enrichFindingEvidence(findings, checkedAt);
+  const dataCompleteness = computeDataCompleteness(
+    [
+      {
+        id: "bytecode_scan",
+        label: "Bytecode/opcode/selector scan",
+        status: snapshot.rpcReachable && hasCode ? "MEASURED" : snapshot.rpcReachable ? "MEASURED" : "FAILED",
+        source: "BaseGuard scan over Base RPC eth_getCode",
+        detail: snapshot.rpcReachable ? "bytecode read" : "Base RPC unreachable",
+      },
+      {
+        id: "proxy_inspection",
+        label: "EIP-1967 proxy inspection",
+        status: snapshot.rpcReachable ? "MEASURED" : "FAILED",
+        source: "Base RPC storage slot reads",
+        detail: isUpgradeableProxy ? "proxy implementation inspected" : "no EIP-1967 proxy slot set",
+      },
+      {
+        id: "erc20_metadata",
+        label: "ERC-20 metadata + owner",
+        status: snapshot.symbol !== null ? "MEASURED" : "NOT_MEASURED",
+        source: "Base RPC ERC-20 view calls",
+        detail: snapshot.symbol !== null ? "symbol/decimals/supply read" : "metadata calls did not answer",
+      },
+      {
+        id: "lookalike_check",
+        label: "Canonical-token lookalike check",
+        status: lookalikeCheck.status === "NOT_MEASURED" ? "NOT_MEASURED" : "MEASURED",
+        source: "BaseGuard canonical-token registry",
+        detail: lookalikeCheck.status,
+      },
+      {
+        id: "transfer_simulation",
+        label: "Transfer/swap simulation",
+        status: "NOT_MEASURED",
+        source: "Deep tier only (eth_call + Honeypot.is)",
+        detail: "not part of the standard tier",
+      },
+      {
+        id: "vendor_authority_flags",
+        label: "Vendor authority/honeypot flags",
+        status: "NOT_MEASURED",
+        source: "Deep tier only (GoPlus)",
+        detail: "not part of the standard tier",
+      },
+      {
+        id: "liquidity_telemetry",
+        label: "DEX liquidity telemetry",
+        status: "NOT_MEASURED",
+        source: "Deep tier only (DexScreener + V2 reserves)",
+        detail: "not part of the standard tier",
+      },
+      {
+        id: "ownership_graph",
+        label: "Holder/deployer ownership graph",
+        status: "NOT_MEASURED",
+        source: "Deep tier only (GoPlus holders + Blockscout)",
+        detail: "not part of the standard tier",
+      },
+    ],
+    snapshot.rpcReachable
+  );
+  const confidenceScore = dataCompleteness.confidenceScore;
+  const detectiveNarrative = buildDetectiveNarrative({
+    symbol: snapshot.symbol,
+    address: checksummed,
+    score: riskScore,
+    verdict,
+    recommendedAction,
+    findings: enrichedFindings,
+    dataCompleteness,
+    lookalike: lookalikeCheck,
+  });
 
   const gasShield = computeGasShield({
     tier: "standard",
@@ -1071,7 +1235,10 @@ export async function auditContractRisk(params: {
     },
     gasShield,
     mevAndFlashloanSignals,
-    findings,
+    findings: enrichedFindings,
+    detectiveNarrative,
+    dataCompleteness,
+    lookalikeCheck,
   };
 
   const payloadHash = `0x${createHash("sha256")
@@ -1136,6 +1303,8 @@ export async function auditDeepHoneypotRisk(params: {
   payer: string | null;
   inspector: ChainInspector;
   cache?: OracleCache;
+  /** Test/override hook for the optional DeepSeek narration layer. */
+  aiInterpretationDeps?: AiInterpretationDeps;
 }): Promise<DeepHoneypotAuditResult> {
   const startedAt = Date.now();
   const checksummed = getAddress(params.address);
@@ -1166,7 +1335,7 @@ export async function auditDeepHoneypotRisk(params: {
       }
       return fresh;
     })(),
-    // Query BaseGuard 6-Layer Proprietary Consensus Engine on Base Mainnet
+    // Query named third-party evidence sources on Base Mainnet (GoPlus, Honeypot.is, DexScreener, Blockscout)
     params.network === "base"
       ? fetchConsensusLayersIntel(checksummed, 8453)
       : Promise.resolve(undefined as ConsensusLayersIntel | undefined),
@@ -1174,6 +1343,7 @@ export async function auditDeepHoneypotRisk(params: {
 
   const findings = [...baseAudit.findings];
   let score = baseAudit.risk.score;
+  const checkedAtDeep = new Date().toISOString();
 
   const hasActiveLiquidityPool = deepSnap.liquidityPools.some((p) => p.hasLiquidity);
   const ownerBalancePercent = calcSupplyPercent(
@@ -1194,7 +1364,7 @@ export async function auditDeepHoneypotRisk(params: {
       id: "HONEYPOT_TRANSFER_REVERTED",
       severity: "CRITICAL",
       category: "HONEYPOT",
-      title: "Simulated ERC-20 transfer reverted (high honeypot probability)",
+      title: "Simulated ERC-20 transfer reverted (unsellable-transfer evidence)",
       detail: `L3_EVM_SIMULATION eth_call transfer reverted: ${deepSnap.transferRevertReason ?? "unknown revert"}`,
       scoreImpact: 45,
     });
@@ -1229,7 +1399,7 @@ export async function auditDeepHoneypotRisk(params: {
   let maxBuyTax = 0;
   let cannotSellAllOrBalanceTrap = false;
 
-  // Merge BaseGuard 6-Layer Proprietary Consensus Engine findings (L3-L6)
+  // Merge third-party evidence findings (L3-L6); sources are named in each finding
   if (consensusLayers) {
     // Also record L1_BYTECODE_VM & L2_PROXY_IMPL as queried/succeeded in consensusLayers
     if (!consensusLayers.layersQueried.includes("L1_BYTECODE_VM")) {
@@ -1241,16 +1411,29 @@ export async function auditDeepHoneypotRisk(params: {
 
     if (consensusLayers.contractTelemetry?.isHoneypot || consensusLayers.swapSimulation?.isHoneypot) {
       isLikelyHoneypot = true;
-      score += 55;
+      // One event, one score: if our own transfer simulation already scored
+      // the revert (+45), vendor honeypot flags corroborate it and only add
+      // the increment to the combined honeypot weight (55 total).
+      const ownRevertScored = deepSnap.transferSimulationStatus === "REVERTED";
+      const impact = ownRevertScored ? 10 : 55;
+      score += impact;
       findings.push({
-        id: "CONSENSUS_CONFIRMED_HONEYPOT",
+        id: "VENDOR_CONFIRMED_HONEYPOT",
         severity: "CRITICAL",
         category: "HONEYPOT",
-        title: "Confirmed honeypot by L3_EVM_SIMULATION / L6_THREAT_CONSENSUS",
+        title: "Honeypot reported by GoPlus and/or Honeypot.is simulation",
         detail:
-          consensusLayers.swapSimulation?.honeypotReason ||
-          "BaseGuard L3_EVM_SIMULATION flagged this token as unsellable (honeypot).",
-        scoreImpact: 55,
+          (consensusLayers.swapSimulation?.honeypotReason ||
+            "GoPlus/Honeypot.is flagged this token as unsellable (honeypot).") +
+          (ownRevertScored
+            ? " BaseGuard's own transfer simulation already scored the same unsellable-transfer event (+45); this adds only the +10 corroboration increment, not a second full honeypot score."
+            : ""),
+        scoreImpact: impact,
+        evidence: [
+          ev("goplus.is_honeypot", consensusLayers.contractTelemetry?.isHoneypot ?? null, "GoPlus Token Security API", checkedAtDeep),
+          ev("honeypot_is.isHoneypot", consensusLayers.swapSimulation?.isHoneypot ?? null, "Honeypot.is API", checkedAtDeep),
+          ev("baseguard.transfer_simulation", deepSnap.transferSimulationStatus, "BaseGuard 1-wei eth_call transfer simulation (Base RPC)", checkedAtDeep),
+        ],
       });
     }
 
@@ -1320,12 +1503,16 @@ export async function auditDeepHoneypotRisk(params: {
         const impact = dep.top10HoldersPercent >= 80 ? 28 : 16;
         score += impact;
         findings.push({
-          id: "INSIDER_BUNDLE_CONCENTRATION",
+          id: "TOP10_HOLDER_CONCENTRATION",
           severity: dep.top10HoldersPercent >= 80 ? "CRITICAL" : "HIGH",
-          category: "LIQUIDITY",
-          title: `Top 10 wallets hold ${dep.top10HoldersPercent}% of supply (${dep.bundleRiskLevel} bundle/insider risk)`,
-          detail: `L5_DEPLOYER_GRAPH detected high top-holder concentration indicating coordinated insider dump risk. LP locked: ${dep.lpLockedPercent ?? "unknown"}%.`,
+          category: "OWNERSHIP_GRAPH",
+          title: `Top 10 wallets hold ${dep.top10HoldersPercent}% of supply (raw concentration)`,
+          detail: `GoPlus holder list shows high top-holder concentration. Concentration alone does not prove the holders are coordinated; see ownershipGraph for measured linkage. LP locked: ${dep.lpLockedPercent ?? "unknown"}%.`,
           scoreImpact: impact,
+          evidence: [
+            ev("goplus.top10_holders_percent", dep.top10HoldersPercent, "GoPlus Token Security API (holders)", checkedAtDeep),
+            ev("goplus.lp_locked_percent", dep.lpLockedPercent, "GoPlus Token Security API (lp_holders)", checkedAtDeep),
+          ],
         });
       } else if (dep.isFreshDeployer) {
         score += 10;
@@ -1339,6 +1526,78 @@ export async function auditDeepHoneypotRisk(params: {
         });
       }
     }
+  }
+
+  // Authority flags + LP lock: previously collected but never scored.
+  if (consensusLayers?.contractTelemetry) {
+    for (const signal of authoritySignals(
+      consensusLayers.contractTelemetry,
+      baseAudit.securitySignals.detectedPrivilegedSelectors,
+      checkedAtDeep
+    )) {
+      score += signal.scoreImpact;
+      findings.push({ ...signal, category: "AUTHORITY" });
+    }
+  }
+  const lpSignal = lpLockSignal(
+    consensusLayers?.deployerGraph?.lpLockedPercent ?? null,
+    hasActiveLiquidityPool ||
+      (consensusLayers?.liquidityTelemetry?.totalLiquidityUsd ?? 0) > 0,
+    checkedAtDeep
+  );
+  if (lpSignal) {
+    // Canonical issuer tokens (USDC, AERO, ...) routinely show 0% LP lock in
+    // vendor data without that being a rug signal; report it, don't score it.
+    const canonical = baseAudit.lookalikeCheck.status === "CANONICAL_MATCH";
+    const impact = canonical && lpSignal.scoreImpact > 0 ? 0 : lpSignal.scoreImpact;
+    score += impact;
+    findings.push({
+      ...lpSignal,
+      category: "LIQUIDITY",
+      scoreImpact: impact,
+      detail: canonical
+        ? `${lpSignal.detail} Not scored: this is the canonical deployment of a known issuer token, where unlocked LP in vendor data is not by itself a rug signal.`
+        : lpSignal.detail,
+    });
+  }
+
+  // Bounded ownership graph: top holders + deployer + owner, with a bounded
+  // 1-hop shared-funder sample. Unmeasured linkage stays NOT_MEASURED.
+  const topHolders = consensusLayers?.deployerGraph?.topHolders ?? [];
+  const funderTargets = topHolders
+    .filter((h) => h.isContract !== true)
+    .slice(0, 5)
+    .map((h) => h.address);
+  const recentFunders =
+    params.network === "base" && funderTargets.length >= 2
+      ? await fetchRecentFunders(funderTargets)
+      : null;
+  const ownershipGraph = buildOwnershipGraph({
+    tokenAddress: checksummed,
+    holders: topHolders,
+    deployerAddress: consensusLayers?.deployerGraph?.creatorAddress ?? null,
+    ownerAddress: baseAudit.tokenMetadata.owner,
+    top10HoldersPercent: consensusLayers?.deployerGraph?.top10HoldersPercent ?? null,
+    recentFundersByAddress: recentFunders,
+    checkedAt: checkedAtDeep,
+  });
+  if (
+    ownershipGraph.largestLinkedClusterPercent !== null &&
+    ownershipGraph.largestLinkedClusterPercent >= 55
+  ) {
+    const impact = ownershipGraph.largestLinkedClusterPercent >= 80 ? 10 : 6;
+    score += impact;
+    findings.push({
+      id: "LINKED_HOLDER_CLUSTER",
+      severity: ownershipGraph.largestLinkedClusterPercent >= 80 ? "CRITICAL" : "HIGH",
+      category: "OWNERSHIP_GRAPH",
+      title: `Linked holder cluster holds ${ownershipGraph.largestLinkedClusterPercent}% of supply`,
+      detail: `Holders linked by measured evidence (${ownershipGraph.linkedClusters[0]?.linkBasis ?? "linked"}) jointly hold ${ownershipGraph.largestLinkedClusterPercent}% of supply. This scores the coordination evidence on top of raw concentration.`,
+      scoreImpact: impact,
+      evidence: [
+        ev("graph.largest_linked_cluster_percent", ownershipGraph.largestLinkedClusterPercent, "BaseGuard ownership graph (GoPlus holders + Blockscout bounded funder sample)", checkedAtDeep),
+      ],
+    });
   }
 
   score = Math.min(100, Math.max(0, score));
@@ -1356,7 +1615,7 @@ export async function auditDeepHoneypotRisk(params: {
 
   const gasShield = computeGasShield({
     tier: "deep",
-    rpcReachable: baseAudit.risk.confidenceScore > 0.3,
+    rpcReachable: baseAudit.dataCompleteness.layers[0]?.status === "MEASURED",
     accountType: baseAudit.target.accountType,
     isErc20Compliant: baseAudit.tokenMetadata.isErc20Compliant,
     hasSelfDestructOpcode: baseAudit.securitySignals.hasSelfDestructOpcode,
@@ -1386,13 +1645,89 @@ export async function auditDeepHoneypotRisk(params: {
     top10HoldersPercent: consensusLayers?.deployerGraph?.top10HoldersPercent ?? null,
   });
 
+  const enrichedFindings = enrichFindingEvidence(findings, checkedAtDeep);
+  const rpcReachable = baseAudit.dataCompleteness.layers[0]?.status === "MEASURED";
+  const deepLayers: EvidenceLayerStatus[] = baseAudit.dataCompleteness.layers.map((layer) => {
+    switch (layer.id) {
+      case "transfer_simulation":
+        return {
+          ...layer,
+          status:
+            deepSnap.transferSimulationStatus === "PASSED" ||
+            deepSnap.transferSimulationStatus === "REVERTED"
+              ? ("MEASURED" as const)
+              : ("NOT_MEASURED" as const),
+          source: "BaseGuard 1-wei eth_call transfer simulation + Honeypot.is swap simulation",
+          detail: `transfer simulation ${deepSnap.transferSimulationStatus}; Honeypot.is ${consensusLayers?.swapSimulation ? "answered" : "did not answer"}`,
+        };
+      case "vendor_authority_flags":
+        return {
+          ...layer,
+          status: consensusLayers?.contractTelemetry ? ("MEASURED" as const) : ("NOT_MEASURED" as const),
+          source: "GoPlus Token Security API",
+          detail: consensusLayers?.contractTelemetry
+            ? "authority/honeypot/tax flags read and scored"
+            : "GoPlus did not answer for this token",
+        };
+      case "liquidity_telemetry":
+        return {
+          ...layer,
+          status:
+            consensusLayers?.liquidityTelemetry || deepSnap.liquidityPools.length > 0
+              ? ("MEASURED" as const)
+              : ("NOT_MEASURED" as const),
+          source: "DexScreener API + BaseGuard V2 pool reserve reads",
+          detail: consensusLayers?.liquidityTelemetry
+            ? `${consensusLayers.liquidityTelemetry.pairCount} pairs, $${consensusLayers.liquidityTelemetry.totalLiquidityUsd} liquidity`
+            : "no DEX liquidity telemetry returned",
+        };
+      case "ownership_graph":
+        return {
+          ...layer,
+          status: ownershipGraph.status === "MEASURED" ? ("MEASURED" as const) : ("NOT_MEASURED" as const),
+          source: "GoPlus holders/creator + Blockscout bounded funder sample",
+          detail: `graph ${ownershipGraph.status}; funding linkage ${ownershipGraph.fundingCheck.status}`,
+        };
+      default:
+        return layer;
+    }
+  });
+  const dataCompleteness = computeDataCompleteness(deepLayers, rpcReachable);
+  const detectiveNarrative = buildDetectiveNarrative({
+    symbol: baseAudit.tokenMetadata.symbol,
+    address: checksummed,
+    score,
+    verdict,
+    recommendedAction,
+    findings: enrichedFindings,
+    dataCompleteness,
+    graph: ownershipGraph,
+    lookalike: baseAudit.lookalikeCheck,
+  });
+
+  // Optional AI narration (deep tier only, fail-safe): narrates the evidence
+  // chain; the score above is already final and never comes from the LLM.
+  const aiInterpretation = await interpretEvidenceWithAi(
+    {
+      symbol: baseAudit.tokenMetadata.symbol,
+      address: checksummed,
+      score,
+      verdict,
+      recommendedAction,
+      findings: enrichedFindings,
+      dataCompleteness,
+      ownershipGraph,
+    },
+    params.aiInterpretationDeps
+  );
+
   const corePayload = {
     tier: "deep-honeypot" as const,
     target: baseAudit.target,
     risk: {
       score,
       verdict,
-      confidenceScore: baseAudit.risk.confidenceScore,
+      confidenceScore: dataCompleteness.confidenceScore,
       recommendedAction,
     },
     tokenMetadata: baseAudit.tokenMetadata,
@@ -1401,7 +1736,12 @@ export async function auditDeepHoneypotRisk(params: {
     mevAndFlashloanSignals,
     honeypotAnalysis,
     ...(consensusLayers ? { consensusLayers } : {}),
-    findings,
+    ownershipGraph,
+    findings: enrichedFindings,
+    detectiveNarrative,
+    dataCompleteness,
+    lookalikeCheck: baseAudit.lookalikeCheck,
+    aiInterpretation,
   };
 
   const payloadHash = `0x${createHash("sha256")

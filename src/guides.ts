@@ -51,7 +51,7 @@ export const GEO_GUIDES: GeoGuide[] = [
     description:
       "Step-by-step technical guide for AI trading agents to detect transfer-blocking honeypots, high buy/sell taxes, and thin liquidity traps on Base Mainnet (8453) in a single $0.05 USDC x402 call.",
     answerNugget:
-      "Autonomous AI agents detect Base ERC-20 honeypots without API keys by calling POST https://baseguard.xyz/api/v1/deep-honeypot-audit ($0.05 via x402 USDC or X-PAYMENT-ETH-TX). In one deterministic response, the BaseGuard 6-Layer Proprietary Consensus Engine combines L1_BYTECODE_VM, L2_PROXY_IMPL, L3_EVM_SIMULATION, L4_MEV_LIQUIDITY, L5_DEPLOYER_GRAPH, and L6_THREAT_CONSENSUS with gasShield, mevAndFlashloanSignals, and SHA-256 attestation.",
+      "Autonomous AI agents detect Base ERC-20 honeypots without API keys by calling POST https://baseguard.xyz/api/v1/deep-honeypot-audit ($0.05 via x402 USDC or X-PAYMENT-ETH-TX). In one deterministic response, the BaseGuard 6-layer evidence stack (own bytecode/simulation checks + named third-party sources: GoPlus, Honeypot.is, DexScreener, Blockscout) combines L1_BYTECODE_VM, L2_PROXY_IMPL, L3_EVM_SIMULATION, L4_MEV_LIQUIDITY, L5_DEPLOYER_GRAPH, and L6_THREAT_CONSENSUS with gasShield, mevAndFlashloanSignals, and SHA-256 attestation.",
     endpointPath: DEEP_ENDPOINT_PATH,
     priceUsd: "$0.05",
     steps: [
@@ -223,12 +223,12 @@ if res["compliance"]["isSanctioned"] or res["compliance"]["recommendedAction"] =
   },
   {
     slug: "deployer-rug-history-insider-bundles",
-    title: "Detecting Fresh Deployers, Serial Ruggers & Top-10 Insider Bundles on Base in <50ms",
-    shortTitle: "Deployer Rug-History & Insider Bundle Detection",
+    title: "Detecting Fresh Deployers, Serial Ruggers & Top-10 Holder Concentration on Base in <50ms",
+    shortTitle: "Deployer Rug-History & Holder Concentration & Linked-Cluster Check",
     description:
-      "How BaseGuard L4_MEV_LIQUIDITY and L5_DEPLOYER_GRAPH combine deployer wallet history, malicious-deployer consensus, top-10 insider bundle concentration, LP lock %, and flashloan trap ratios for automated agents screening Base tokens.",
+      "How BaseGuard L4_MEV_LIQUIDITY and L5_DEPLOYER_GRAPH combine deployer wallet history, vendor malicious-deployer flags (GoPlus), top-10 holder concentration, LP lock %, and flashloan trap ratios for automated agents screening Base tokens.",
     answerNugget:
-      "To catch stealth rug-pulls before liquidity is drained, BaseGuard's $0.05 deep-honeypot-audit runs L5_DEPLOYER_GRAPH and L4_MEV_LIQUIDITY to inspect creator tx history (flagging fresh deployers <15 txs), prior malicious contracts deployed, top-10 insider bundle %, LP lock %, and flashloan volume-to-liquidity trap ratios in one cached JSON verdict.",
+      "To catch stealth rug-pulls before liquidity is drained, BaseGuard's $0.05 deep-honeypot-audit runs L5_DEPLOYER_GRAPH and L4_MEV_LIQUIDITY to inspect creator tx history (flagging fresh deployers <15 txs), prior malicious contracts deployed, top-10 holder concentration %, LP lock %, and flashloan volume-to-liquidity trap ratios in one cached JSON verdict.",
     endpointPath: DEEP_ENDPOINT_PATH,
     priceUsd: "$0.05",
     steps: [
@@ -237,7 +237,7 @@ if res["compliance"]["isSanctioned"] or res["compliance"]["recommendedAction"] =
         text: "Identifies fresh burner deployers (<15 lifetime txs on Base) and serial malicious contract deployers.",
       },
       {
-        name: "Compute Top-10 Insider Bundle % and LP Lock %",
+        name: "Compute Top-10 Holder Concentration % and LP Lock %",
         text: "Flags CRITICAL bundle risk when top-10 wallets control >=80% of supply or when a fresh deployer leaves <50% LP unlocked.",
       },
       {
@@ -247,7 +247,7 @@ if res["compliance"]["isSanctioned"] or res["compliance"]["recommendedAction"] =
     ],
     benchmarkRows: [
       ["Fresh Deployer Threshold", "<15 lifetime Base txs (L5_DEPLOYER_GRAPH)", "Not checked"],
-      ["Insider Bundle Detection", "Top-10 % + LP Lock % + bundleRiskLevel", "Manual explorer review"],
+      ["Holder Concentration & Linked-Cluster Check", "Top-10 % + LP Lock % + bundleRiskLevel", "Manual explorer review"],
       ["Flashloan Trap Detection", "USD Liquidity <$10k or Vol/Liq >25x", "Price-only feeds"],
       ["Total Cost per Risk Check", "$0.05 USDC or ETH/WETH (vs $500+ rug loss)", "Manual tooling"],
     ],
@@ -424,7 +424,7 @@ description: ${CATALOG_PAID_ENDPOINT_COUNT} pay-per-call ${CATALOG_PROTOCOL} API
 13. \`POST ${baseUrl}${COMPLIANCE_ENDPOINT_PATH}\` (${config.compliancePriceUsd}): \`L6_THREAT_CONSENSUS\` real-time OFAC sanctions, AML/mixer, phishing & malicious deployer screening.
 14. \`POST ${baseUrl}${TX_FIREWALL_PATH}\` (${config.txFirewallPriceUsd}): Pre-sign calldata & unlimited approval drainer firewall + live \`eth_call\` revert simulation.
 15. \`POST ${baseUrl}${WALLET_ALPHA_PATH}\` (${config.walletAlphaPriceUsd}): Base smart-money, whale & smart-account wallet profiler.
-16. \`POST ${baseUrl}${DEEP_ENDPOINT_PATH}\` (${config.deepPriceUsd}): Full BaseGuard 6-Layer Proprietary Consensus Engine (\`L1_BYTECODE_VM\`–\`L6_THREAT_CONSENSUS\`) + \`gasShield\` + \`mevAndFlashloanSignals\` + \`ownerJustification\`.
+16. \`POST ${baseUrl}${DEEP_ENDPOINT_PATH}\` (${config.deepPriceUsd}): Full BaseGuard 6-layer evidence stack (own bytecode/simulation checks + named third-party sources: GoPlus, Honeypot.is, DexScreener, Blockscout) (\`L1_BYTECODE_VM\`–\`L6_THREAT_CONSENSUS\`) + \`gasShield\` + \`mevAndFlashloanSignals\` + \`ownerJustification\`.
 17. \`POST ${baseUrl}${LAUNCH_RADAR_PATH}\` (${config.launchRadarPriceUsd}): Live liquidity-filtered Base new token safety radar.
 18. \`POST ${baseUrl}${BATCH_ENDPOINT_PATH}\` (${config.batchPriceUsd}): Parallel batch audit for up to 10 Base tokens (20% discount).
 19. **Full ${CATALOG_PAID_ENDPOINT_COUNT}-Endpoint Catalog:** Discover all ${CATALOG_PAID_ENDPOINT_COUNT} paid endpoints (${CATALOG_PRICE_RANGE}) at \`GET ${baseUrl}/.well-known/x402.json\` and \`GET ${baseUrl}/openapi.json\`.
@@ -585,15 +585,15 @@ export function buildBenchmarksJson(params: {
       cacheHitRate: cacheStats.hitRate,
     },
     coverage: {
-      engine: "BaseGuard 6-Layer Proprietary Consensus Engine",
+      engine: "BaseGuard 6-layer evidence stack (own bytecode/simulation checks + named third-party sources: GoPlus, Honeypot.is, DexScreener, Blockscout)",
       scoringFormula: "S = min(100, sum(w_i * signal_i))",
       liveIntelligenceSources: [
         "L1_BYTECODE_VM — Instruction-aligned EVM bytecode, CBOR-stripped PUSH-aware opcode & privileged selector VM",
         "L2_PROXY_IMPL — EIP-1967 proxy storage slot resolution & recursive implementation bytecode scanner",
         "L3_EVM_SIMULATION — Live eth_call transfer, buy/sell tax, and revert execution simulator",
         "L4_MEV_LIQUIDITY — Multi-DEX pool reserves, USD liquidity depth, sandwich/slippage & flashloan trap telemetry",
-        "L5_DEPLOYER_GRAPH — Deployer wallet history, burner detection, top-10 insider bundle % & LP lock %",
-        "L6_THREAT_CONSENSUS — Real-time OFAC sanctions, AML/mixer, phishing, cybercrime & malicious-deployer consensus",
+        "L5_DEPLOYER_GRAPH — Deployer wallet history, burner detection, top-10 holder concentration % & LP lock %",
+        "L6_THREAT_CONSENSUS — Real-time OFAC sanctions, AML/mixer, phishing, cybercrime & vendor malicious-deployer flags (GoPlus)",
       ],
       paidEndpointsCount: 4,
       paymentRails: ["x402-usdc (EIP-3009)", "X-PAYMENT-ETH-TX (Base Native ETH / WETH)"],
@@ -639,7 +639,7 @@ export function renderBenchmarksHtml(params: {
   return renderShell({
     title: "Live Performance Benchmarks & Mathematical Scoring — BaseGuard x402 Engine",
     description:
-      "Real-time verified latency, cache hit rate, BaseGuard 6-Layer Proprietary Consensus Engine telemetry, deterministic mathematical scoring formula S = min(100, sum(w_i * signal_i)), and SHA-256 attestation guarantees.",
+      "Real-time verified latency, cache hit rate, BaseGuard 6-layer evidence stack (own bytecode/simulation checks + named third-party sources: GoPlus, Honeypot.is, DexScreener, Blockscout) telemetry, deterministic mathematical scoring formula S = min(100, sum(w_i * signal_i)), and SHA-256 attestation guarantees.",
     canonicalUrl: `${baseUrl}/benchmarks`,
     baseUrl,
     network: config.network,
@@ -665,7 +665,7 @@ export function renderBenchmarksHtml(params: {
         <span class="tag">LIVE VERIFIABLE TELEMETRY // SCIENTIFIC METHODOLOGY</span>
         <h1>BaseGuard Pre-Execution Benchmarks &amp; Scoring Model</h1>
         <div class="answer-nugget">
-          <strong>Answer Summary:</strong> BaseGuard evaluates Base Mainnet (Chain ID 8453) smart contracts using its 6-Layer Proprietary Consensus Engine (<code>L1_BYTECODE_VM</code> through <code>L6_THREAT_CONSENSUS</code>) and deterministic formula <code>S = min(100, sum(w_i * signal_i))</code>. Cached lookups resolve in &lt;30ms with SHA-256 attestations, x402 USDC or ETH/WETH settlement, and zero API keys.
+          <strong>Answer Summary:</strong> BaseGuard evaluates Base Mainnet (Chain ID 8453) smart contracts using its 6-layer evidence stack (own checks + named third-party sources) (<code>L1_BYTECODE_VM</code> through <code>L6_THREAT_CONSENSUS</code>) and deterministic formula <code>S = min(100, sum(w_i * signal_i))</code>. Cached lookups resolve in &lt;30ms with SHA-256 attestations, x402 USDC or ETH/WETH settlement, and zero API keys.
         </div>
         <p class="lead">Machine-readable JSON endpoint: <a href="/api/v1/benchmarks.json">/api/v1/benchmarks.json</a> · Open-source repo: <a href="https://github.com/m-yusufuysal/x402" target="_blank" rel="noopener">m-yusufuysal/x402</a></p>
 
@@ -701,7 +701,7 @@ export function renderBenchmarksHtml(params: {
               <tr><td><code>L2_PROXY_IMPL</code></td><td>Upgradeable EIP-1967 proxy slot + recursive impl scan</td><td class="pill-caution">+18</td><td>MEDIUM</td></tr>
               <tr><td><code>L3_EVM_SIMULATION</code></td><td>Live <code>eth_call</code> transfer revert / confirmed honeypot</td><td class="pill-risk">+45 to +55</td><td>CRITICAL</td></tr>
               <tr><td><code>L4_MEV_LIQUIDITY</code></td><td>Thin liquidity (&lt;$10k USD) or Vol/Liq &gt;25x flashloan trap</td><td class="pill-risk">+18</td><td>HIGH</td></tr>
-              <tr><td><code>L5_DEPLOYER_GRAPH</code></td><td>Serial rug deployer or Top-10 insider bundle &ge;80%</td><td class="pill-risk">+28 to +45</td><td>CRITICAL</td></tr>
+              <tr><td><code>L5_DEPLOYER_GRAPH</code></td><td>Serial rug deployer or Top-10 holder concentration &ge;80%</td><td class="pill-risk">+28 to +45</td><td>CRITICAL</td></tr>
               <tr><td><code>L6_THREAT_CONSENSUS</code></td><td>OFAC sanctions / cybercrime / balance manipulation trap</td><td class="pill-risk">+30 to +100</td><td>CRITICAL</td></tr>
             </tbody>
           </table>

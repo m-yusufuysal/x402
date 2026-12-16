@@ -937,7 +937,7 @@ export function renderLandingHtml(
     { method: "POST", path: PRE_TRADE_BUNDLE_PATH, name: "Atomic Pre-Trade Safety & Market Bundle", price: PRE_TRADE_BUNDLE_PRICE_USD, category: "security", categoryLabel: "Security", desc: "4-in-1 parallel pre-trade gate (Live Price + Token Risk/Honeypot Audit + DEX Slippage + Whale Flow) with single Ed25519 ALLOW/CAUTION/BLOCK verdict.", featured: true, sampleBody: { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", chain: "base", tradeSizeUsd: 1000 } },
     { method: "POST", path: QUICK_VET_PATH, name: "Quick-Vet Pre-Trade Gate", price: "$0.003", category: "security", categoryLabel: "Security", desc: "Ultra-fast ALLOW/CAUTION/BLOCK verdict with proxy, mint & blacklist flags.", featured: true, sampleBody: { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", chain: "base" } },
     { method: "POST", path: PAID_ENDPOINT_PATH, name: "Standard Token Risk & Gas-Shield", price: config.priceUsd, category: "security", categoryLabel: "Security", desc: "L1 bytecode VM + L2 EIP-1967 proxy scan, gasShield revert probability & SHA-256 attestation.", featured: true, sampleBody: { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", chain: "base" } },
-    { method: "POST", path: DEEP_ENDPOINT_PATH, name: "Deep 6-Layer Honeypot & MEV Audit", price: config.deepPriceUsd, category: "security", categoryLabel: "Security", desc: "Full L1–L6 consensus: live eth_call buy/sell simulation, DEX reserves, deployer graph & MEV risk.", featured: true, sampleBody: { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", chain: "base" } },
+    { method: "POST", path: DEEP_ENDPOINT_PATH, name: "Deep 6-Layer Honeypot & MEV Audit", price: config.deepPriceUsd, category: "security", categoryLabel: "Security", desc: "L1-L6 evidence layers: eth_call simulation, named vendor flags, DEX reserves, bounded ownership graph, evidence narrative.", featured: true, sampleBody: { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", chain: "base" } },
     { method: "POST", path: BATCH_ENDPOINT_PATH, name: "Parallel Batch Audit (Up to 10 Tokens)", price: config.batchPriceUsd, category: "security", categoryLabel: "Security", desc: "Audit up to 10 Base contracts concurrently in 1 settlement (50% unit discount).", sampleBody: { addresses: ["0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", "0x4200000000000000000000000000000000000006"], chain: "base" } },
     { method: "POST", path: SOLANA_TOKEN_AUDIT_PATH, name: "Solana SPL Token Rug-Check", price: "$0.004", category: "security", categoryLabel: "Security", desc: "Mint/freeze authority, top-holder concentration, liquidity depth & honeypot signals for Solana SPL tokens.", featured: true, sampleBody: { mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" } },
     { method: "POST", path: TX_FIREWALL_PATH, name: "Pre-Sign Tx & Drainer Firewall", price: config.txFirewallPriceUsd, category: "security", categoryLabel: "Security", desc: "Decodes approve/permit/setApprovalForAll, flags MAX_UINT256 drainers & simulates eth_call reverts.", featured: true, sampleBody: { to: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", data: "0x095ea7b3...", chain: "base" } },
@@ -1154,10 +1154,10 @@ export function renderLandingHtml(
     </section>
 
     <section>
-      <h2>BaseGuard 6-Layer Proprietary Consensus Engine</h2>
+      <h2>BaseGuard 6-layer evidence stack (own bytecode/simulation checks + named third-party sources: GoPlus, Honeypot.is, DexScreener, Blockscout)</h2>
       <div class="card">
         <p class="muted" style="margin-top:0;color:var(--mint-cream);">
-          <strong>Scientific Architecture:</strong> Every paid audit aggregates deterministic signals across six proprietary consensus layers using <code>S = min(100, sum(w_i * signal_i))</code> (<a href="/benchmarks">weights &amp; benchmarks</a> · <a href="/trust">verify attestation</a>).
+          <strong>Scientific Architecture:</strong> Every paid audit aggregates deterministic signals across six evidence layers (BaseGuard's own deterministic checks plus named third-party data sources) using <code>S = min(100, sum(w_i * signal_i))</code> (<a href="/benchmarks">weights &amp; benchmarks</a> · <a href="/trust">verify attestation</a>).
         </p>
         <table>
           <thead><tr><th>Layer ID</th><th>Execution Scope</th><th>Deterministic Output</th></tr></thead>
@@ -1525,7 +1525,7 @@ export function renderTrustHtml(config: AppConfig): string {
       <span class="tag">VERIFIABLE TRUST, MATHEMATICAL SCORING &amp; SHA-256 VERIFIER</span>
       <h1>Cryptographic Trust &amp; Attestation Verification</h1>
       <div class="answer-nugget">
-        <strong>Answer Summary:</strong> BaseGuard is open-source, zero-custody, and cryptographically verifiable. Every paid audit computes <code>S = min(100, sum(w_i * signal_i))</code> across the BaseGuard 6-Layer Proprietary Consensus Engine and seals the canonical payload with a deterministic SHA-256 digest that any human or AI agent can verify client-side below.
+        <strong>Answer Summary:</strong> BaseGuard is open-source, zero-custody, and cryptographically verifiable. Every paid audit computes <code>S = min(100, sum(w_i * signal_i))</code> across the BaseGuard 6-layer evidence stack (own bytecode/simulation checks + named third-party sources: GoPlus, Honeypot.is, DexScreener, Blockscout) and seals the canonical payload with a deterministic SHA-256 digest that any human or AI agent can verify client-side below.
       </div>
       <p class="lead">
         Secured with Cloudflare Full (Strict) TLS, HSTS Preload, DNSSEC, SPF/DMARC, Coinbase CDP ${CATALOG_PROTOCOL}, EIP-3009, EIP-1967, ERC-8004, MCP, and RFC 9116 security disclosure.
@@ -1572,7 +1572,7 @@ export function renderTrustHtml(config: AppConfig): string {
           <pre><code>• Primary Rail:        Coinbase Developer Platform (${CATALOG_PROTOCOL} / EIP-3009 Base USDC)
 • Secondary Rail:      X-PAYMENT-ETH-TX (Base Native ETH &amp; WETH 0x4200...0006, replay-protected)
 • Receiving Treasury:  ${escapeHtml(config.payTo)} (Base Mainnet 8453)
-• Consensus Engine:    BaseGuard 6-Layer Proprietary Consensus Engine
+• Consensus Engine:    BaseGuard 6-layer evidence stack (own bytecode/simulation checks + named third-party sources: GoPlus, Honeypot.is, DexScreener, Blockscout)
                        (L1_BYTECODE_VM · L2_PROXY_IMPL · L3_EVM_SIMULATION · L4_MEV_LIQUIDITY · L5_DEPLOYER_GRAPH · L6_THREAT_CONSENSUS)
 • Scoring Formula:     S = min(100, sum(w_i * signal_i))
 • Standards:           x402 · EIP-3009 · EIP-1967 · ERC-8004 · RFC 9116 (/.well-known/security.txt) · MCP · HSTS Preload · DNSSEC</code></pre>

@@ -60,6 +60,7 @@ import {
   renderLedgerPageHtml,
   type ScoreLedgerVerdict,
 } from "./ledger.js";
+import { runOutcomeLabeling } from "./outcome-labeler.js";
 import {
   renderPrivacyPolicyHtml,
   renderRefundPolicyHtml,
@@ -1159,6 +1160,38 @@ export function createApp(options: CreateAppOptions): {
   app.get("/api/v1/ledger/verify", (_req: Request, res: Response) => {
     res.setHeader("Cache-Control", "no-store");
     res.status(200).json(scoreLedger.verifyChain());
+  });
+
+  // Prospective outcome labeling pass (cron): mechanically labels matured
+  // score-ledger watch entries per the published outcome spec. Admin-only;
+  // intended for a daily cron hitting this endpoint with x-admin-key.
+  app.post("/api/v1/ledger/label-outcomes", async (req: Request, res: Response) => {
+    const adminExpected = (config.adminApiKey || process.env.ADMIN_API_KEY || "").trim();
+    const authHeader = String(req.header("authorization") || "").trim();
+    const bearerToken = authHeader.toLowerCase().startsWith("bearer ")
+      ? authHeader.slice(7).trim()
+      : "";
+    const providedAdmin = String(
+      req.header("x-admin-key") || req.header("x-admin-secret") || bearerToken || ""
+    ).trim();
+    const authorized =
+      adminExpected.length > 0 &&
+      providedAdmin.length === adminExpected.length &&
+      crypto.timingSafeEqual(Buffer.from(providedAdmin, "utf8"), Buffer.from(adminExpected, "utf8"));
+    if (!authorized) {
+      res.status(401).json({ error: "UNAUTHORIZED" });
+      return;
+    }
+    try {
+      const report = await runOutcomeLabeling(scoreLedger);
+      res.setHeader("Cache-Control", "no-store");
+      res.status(200).json({ ok: true, ...report });
+    } catch (err) {
+      res.status(500).json({
+        error: "LABELING_FAILED",
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
   });
 
   // Standard /health alias for uptime monitors
@@ -5419,6 +5452,8 @@ ${entries}
           riskScore: result.risk.score,
           verdict: mapToLedgerVerdict(result.risk.verdict),
           requestInput: parsed.data,
+          baselineLiquidityUsd:
+            result.consensusLayers?.liquidityTelemetry?.totalLiquidityUsd ?? null,
         });
       } catch {
         // Non-blocking ledger write

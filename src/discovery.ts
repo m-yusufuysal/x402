@@ -147,7 +147,7 @@ export function buildAgentCard(config: AppConfig) {
     name: config.agentName,
     version: config.agentVersion,
     description:
-      "Institutional Pre-Execution Risk & Gas-Shield Engine on Base powered by the BaseGuard 6-Layer Proprietary Consensus Engine (L1_BYTECODE_VM, L2_PROXY_IMPL, L3_EVM_SIMULATION, L4_MEV_LIQUIDITY, L5_DEPLOYER_GRAPH, L6_THREAT_CONSENSUS). Pay-per-call via x402 (USDC EIP-3009) or Native ETH/WETH (X-PAYMENT-ETH-TX) with deterministic JSON verdicts, gasShield, mevAndFlashloanSignals, ownerJustification CFO receipts, and SHA-256 attestations.",
+      "Institutional Pre-Execution Risk & Gas-Shield Engine on Base powered by the BaseGuard 6-layer evidence stack (own bytecode/simulation checks + named third-party sources: GoPlus, Honeypot.is, DexScreener, Blockscout) (L1_BYTECODE_VM, L2_PROXY_IMPL, L3_EVM_SIMULATION, L4_MEV_LIQUIDITY, L5_DEPLOYER_GRAPH, L6_THREAT_CONSENSUS). Pay-per-call via x402 (USDC EIP-3009) or Native ETH/WETH (X-PAYMENT-ETH-TX) with deterministic JSON verdicts, gasShield, mevAndFlashloanSignals, ownerJustification CFO receipts, and SHA-256 attestations.",
     url: config.publicBaseUrl,
     documentationUrl: `${config.publicBaseUrl}/llms.txt`,
     active: true,
@@ -1278,12 +1278,12 @@ export function buildLlmsTxt(config: AppConfig): string {
   return `# ${config.agentName} (v${config.agentVersion})
 
 > Institutional Pre-Execution Risk & Gas-Shield Engine on Base (Chain ID ${config.networkMeta.chainId}).
-> Powered by the **BaseGuard 6-Layer Proprietary Consensus Engine** (\`L1_BYTECODE_VM\`, \`L2_PROXY_IMPL\`, \`L3_EVM_SIMULATION\`, \`L4_MEV_LIQUIDITY\`, \`L5_DEPLOYER_GRAPH\`, \`L6_THREAT_CONSENSUS\`).
+> Powered by the **BaseGuard 6-layer evidence stack (own bytecode/simulation checks + named third-party sources: GoPlus, Honeypot.is, DexScreener, Blockscout)** (\`L1_BYTECODE_VM\`, \`L2_PROXY_IMPL\`, \`L3_EVM_SIMULATION\`, \`L4_MEV_LIQUIDITY\`, \`L5_DEPLOYER_GRAPH\`, \`L6_THREAT_CONSENSUS\`).
 > Dual-rail settlement on Base: Primary **${CATALOG_PROTOCOL} (Base USDC EIP-3009)** + Secondary **Native ETH / WETH (\`X-PAYMENT-ETH-TX\`)**. Audits & data cover Base, EVM & Solana. Zero API keys.
 
 ## Why Agents and Developers Use BaseGuard for Risk Checks
 - **Gas-Shield & MEV Protection**: Every \`token-risk-audit\` and \`deep-honeypot-audit\` returns deterministic \`gasShield\` (\`revertProbability\`, \`estimatedSavedGasUsd\`, \`blockFailedExecution\`) and \`mevAndFlashloanSignals\` (\`thinLiquidityTrap\`, \`poolImbalanceRisk\`, \`sandwichSlippageRisk\`, \`delegateCallRisk\`, \`callbackReentrancyRisk\`, \`flashloanManipulationRisk\`).
-- **6-Layer Proprietary Consensus Engine**: Combines \`L1_BYTECODE_VM\` (PUSH-aware opcode/selector VM), \`L2_PROXY_IMPL\` (EIP-1967 implementation scan), \`L3_EVM_SIMULATION\` (live transfer/swap tax simulation), \`L4_MEV_LIQUIDITY\` (multi-DEX reserves & flashloan traps), \`L5_DEPLOYER_GRAPH\` (deployer history & top-10 bundle concentration), and \`L6_THREAT_CONSENSUS\` (OFAC/AML/phishing consensus).
+- **6-layer evidence stack (own checks + named third-party sources)**: Combines \`L1_BYTECODE_VM\` (PUSH-aware opcode/selector VM), \`L2_PROXY_IMPL\` (EIP-1967 implementation scan), \`L3_EVM_SIMULATION\` (live transfer/swap tax simulation), \`L4_MEV_LIQUIDITY\` (multi-DEX reserves & flashloan traps), \`L5_DEPLOYER_GRAPH\` (deployer history & top-10 holder concentration + bounded linked-cluster check), and \`L6_THREAT_CONSENSUS\` (OFAC/AML/phishing flags (GoPlus)).
 - **Transparent CFO / ROI Receipt (\`ownerJustification\`)**: Every paid response includes \`ownerJustification\` (\`costUsd\`, \`protectedAgainst\`, \`humanReadableReason\`, \`attestationRef\`) so autonomous agents can transparently justify micro-spends to human owners.
 - **Mathematical Scoring Formula**: \`S = min(100, sum(w_i * signal_i))\` with deterministic thresholds (\`0-19 SAFE\`, \`20-44 CAUTION\`, \`45-69 HIGH_RISK\`, \`70-100 CRITICAL\`) and verifiable SHA-256 attestation.
 
@@ -1322,7 +1322,7 @@ ${RESEARCH_ARTICLES.map((a) => `  - ${a.shortTitle}: \`${config.publicBaseUrl}/r
 17. **Wallet OFAC & AML Compliance (${config.compliancePriceUsd} USDC):** \`POST ${config.publicBaseUrl}${COMPLIANCE_ENDPOINT_PATH}\` — \`L6_THREAT_CONSENSUS\` OFAC sanctions, AML/mixer, cybercrime & malicious deployer screening.
 18. **Pre-Sign Tx & Drainer Firewall (${config.txFirewallPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${TX_FIREWALL_PATH}\` — Decodes \`approve\`/\`setApprovalForAll\`/\`permit\`/\`transferFrom\`, detects unlimited \`MAX_UINT256\` approvals, screens spenders via \`L6_THREAT_CONSENSUS\`, and simulates \`eth_call\` reverts.
 19. **Wallet Alpha & Whale Profiler (${config.walletAlphaPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${WALLET_ALPHA_PATH}\` — Base smart-money/whale/smart-account classifier (ETH/USDC balance, nonce, contract detection, sanctions flags).
-20. **Deep 6-Layer Token Risk Audit (${config.deepPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${DEEP_ENDPOINT_PATH}\` — Full 6-layer \`consensusLayers\` (\`L1\`–\`L6\`), live transfer/swap simulation, DEX reserves, deployer graph, \`gasShield\`, \`mevAndFlashloanSignals\`, \`ownerJustification\`.
+20. **Deep 6-Layer Token Risk Audit (${config.deepPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${DEEP_ENDPOINT_PATH}\` — Full 6-layer \`consensusLayers\` (\`L1\`–\`L6\`), live transfer/swap simulation, DEX reserves, bounded holder/deployer ownership graph with evidence chain (detectiveNarrative, dataCompleteness), \`gasShield\`, \`mevAndFlashloanSignals\`, \`ownerJustification\`.
 21. **Live Base Launch Radar (${config.launchRadarPriceUsd} USDC):** \`POST ${config.publicBaseUrl}${LAUNCH_RADAR_PATH}\` — Liquidity-filtered active Base new token radar with flashloan trap screening.
 22. **Parallel Batch Audit (${config.batchPriceUsd} USDC — up to 10 tokens):** \`POST ${config.publicBaseUrl}${BATCH_ENDPOINT_PATH}\` — Concurrent batch scanning (20% unit discount, <30ms cached).
 23. **Full ${CATALOG_PAID_ENDPOINT_COUNT}-Endpoint & ${CATALOG_REMOTE_MCP_TOOL_COUNT}-Tool Suite:** Includes CEX Arbitrage / Perp Funding / Technical Signals / Macro Pulse ($0.002–$0.003), Pre-Trade Bundle ($0.006), Polymarket Arb Detector ($0.01), Perp Liquidation Radar ($0.008), MEV Slippage Simulator ($0.008), Smart-Money Activity Profiler ($0.015), Crypto Catalyst Signal ($0.008), Institutional Signed Compliance Certificate & Signed Price Attestation ($0.05 Ed25519 JCS), Self-Serve MCP & x402 Security Evaluator ($0.25 Ed25519), plus AI/NLP/Solana/Utility endpoints. See \`GET ${config.publicBaseUrl}/.well-known/x402\` and \`POST ${config.publicBaseUrl}/mcp\` for all ${CATALOG_PAID_ENDPOINT_COUNT} paid endpoints and ${CATALOG_REMOTE_MCP_TOOL_COUNT} MCP tools.
@@ -3051,7 +3051,7 @@ export function buildLlmsFullTxt(config: AppConfig): string {
   return `# ${config.agentName} (v${config.agentVersion}) — Full Machine Reference
 
 > Institutional Pre-Execution Risk & Gas-Shield Engine on Base (Chain ID \`${config.networkMeta.chainId}\`).
-> Powered by the **BaseGuard 6-Layer Proprietary Consensus Engine** (\`L1_BYTECODE_VM\`, \`L2_PROXY_IMPL\`, \`L3_EVM_SIMULATION\`, \`L4_MEV_LIQUIDITY\`, \`L5_DEPLOYER_GRAPH\`, \`L6_THREAT_CONSENSUS\`).
+> Powered by the **BaseGuard 6-layer evidence stack (own bytecode/simulation checks + named third-party sources: GoPlus, Honeypot.is, DexScreener, Blockscout)** (\`L1_BYTECODE_VM\`, \`L2_PROXY_IMPL\`, \`L3_EVM_SIMULATION\`, \`L4_MEV_LIQUIDITY\`, \`L5_DEPLOYER_GRAPH\`, \`L6_THREAT_CONSENSUS\`).
 > Pay-per-call via **${CATALOG_PROTOCOL} (Base USDC EIP-3009)** OR **Native ETH / WETH (\`X-PAYMENT-ETH-TX\`)**. Audits & data cover Base, EVM & Solana. Zero API keys.
 
 ## 1. Pricing & ROI Comparison for Autonomous Agents
@@ -3256,7 +3256,7 @@ export function buildMcpServerCard(config: AppConfig) {
     displayName: config.agentName,
     version: config.agentVersion,
     description:
-      "Autonomous x402 pay-per-call Base token security, EIP-1967 proxy, deployer rug-history, insider/bundle, OFAC wallet compliance, and honeypot simulation oracle.",
+      "Autonomous x402 pay-per-call Base token security, EIP-1967 proxy, deployer rug-history, holder concentration + linked-cluster evidence, OFAC wallet compliance, and honeypot simulation oracle.",
     homepage: config.publicBaseUrl,
     documentation: `${config.publicBaseUrl}/llms.txt`,
     transport: {
