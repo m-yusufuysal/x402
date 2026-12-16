@@ -83,6 +83,55 @@ export function checkLookalike(symbol: string | null, address: string): Lookalik
   };
 }
 
+/**
+ * Canonical-issuer score cap. Canonical deployments (USDC, WETH, cbETH,
+ * DAI, cbBTC, EURC, AERO) are upgradeable proxies with mint/pause/blacklist
+ * powers by issuer design; scoring those known, disclosed powers like an
+ * anonymous rug token produced USDC = 29 CAUTION, which misleads agents
+ * into manual review of the settlement asset itself. Decision (2026-12-16):
+ * cap the rule score for a verified canonical match at 10 in the standard
+ * tier and 19 in the deep tier (below CAUTION), retaining every finding and
+ * recording the cap as an explicit negative-impact finding. Residual issuer
+ * / upgrade risk is real, so the cap is not 0. The cap never applies to a
+ * lookalike, and deep-tier honeypot evidence from BaseGuard's own
+ * simulation (transfer/buy-sell revert) overrides it.
+ */
+export const CANONICAL_SCORE_CAP_STANDARD = 10;
+export const CANONICAL_SCORE_CAP_DEEP = 19;
+
+export function applyCanonicalScoreCap(params: {
+  score: number;
+  lookalike: LookalikeCheck;
+  cap: number;
+  checkedAt: string;
+  /** Own-simulation honeypot evidence overrides the cap. */
+  overrideEvidence?: boolean;
+}): { score: number; capFinding: ScoredSignal | null } {
+  if (
+    params.lookalike.status !== "CANONICAL_MATCH" ||
+    params.overrideEvidence ||
+    params.score <= params.cap
+  ) {
+    return { score: params.score, capFinding: null };
+  }
+  return {
+    score: params.cap,
+    capFinding: {
+      id: "CANONICAL_ISSUER_SCORE_CAP",
+      severity: "INFO",
+      title: `Canonical issuer token: rule score capped at ${params.cap} (uncapped ${params.score})`,
+      detail:
+        "This is the verified canonical Base deployment of a known issuer token. Its proxy/upgrade/mint/pause/blacklist powers are disclosed issuer design, not anonymous-rug signals, so the aggregate rule score is capped while every individual finding above is retained. Residual issuer and upgrade risk remains; the cap is not a safety guarantee.",
+      scoreImpact: params.cap - params.score,
+      evidence: [
+        ev("canonical.address", params.lookalike.canonicalAddress, "BaseGuard canonical-token registry (on-chain symbol verification)", params.checkedAt),
+        ev("score.uncapped", params.score, "BaseGuard deterministic rule rubric", params.checkedAt),
+        ev("score.cap", params.cap, "BaseGuard canonical-issuer cap policy (2026-12-16)", params.checkedAt),
+      ],
+    },
+  };
+}
+
 /* ------------------------------------------------------------------ */
 /* Authority flags (vendor-reported, scored once)                      */
 /* ------------------------------------------------------------------ */
@@ -472,9 +521,9 @@ export function buildOwnershipGraph(params: {
           to: addr,
           relation: "FUNDED_RECENT_SAMPLE",
           evidence: ev(
-            "blockscout.recent_incoming_transfer",
+            "rpc.erc20_recent_incoming_transfer",
             funder,
-            "Blockscout API (bounded recent-transactions sample)",
+            "Base RPC eth_getLogs (bounded USDC/WETH Transfer sample, last ~50k blocks)",
             params.checkedAt
           ),
         });
@@ -515,7 +564,7 @@ export function buildOwnershipGraph(params: {
     fundingCheck: {
       status: fundingMeasured ? "MEASURED" : "NOT_MEASURED",
       method:
-        "1-hop shared-funder check over a bounded sample of recent incoming native transfers per holder (Blockscout). This is not a first-funder or full funding-history proof.",
+        "1-hop shared-funder check over a bounded sample of recent incoming USDC/WETH ERC-20 transfers per holder (Base RPC eth_getLogs, last ~50,000 blocks ≈ 28h). Native-ETH funding is not covered (public RPCs do not expose trace filtering); this is not a first-funder or full funding-history proof.",
       addressesChecked: fundingMeasured
         ? Object.keys(params.recentFundersByAddress!).length
         : 0,

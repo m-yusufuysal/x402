@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { PaymentMiddlewareConfig } from "x402/types";
 import type { ConsensusLayerId, ConsensusLayersIntel, WalletComplianceIntel } from "./threat-intel.js";
 import type { AiInterpretation } from "./ai-interpretation.js";
+import type { DeployerHistory } from "./deployer-archive.js";
 import type {
   DataCompleteness,
   FindingEvidence,
@@ -9,7 +10,7 @@ import type {
   OwnershipGraph,
 } from "./detective.js";
 
-export type { AiInterpretation, DataCompleteness, FindingEvidence, LookalikeCheck, OwnershipGraph };
+export type { AiInterpretation, DataCompleteness, DeployerHistory, FindingEvidence, LookalikeCheck, OwnershipGraph };
 
 export const EvmAddressSchema = z
   .string()
@@ -262,8 +263,29 @@ export interface LiquidityPoolSignal {
   hasLiquidity: boolean;
 }
 
+export interface BuySellSimulation {
+  status:
+    | "PASSED"
+    | "BUY_REVERTED"
+    | "SELL_REVERTED"
+    | "NO_ACTIVE_POOL"
+    | "UNAVAILABLE"
+    | "NOT_MEASURED";
+  dex: string | null;
+  pairAddress: string | null;
+  /** Simulated buy size in ETH (state-override funded simulator account). */
+  buyEthAmount: string;
+  tokensReceivedRaw: string | null;
+  /** Tokens that reached the pair on the simulated sell (after sell tax). */
+  tokensDeliveredToPairRaw: string | null;
+  /** 1 - delivered/sold, percent; null when unmeasurable. */
+  effectiveSellTaxPercent: number | null;
+  detail: string;
+}
+
 export interface HoneypotAnalysis {
   isLikelyHoneypot: boolean;
+  buySellSimulation?: BuySellSimulation;
   transferSimulationStatus: "PASSED" | "REVERTED" | "SKIPPED_NO_HOLDER" | "UNAVAILABLE";
   transferRevertReason: string | null;
   hasActiveLiquidityPool: boolean;
@@ -366,6 +388,8 @@ export interface DeepHoneypotAuditResult extends TokenRiskAuditResult {
   consensusLayers?: ConsensusLayersIntel;
   /** Bounded holder/deployer/owner graph; unmeasured linkage is labeled, never invented. */
   ownershipGraph: OwnershipGraph;
+  /** Prospective first-party deployer archive snapshot (since 2026-12-16). */
+  deployerHistory: DeployerHistory;
   /** Optional DeepSeek narration of the evidence chain; never sets the score. */
   aiInterpretation: AiInterpretation;
 }

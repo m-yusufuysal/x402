@@ -7,8 +7,11 @@
  * hidden or rebranded as proprietary:
  *  - L3_EVM_SIMULATION: Honeypot.is swap simulation (buy/sell tax, honeypot)
  *  - L4_MEV_LIQUIDITY: DexScreener pair liquidity/volume aggregation
- *  - L5_DEPLOYER_GRAPH: GoPlus creator/holder/LP data + Blockscout tx counters
- *    (a bounded holder/deployer graph, not a full funding-history analysis)
+ *  - L5_DEPLOYER_GRAPH: GoPlus creator/holder/LP data + Base RPC nonce /
+ *    eth_getLogs funding sample (bounded graph, not full funding history).
+ *    Blockscout returns Cloudflare 403 from datacenter IPs, Etherscan API
+ *    V2 free tier excludes Base, Routescan does not support Base — all
+ *    three verified live 2026-12-16, hence the RPC-log route.
  *  - L6_THREAT_CONSENSUS: GoPlus token/address security flags
  */
 
@@ -334,12 +337,11 @@ export async function fetchConsensusLayersIntel(
     let creatorSanctionedOrIllicit = false;
 
     if (creatorAddress) {
-      const [creatorSec, creatorCounters] = await Promise.all([
+      const [creatorSec, creatorNonce] = await Promise.all([
         fetchWalletComplianceIntel(creatorAddress, chainId),
-        fetchJsonWithTimeout<{ transactions_count?: string | number }>(
-          `https://base.blockscout.com/api/v2/addresses/${creatorAddress}/counters`,
-          2_500
-        ),
+        // Blockscout counters 403 from datacenter IPs; the account nonce
+        // (eth_getTransactionCount) is the same sent-tx count for an EOA.
+        baseRpcCall<string>("eth_getTransactionCount", [creatorAddress, "latest"]),
       ]);
       if (creatorSec.layersSucceeded.length > 0) {
         layersSucceededSet.add("L5_DEPLOYER_GRAPH");
@@ -351,9 +353,9 @@ export async function fetchConsensusLayersIntel(
           creatorSec.details.phishingActivities ||
           creatorSec.details.cybercrime;
       }
-      if (creatorCounters?.transactions_count !== undefined) {
+      if (creatorNonce) {
         layersSucceededSet.add("L5_DEPLOYER_GRAPH");
-        const count = Number(creatorCounters.transactions_count);
+        const count = parseInt(creatorNonce, 16);
         creatorTxCount = Number.isFinite(count) ? count : null;
       }
     } else if (top10HoldersPercent !== null || lpLockedPercent !== null) {
@@ -394,7 +396,7 @@ export async function fetchConsensusLayersIntel(
       L2_PROXY_IMPL: "BaseGuard EIP-1967 slot inspection (Base RPC)",
       L3_EVM_SIMULATION: "Honeypot.is API + BaseGuard 1-wei eth_call transfer simulation",
       L4_MEV_LIQUIDITY: "DexScreener API + BaseGuard V2 pool reserve reads (Base RPC)",
-      L5_DEPLOYER_GRAPH: "GoPlus Token Security API (creator/holders/LP) + Blockscout API (tx counters)",
+      L5_DEPLOYER_GRAPH: "GoPlus Token Security API (creator/holders/LP) + Base RPC (creator nonce, eth_getLogs funding sample)",
       L6_THREAT_CONSENSUS: "GoPlus Token/Address Security API",
     },
     layersQueried,
@@ -462,41 +464,93 @@ export async function fetchWalletComplianceIntel(
   };
 }
 
+const BASE_RPC_URLS = [
+  "https://base-rpc.publicnode.com",
+  "https://mainnet.base.org",
+  "https://base.drpc.org",
+];
+
+async function baseRpcCall<T>(method: string, params: unknown[]): Promise<T | null> {
+  for (const url of BASE_RPC_URLS) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6_000);
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        signal: controller.signal,
+        headers: { "Content-Type": "application/json", "User-Agent": "BaseGuard-x402-Oracle/1.0" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      });
+      if (!res.ok) continue;
+      const json = (await res.json()) as { result?: T; error?: unknown };
+      if (json.result !== undefined && !json.error) return json.result;
+    } catch {
+      // try next RPC
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return null;
+}
+
+const TRANSFER_TOPIC =
+  "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+/** ~28h of Base blocks; also the max eth_getLogs range on publicnode. */
+export const FUNDING_SAMPLE_BLOCKS = 50_000;
+const FUNDING_ASSETS = [
+  "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", // USDC
+  "0x4200000000000000000000000000000000000006", // WETH
+];
+
 /**
- * Bounded 1-hop shared-funder sample: for each address (max 6), collect the
- * senders of recent incoming native transfers from Blockscout. This is a
- * bounded recent sample, NOT a first-funder or full funding-history proof.
- * Returns null when the explorer could not be read for any address, so the
- * caller labels linkage NOT_MEASURED instead of assuming independence.
+ * Bounded 1-hop shared-funder sample via Base RPC eth_getLogs: senders of
+ * recent incoming USDC/WETH transfers to each holder (max 6) over the last
+ * ~50,000 blocks (~28h). Explorer APIs are not usable keyless from a
+ * datacenter IP (Blockscout 403, Etherscan V2 free excludes Base, Routescan
+ * has no Base — verified 2026-12-16), and public RPCs expose no native-ETH
+ * trace filtering, so native funding is explicitly out of scope. Returns
+ * null when any holder could not be measured, so the caller labels linkage
+ * NOT_MEASURED instead of assuming independence.
  */
 export async function fetchRecentFunders(
   addresses: string[]
 ): Promise<Record<string, string[]> | null> {
   const targets = Array.from(new Set(addresses.map((a) => a.toLowerCase()))).slice(0, 6);
   if (targets.length === 0) return null;
-  const results = await Promise.all(
-    targets.map(async (addr) => {
-      const raw = await fetchJsonWithTimeout<{
-        items?: Array<{
-          from?: { hash?: string };
-          to?: { hash?: string };
-          value?: string;
-        }>;
-      }>(
-        `https://base.blockscout.com/api/v2/addresses/${addr}/transactions?filter=to`,
-        2_500
-      );
-      if (!raw || !Array.isArray(raw.items)) return null;
-      const funders = new Set<string>();
-      for (const item of raw.items.slice(0, 50)) {
-        const from = item.from?.hash?.toLowerCase();
-        const to = item.to?.hash?.toLowerCase();
-        const value = item.value ? BigInt(item.value) : 0n;
-        if (from && to === addr && from !== addr && value > 0n) funders.add(from);
+  const headHex = await baseRpcCall<string>("eth_blockNumber", []);
+  if (!headHex) return null;
+  const head = parseInt(headHex, 16);
+  if (!Number.isFinite(head)) return null;
+  const fromBlock = "0x" + Math.max(0, head - FUNDING_SAMPLE_BLOCKS).toString(16);
+  const toBlock = "0x" + head.toString(16);
+
+  const results: Array<readonly [string, string[]] | null> = [];
+  for (const addr of targets) {
+    const funders = new Set<string>();
+    let measured = true;
+    for (const asset of FUNDING_ASSETS) {
+      const logs = await baseRpcCall<Array<{ topics?: string[] }>>("eth_getLogs", [
+        {
+          fromBlock,
+          toBlock,
+          address: asset,
+          topics: [TRANSFER_TOPIC, null, "0x" + "0".repeat(24) + addr.slice(2)],
+        },
+      ]);
+      if (logs === null) {
+        measured = false;
+        break;
       }
-      return [addr, Array.from(funders)] as const;
-    })
-  );
+      for (const log of logs.slice(0, 200)) {
+        const fromTopic = log.topics?.[1];
+        if (fromTopic && fromTopic.length === 66) {
+          const from = "0x" + fromTopic.slice(-40).toLowerCase();
+          if (from !== addr) funders.add(from);
+        }
+      }
+    }
+    results.push(measured ? ([addr, Array.from(funders)] as const) : null);
+  }
   if (results.some((r) => r === null)) return null;
   return Object.fromEntries(results as Array<readonly [string, string[]]>);
 }
