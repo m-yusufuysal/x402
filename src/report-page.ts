@@ -45,14 +45,14 @@ export function renderReportHtml(config: { payTo: string; publicBaseUrl: string;
         <span class="cat-tag">Snapshot</span>
         <div class="price">$29 <small>USDC</small></div>
         <h3>Full token-risk audit</h3>
-        <p class="muted">Risk score, verdict, security signals, token metadata and findings, delivered instantly as JSON.</p>
+        <p class="muted">Risk score, verdict, evidence-linked findings, canonical-token lookalike check and a plain-English detective narrative, delivered instantly as JSON.</p>
         <button data-tier="snapshot">Pay $29 in USDC</button>
       </section>
       <section class="card card-featured">
         <span class="cat-tag">Signed Report</span>
         <div class="price">$79 <small>USDC</small></div>
         <h3>Deep honeypot audit + attestation</h3>
-        <p class="muted">Deep honeypot audit plus Ed25519-signed, timestamped attestation you can share and verify. Delivered instantly as JSON.</p>
+        <p class="muted">Deep audit with authority flags, LP-lock scoring, bounded holder/deployer ownership graph, evidence chain and AI detective narration (every claim cites evidence; score stays rule-based), plus Ed25519-signed, timestamped attestation you can share and verify. Delivered instantly as JSON.</p>
         <button data-tier="signed">Pay $79 in USDC</button>
         ${cardButtons}
       </section>

@@ -1,6 +1,15 @@
 import { z } from "zod";
 import type { PaymentMiddlewareConfig } from "x402/types";
 import type { ConsensusLayerId, ConsensusLayersIntel, WalletComplianceIntel } from "./threat-intel.js";
+import type { AiInterpretation } from "./ai-interpretation.js";
+import type {
+  DataCompleteness,
+  FindingEvidence,
+  LookalikeCheck,
+  OwnershipGraph,
+} from "./detective.js";
+
+export type { AiInterpretation, DataCompleteness, FindingEvidence, LookalikeCheck, OwnershipGraph };
 
 export const EvmAddressSchema = z
   .string()
@@ -232,10 +241,15 @@ export interface RiskFinding {
     | "LIQUIDITY"
     | "HONEYPOT"
     | "COMPLIANCE"
-    | "FLASHLOAN_TRAP";
+    | "FLASHLOAN_TRAP"
+    | "LOOKALIKE"
+    | "AUTHORITY"
+    | "OWNERSHIP_GRAPH";
   title: string;
   detail: string;
   scoreImpact: number;
+  /** Evidence chain: every scored point traces to named, sourced observations. */
+  evidence?: FindingEvidence[];
 }
 
 export interface LiquidityPoolSignal {
@@ -331,6 +345,11 @@ export interface TokenRiskAuditResult {
   gasShield: GasShieldSignal;
   mevAndFlashloanSignals: MevAndFlashloanSignals;
   findings: RiskFinding[];
+  /** Plain-English evidence narrative: why the score is what it is. */
+  detectiveNarrative: string;
+  /** Which evidence layers ran; confidenceScore derives from this. */
+  dataCompleteness: DataCompleteness;
+  lookalikeCheck: LookalikeCheck;
   attestation: {
     algorithm: "sha256";
     payloadHash: string;
@@ -345,6 +364,10 @@ export interface DeepHoneypotAuditResult extends TokenRiskAuditResult {
   tier: "deep-honeypot";
   honeypotAnalysis: HoneypotAnalysis;
   consensusLayers?: ConsensusLayersIntel;
+  /** Bounded holder/deployer/owner graph; unmeasured linkage is labeled, never invented. */
+  ownershipGraph: OwnershipGraph;
+  /** Optional DeepSeek narration of the evidence chain; never sets the score. */
+  aiInterpretation: AiInterpretation;
 }
 
 export interface WalletComplianceResult {
@@ -466,7 +489,7 @@ export const COMPLIANCE_ENDPOINT_DESCRIPTION =
 export const PAID_ENDPOINT_DESCRIPTION =
   "Deterministic pre-execution risk & gas-shield audit on Base ($0.004 USDC via x402 or ETH/WETH via X-PAYMENT-ETH-TX). Runs L1_BYTECODE_VM + L2_PROXY_IMPL (EIP-1967 implementation scan, SELFDESTRUCT/DELEGATECALL, privileged selectors, gasShield revert probability, mevAndFlashloanSignals) with SHA-256 attestation and ownerJustification receipt.";
 export const DEEP_ENDPOINT_DESCRIPTION =
-  "6-layer pre-signing token risk audit on Base ($0.01 USDC via x402 or ETH/WETH via X-PAYMENT-ETH-TX). Runs BaseGuard 6-Layer Proprietary Consensus Engine (L1_BYTECODE_VM, L2_PROXY_IMPL, L3_EVM_SIMULATION, L4_MEV_LIQUIDITY, L5_DEPLOYER_GRAPH, L6_THREAT_CONSENSUS) returning gasShield, mevAndFlashloanSignals, consensusLayers, SHA-256 attestation, and ownerJustification receipt.";
+  "6-layer pre-signing token risk audit on Base ($0.01 USDC via x402 or ETH/WETH via X-PAYMENT-ETH-TX). Runs BaseGuard 6-layer evidence stack (own bytecode/simulation checks + named third-party sources: GoPlus, Honeypot.is, DexScreener, Blockscout) (L1_BYTECODE_VM, L2_PROXY_IMPL, L3_EVM_SIMULATION, L4_MEV_LIQUIDITY, L5_DEPLOYER_GRAPH, L6_THREAT_CONSENSUS) returning gasShield, mevAndFlashloanSignals, consensusLayers, SHA-256 attestation, and ownerJustification receipt.";
 export const BATCH_ENDPOINT_DESCRIPTION =
   "High-throughput parallel batch pre-execution risk & gas-shield audit for up to 10 Base contracts in one x402 call ($0.02 USDC — 50% discount vs individual calls, or ETH/WETH via X-PAYMENT-ETH-TX). Built for automated agents needing <30ms cached verdicts with SHA-256 attestation.";
 

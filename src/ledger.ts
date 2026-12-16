@@ -101,6 +101,24 @@ export interface ScoreLedgerRecordInput {
   inputHash?: string;
   /** Optional ISO-8601 UTC timestamp (defaults to current UTC time). */
   timestamp?: string;
+  /** DEX liquidity (USD) observed at scoring time; baseline for the 30d LP-drain outcome check. */
+  baselineLiquidityUsd?: number | null;
+}
+
+/**
+ * Sidecar watch entry for prospective outcome labeling. The hash-chained
+ * entry itself only stores a hashed/redacted subject, so without this the
+ * labeler could never know which token to re-check. Token addresses are
+ * public on-chain identifiers, not user data. Watch entries live outside the
+ * hash chain and never alter pre-committed entries or Merkle roots.
+ */
+export interface OutcomeWatchEntry {
+  seq: number;
+  address: string;
+  chain: string;
+  service: ScoreLedgerService;
+  recordedAt: string;
+  baselineLiquidityUsd: number | null;
 }
 
 export interface ChainVerificationResult {
@@ -184,6 +202,7 @@ interface PersistedLedgerState {
   byVerdict: Record<ScoreLedgerVerdict, number>;
   entries: ScoreLedgerEntry[];
   outcomes?: ScoreOutcomeRecord[];
+  watchlist?: OutcomeWatchEntry[];
 }
 
 const HEX64_RE = /^[0-9a-f]{64}$/;
@@ -453,6 +472,7 @@ export class ScoreLedger {
   private byService: Record<ScoreLedgerService, number> = emptyServiceCounts();
   private byVerdict: Record<ScoreLedgerVerdict, number> = emptyVerdictCounts();
   private outcomesBySeq: Map<number, ScoreOutcomeRecord> = new Map();
+  private watchlist: OutcomeWatchEntry[] = [];
 
   constructor(persistPath?: string | null, options?: { maxEntries?: number }) {
     this.maxEntries = Math.max(1, Math.floor(options?.maxEntries ?? LEDGER_MAX_ENTRIES));
@@ -470,10 +490,11 @@ export class ScoreLedger {
 
     const rawEntries = Array.isArray(persisted.entries) ? persisted.entries : [];
     const validEntries = rawEntries.filter(isValidLedgerEntry);
-    const trimmed =
-      validEntries.length > this.maxEntries
-        ? validEntries.slice(validEntries.length - this.maxEntries)
-        : validEntries;
+    // No naive ring-buffer slice here: evicting an unlabeled entry inside its
+    // 30-day outcome window would make attachOutcome impossible for it.
+    // trimWindow() runs after outcomes are restored and only evicts from the
+    // front while the front entry is labeled or past its outcome window.
+    const trimmed = validEntries;
 
     this.entries = trimmed;
 
@@ -560,6 +581,40 @@ export class ScoreLedger {
       }
     }
     this.outcomesBySeq = restoredOutcomes;
+
+    if (Array.isArray(persisted.watchlist)) {
+      this.watchlist = persisted.watchlist.filter(
+        (w): w is OutcomeWatchEntry =>
+          Boolean(w) &&
+          typeof w === "object" &&
+          Number.isInteger((w as OutcomeWatchEntry).seq) &&
+          typeof (w as OutcomeWatchEntry).address === "string" &&
+          EVM_ADDRESS_RE.test((w as OutcomeWatchEntry).address)
+      );
+    }
+    this.trimWindow();
+  }
+
+  /**
+   * Ring-buffer eviction that protects outcome labeling: entries are only
+   * evicted from the front (preserving hash-chain continuity) while the
+   * front entry already has an outcome label or is older than the 35-day
+   * labeling horizon. If the front entry is unlabeled and still inside its
+   * window, the stored window temporarily exceeds maxEntries rather than
+   * destroying a labelable record.
+   */
+  private trimWindow(nowMs = Date.now()): void {
+    const horizonMs = 35 * 24 * 60 * 60 * 1000;
+    while (this.entries.length > this.maxEntries) {
+      const front = this.entries[0];
+      const labeled = this.outcomesBySeq.has(front.seq);
+      const ageMs = nowMs - Date.parse(front.timestamp);
+      if (!labeled && Number.isFinite(ageMs) && ageMs < horizonMs) break;
+      this.entries.shift();
+      if (this.entries.length > 0) {
+        this.windowAnchorPrevHash = this.entries[0].prevHash;
+      }
+    }
   }
 
   private persist(): void {
@@ -574,6 +629,7 @@ export class ScoreLedger {
       byVerdict: { ...this.byVerdict },
       entries: this.entries,
       outcomes: serializedOutcomes,
+      watchlist: this.watchlist,
     });
   }
 
@@ -624,10 +680,21 @@ export class ScoreLedger {
     };
 
     this.entries.push(entry);
-    if (this.entries.length > this.maxEntries) {
-      this.entries.splice(0, this.entries.length - this.maxEntries);
-      this.windowAnchorPrevHash = this.entries[0].prevHash;
+    if (EVM_ADDRESS_RE.test(input.subject.trim())) {
+      this.watchlist.push({
+        seq,
+        address: input.subject.trim().toLowerCase(),
+        chain,
+        service: input.service,
+        recordedAt: timestamp,
+        baselineLiquidityUsd:
+          typeof input.baselineLiquidityUsd === "number" &&
+          Number.isFinite(input.baselineLiquidityUsd)
+            ? input.baselineLiquidityUsd
+            : null,
+      });
     }
+    this.trimWindow();
 
     if (seq === 1) {
       this.genesisHash = entryHash;
@@ -815,7 +882,8 @@ export class ScoreLedger {
       throw new Error(`Invalid ledger seq: ${String(input.seq)}`);
     }
     const targetEntry = this.entries.find((e) => e.seq === input.seq);
-    if (!targetEntry) {
+    const watched = this.watchlist.some((w) => w.seq === input.seq);
+    if (!targetEntry && !watched) {
       throw new Error(`Ledger entry seq #${input.seq} not found`);
     }
     if (!isScoreOutcomeLabel(input.outcome)) {
@@ -862,6 +930,18 @@ export class ScoreLedger {
   getOutcomeBySeq(seq: number): ScoreOutcomeRecord | null {
     const found = this.outcomesBySeq.get(seq);
     return found ? { ...found } : null;
+  }
+
+  getWatchlist(): OutcomeWatchEntry[] {
+    return this.watchlist.map((w) => ({ ...w }));
+  }
+
+  /** Watch entries with no outcome label yet, oldest first. */
+  getUnlabeledWatch(): OutcomeWatchEntry[] {
+    return this.watchlist
+      .filter((w) => !this.outcomesBySeq.has(w.seq))
+      .sort((a, b) => a.seq - b.seq)
+      .map((w) => ({ ...w }));
   }
 
   getOutcomes(): ScoreOutcomeRecord[] {

@@ -1,14 +1,15 @@
 /**
- * BaseGuard 6-Layer Proprietary Consensus Engine — Live Telemetry Collector (Base Mainnet 8453)
+ * BaseGuard evidence layers — live telemetry collector (Base Mainnet 8453).
  *
- * Collects live multi-layer on-chain & market risk signals in parallel with strict timeouts,
- * mapping all raw signals into proprietary BaseGuard consensus layers:
- *  - L1_BYTECODE_VM: Instruction-aligned EVM bytecode & opcode/selector scanner
- *  - L2_PROXY_IMPL: EIP-1967 proxy slot & recursive implementation bytecode inspector
- *  - L3_EVM_SIMULATION: Live eth_call transfer & swap tax/revert execution simulator
- *  - L4_MEV_LIQUIDITY: Multi-DEX pool reserves, USD liquidity depth & flashloan trap telemetry
- *  - L5_DEPLOYER_GRAPH: Deployer wallet history, burner detection, top-10 bundle % & LP lock %
- *  - L6_THREAT_CONSENSUS: OFAC sanctions, AML/mixer, phishing, cybercrime & malicious deployer consensus
+ * Honest sourcing: L1/L2 and the 1-wei transfer simulation are BaseGuard's
+ * own deterministic checks (see oracle.ts). The layers collected here are
+ * third-party data, named as such in every output — vendor names are never
+ * hidden or rebranded as proprietary:
+ *  - L3_EVM_SIMULATION: Honeypot.is swap simulation (buy/sell tax, honeypot)
+ *  - L4_MEV_LIQUIDITY: DexScreener pair liquidity/volume aggregation
+ *  - L5_DEPLOYER_GRAPH: GoPlus creator/holder/LP data + Blockscout tx counters
+ *    (a bounded holder/deployer graph, not a full funding-history analysis)
+ *  - L6_THREAT_CONSENSUS: GoPlus token/address security flags
  */
 
 export type ConsensusLayerId =
@@ -29,7 +30,9 @@ export const ALL_CONSENSUS_LAYERS: ConsensusLayerId[] = [
 ];
 
 export interface ConsensusLayersIntel {
-  engine: "BaseGuard 6-Layer Proprietary Consensus Engine";
+  engine: "BaseGuard evidence layers (own bytecode/simulation checks + named third-party sources)";
+  /** Named data source per layer; vendor attribution is part of the output. */
+  sources: Record<string, string>;
   layersQueried: ConsensusLayerId[];
   layersSucceeded: ConsensusLayerId[];
   contractTelemetry: {
@@ -73,7 +76,16 @@ export interface ConsensusLayersIntel {
     creatorSanctionedOrIllicit: boolean;
     top10HoldersPercent: number | null;
     lpLockedPercent: number | null;
+    /** Raw holder-concentration level; concentration alone does not prove coordination. */
+    concentrationRiskLevel: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+    /** @deprecated alias of concentrationRiskLevel, kept for API compatibility. */
     bundleRiskLevel: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+    topHolders: Array<{
+      address: string;
+      percent: number;
+      isContract: boolean | null;
+      tag: string | null;
+    }>;
   } | null;
 }
 
@@ -131,10 +143,8 @@ function toPercent(val: unknown): number | null {
 
 function sanitizeVendorText(val: unknown): string | null {
   if (typeof val !== "string" || !val.trim()) return null;
-  return val
-    .replace(/https?:\/\/\S+/gi, "[redacted-url]")
-    .replace(/\b(goplus|gopluslabs|honeypot\.is|dexscreener|blockscout|basescan|etherscan)\b/gi, "BaseGuard L3_EVM_SIMULATION")
-    .trim();
+  // Vendor attribution is preserved on purpose; only URLs are stripped.
+  return val.replace(/https?:\/\/\S+/gi, "[redacted-url]").trim();
 }
 
 export async function fetchConsensusLayersIntel(
@@ -262,7 +272,7 @@ export async function fetchConsensusLayersIntel(
     };
   }
 
-  // L5_DEPLOYER_GRAPH: Deployer Rug-History & Insider / Bundle Concentration
+  // L5_DEPLOYER_GRAPH: deployer history + raw holder concentration (not proof of coordination)
   let deployerGraph: ConsensusLayersIntel["deployerGraph"] = null;
   if (secItem && typeof secItem === "object") {
     const creatorAddress =
@@ -272,11 +282,37 @@ export async function fetchConsensusLayersIntel(
         : null;
 
     let top10HoldersPercent: number | null = null;
+    const topHolders: Array<{
+      address: string;
+      percent: number;
+      isContract: boolean | null;
+      tag: string | null;
+    }> = [];
     if (Array.isArray(secItem.holders) && secItem.holders.length > 0) {
       let sum = 0;
-      for (const h of (secItem.holders as Array<{ percent?: string }>).slice(0, 10)) {
+      for (const h of (
+        secItem.holders as Array<{
+          address?: string;
+          percent?: string;
+          is_contract?: number | string;
+          tag?: string;
+        }>
+      ).slice(0, 10)) {
         const p = Number(h?.percent ?? 0);
         if (Number.isFinite(p)) sum += p * 100;
+        if (typeof h?.address === "string" && /^0x[a-fA-F0-9]{40}$/.test(h.address)) {
+          topHolders.push({
+            address: h.address,
+            percent: Number.isFinite(p) ? Number((p * 100).toFixed(4)) : 0,
+            isContract:
+              h.is_contract === 1 || h.is_contract === "1"
+                ? true
+                : h.is_contract === 0 || h.is_contract === "0"
+                  ? false
+                  : null,
+            tag: typeof h.tag === "string" && h.tag.trim() ? h.tag.trim() : null,
+          });
+        }
       }
       top10HoldersPercent = Number(Math.min(100, sum).toFixed(2));
     }
@@ -325,7 +361,7 @@ export async function fetchConsensusLayersIntel(
     }
 
     const isFreshDeployer = creatorTxCount !== null ? creatorTxCount < 15 : null;
-    const bundleRiskLevel: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" =
+    const concentrationRiskLevel: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" =
       creatorSanctionedOrIllicit ||
       creatorMaliciousContracts > 0 ||
       (top10HoldersPercent !== null && top10HoldersPercent >= 80)
@@ -345,12 +381,22 @@ export async function fetchConsensusLayersIntel(
       creatorSanctionedOrIllicit,
       top10HoldersPercent,
       lpLockedPercent,
-      bundleRiskLevel,
+      concentrationRiskLevel,
+      bundleRiskLevel: concentrationRiskLevel,
+      topHolders,
     };
   }
 
   return {
-    engine: "BaseGuard 6-Layer Proprietary Consensus Engine",
+    engine: "BaseGuard evidence layers (own bytecode/simulation checks + named third-party sources)",
+    sources: {
+      L1_BYTECODE_VM: "BaseGuard bytecode/opcode scan (Base RPC)",
+      L2_PROXY_IMPL: "BaseGuard EIP-1967 slot inspection (Base RPC)",
+      L3_EVM_SIMULATION: "Honeypot.is API + BaseGuard 1-wei eth_call transfer simulation",
+      L4_MEV_LIQUIDITY: "DexScreener API + BaseGuard V2 pool reserve reads (Base RPC)",
+      L5_DEPLOYER_GRAPH: "GoPlus Token Security API (creator/holders/LP) + Blockscout API (tx counters)",
+      L6_THREAT_CONSENSUS: "GoPlus Token/Address Security API",
+    },
     layersQueried,
     layersSucceeded: Array.from(layersSucceededSet),
     contractTelemetry,
@@ -414,4 +460,43 @@ export async function fetchWalletComplianceIntel(
     riskFlags,
     details,
   };
+}
+
+/**
+ * Bounded 1-hop shared-funder sample: for each address (max 6), collect the
+ * senders of recent incoming native transfers from Blockscout. This is a
+ * bounded recent sample, NOT a first-funder or full funding-history proof.
+ * Returns null when the explorer could not be read for any address, so the
+ * caller labels linkage NOT_MEASURED instead of assuming independence.
+ */
+export async function fetchRecentFunders(
+  addresses: string[]
+): Promise<Record<string, string[]> | null> {
+  const targets = Array.from(new Set(addresses.map((a) => a.toLowerCase()))).slice(0, 6);
+  if (targets.length === 0) return null;
+  const results = await Promise.all(
+    targets.map(async (addr) => {
+      const raw = await fetchJsonWithTimeout<{
+        items?: Array<{
+          from?: { hash?: string };
+          to?: { hash?: string };
+          value?: string;
+        }>;
+      }>(
+        `https://base.blockscout.com/api/v2/addresses/${addr}/transactions?filter=to`,
+        2_500
+      );
+      if (!raw || !Array.isArray(raw.items)) return null;
+      const funders = new Set<string>();
+      for (const item of raw.items.slice(0, 50)) {
+        const from = item.from?.hash?.toLowerCase();
+        const to = item.to?.hash?.toLowerCase();
+        const value = item.value ? BigInt(item.value) : 0n;
+        if (from && to === addr && from !== addr && value > 0n) funders.add(from);
+      }
+      return [addr, Array.from(funders)] as const;
+    })
+  );
+  if (results.some((r) => r === null)) return null;
+  return Object.fromEntries(results as Array<readonly [string, string[]]>);
 }
