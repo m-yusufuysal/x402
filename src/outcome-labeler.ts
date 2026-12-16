@@ -225,3 +225,45 @@ export async function runOutcomeLabeling(
   }
   return report;
 }
+
+/**
+ * In-app outcome-labeling scheduler: runs one labeling pass shortly after
+ * boot, then daily. Replaces the never-configured external cron hitting
+ * POST /api/v1/ledger/label-outcomes (endpoint kept for manual runs).
+ * attachOutcome is idempotent, so overlapping replicas cannot double-label;
+ * a failed pass is logged and retried on the next tick, never fatal.
+ */
+export function startOutcomeLabelerScheduler(
+  ledger: ScoreLedger,
+  options?: { intervalMs?: number; initialDelayMs?: number }
+): { stop: () => void } {
+  const intervalMs = options?.intervalMs ?? 24 * 60 * 60 * 1000;
+  const initialDelayMs = options?.initialDelayMs ?? 60_000;
+  let running = false;
+  const runPass = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const report = await runOutcomeLabeling(ledger);
+      console.log(
+        `[outcome-labeler] examined=${report.examined} labeled=${report.labeled.length} pending=${report.pending} errors=${report.errors.length}`
+      );
+    } catch (err) {
+      console.error(
+        `[outcome-labeler] pass failed: ${err instanceof Error ? err.message : String(err)}`
+      );
+    } finally {
+      running = false;
+    }
+  };
+  const initial = setTimeout(() => void runPass(), initialDelayMs);
+  initial.unref?.();
+  const timer = setInterval(() => void runPass(), intervalMs);
+  timer.unref?.();
+  return {
+    stop: () => {
+      clearTimeout(initial);
+      clearInterval(timer);
+    },
+  };
+}

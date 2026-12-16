@@ -307,3 +307,67 @@ describe("detective narrative", () => {
     expect(text).toContain("not a probability of loss");
   });
 });
+
+describe("canonical issuer score cap", () => {
+  it("caps canonical USDC below CAUTION but never a lookalike", async () => {
+    const { applyCanonicalScoreCap, checkLookalike: cl } = await import("../src/detective.js");
+    const capped = applyCanonicalScoreCap({
+      score: 29,
+      lookalike: cl("USDC", USDC),
+      cap: 10,
+      checkedAt: NOW,
+    });
+    expect(capped.score).toBe(10);
+    expect(capped.capFinding?.scoreImpact).toBe(-19);
+    const lookalike = applyCanonicalScoreCap({
+      score: 74,
+      lookalike: cl("USDC", FAKE_USDC),
+      cap: 10,
+      checkedAt: NOW,
+    });
+    expect(lookalike.score).toBe(74);
+    expect(lookalike.capFinding).toBeNull();
+    const override = applyCanonicalScoreCap({
+      score: 80,
+      lookalike: cl("USDC", USDC),
+      cap: 19,
+      checkedAt: NOW,
+      overrideEvidence: true,
+    });
+    expect(override.score).toBe(80);
+  });
+});
+
+describe("deployer archive", () => {
+  it("records prospectively and counts prior high-risk tokens", async () => {
+    const { DeployerArchive } = await import("../src/deployer-archive.js");
+    const archive = new DeployerArchive(null);
+    const deployer = "0xdddddddddddddddddddddddddddddddddddddddd";
+    const first = archive.recordAndGetHistory({
+      deployerAddress: deployer,
+      tokenAddress: FAKE_USDC,
+      symbol: "SCAM",
+      score: 90,
+      verdict: "CRITICAL",
+    });
+    expect(first.priorTokensSeen).toBe(0);
+    const second = archive.recordAndGetHistory({
+      deployerAddress: deployer,
+      tokenAddress: "0x2222222222222222222222222222222222222222",
+      symbol: "NEW",
+      score: 30,
+      verdict: "CAUTION",
+    });
+    expect(second.priorTokensSeen).toBe(1);
+    expect(second.priorHighRiskOrCritical).toBe(1);
+    expect(second.note).toContain("not a full on-chain");
+    const unknown = archive.recordAndGetHistory({
+      deployerAddress: null,
+      tokenAddress: FAKE_USDC,
+      symbol: null,
+      score: 0,
+      verdict: "SAFE",
+    });
+    expect(unknown.status).toBe("NOT_MEASURED");
+  });
+});

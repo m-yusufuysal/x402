@@ -60,7 +60,7 @@ import {
   renderLedgerPageHtml,
   type ScoreLedgerVerdict,
 } from "./ledger.js";
-import { runOutcomeLabeling } from "./outcome-labeler.js";
+import { runOutcomeLabeling, startOutcomeLabelerScheduler } from "./outcome-labeler.js";
 import {
   renderPrivacyPolicyHtml,
   renderRefundPolicyHtml,
@@ -655,6 +655,16 @@ export function createApp(options: CreateAppOptions): {
     sharedRedeemedTxStore
   );
   const scoreLedger = createScoreLedger(dataDir);
+  // Daily prospective outcome labeling (in-app scheduler; the admin
+  // endpoint below remains for manual passes). Disabled in tests and via
+  // OUTCOME_LABELER_SCHEDULER=off.
+  if (
+    process.env.NODE_ENV !== "test" &&
+    !process.env.VITEST &&
+    process.env.OUTCOME_LABELER_SCHEDULER !== "off"
+  ) {
+    startOutcomeLabelerScheduler(scoreLedger);
+  }
 
   const mapToLedgerVerdict = (raw: string): ScoreLedgerVerdict => {
     const upper = raw.trim().toUpperCase();

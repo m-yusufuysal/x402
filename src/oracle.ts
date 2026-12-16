@@ -16,6 +16,7 @@ import type { OracleCache } from "./cache.js";
 import { BASE_NETWORKS, type SupportedBaseNetwork } from "./config.js";
 import type {
   BatchRiskAuditResult,
+  BuySellSimulation,
   DeepHoneypotAuditResult,
   GasShieldSignal,
   HoneypotAnalysis,
@@ -35,15 +36,19 @@ import {
   type ConsensusLayersIntel,
 } from "./threat-intel.js";
 import {
+  applyCanonicalScoreCap,
   authoritySignals,
   buildDetectiveNarrative,
   buildOwnershipGraph,
+  CANONICAL_SCORE_CAP_DEEP,
+  CANONICAL_SCORE_CAP_STANDARD,
   checkLookalike,
   computeDataCompleteness,
   ev,
   lpLockSignal,
   type EvidenceLayerStatus,
 } from "./detective.js";
+import { getDeployerArchive, type DeployerHistory } from "./deployer-archive.js";
 import {
   interpretEvidenceWithAi,
   type AiInterpretationDeps,
@@ -60,6 +65,11 @@ const DEAD_ADDRESS: Address = "0x000000000000000000000000000000000000dEaD";
 const BASE_WETH_ADDRESS: Address = "0x4200000000000000000000000000000000000006";
 const UNISWAP_V2_BASE_FACTORY: Address = "0x8909Dc15e40173Ff4699343b6eB8132c65e18eC6";
 const AERODROME_V2_BASE_FACTORY: Address = "0x420DD381b31aEf6683db6B902084cB0FFECe40Da";
+// Verified against Uniswap v2 deployments page + on-chain code presence
+// 2026-12-16. Aerodrome router verified the same way (classic AMM router).
+const UNISWAP_V2_BASE_ROUTER: Address = "0x4752ba5DBc23f44D87826276BF6Fd6b1C372aD24";
+const AERODROME_V2_BASE_ROUTER: Address = "0xcF77a3Ba9A5CA399B7c97c74d54e5b1Beb874E43";
+const SIMULATOR_ACCOUNT: Address = "0x000000000000000000000000000000000000bEEF";
 
 const ERC20_INSPECT_ABI = parseAbi([
   "function name() view returns (string)",
@@ -77,6 +87,20 @@ const UNISWAP_V2_FACTORY_ABI = parseAbi([
 
 const AERODROME_FACTORY_ABI = parseAbi([
   "function getPool(address tokenA, address tokenB, bool stable) view returns (address)",
+]);
+
+const UNISWAP_V2_ROUTER_ABI = parseAbi([
+  "function swapExactETHForTokensSupportingFeeOnTransferTokens(uint256 amountOutMin, address[] path, address to, uint256 deadline) payable",
+  "function swapExactTokensForETHSupportingFeeOnTransferTokens(uint256 amountIn, uint256 amountOutMin, address[] path, address to, uint256 deadline)",
+]);
+
+const AERODROME_ROUTER_ABI = parseAbi([
+  "function swapExactETHForTokensSupportingFeeOnTransferTokens(uint256 amountOutMin, (address from, address to, bool stable, address factory)[] routes, address to, uint256 deadline) payable",
+  "function swapExactTokensForETHSupportingFeeOnTransferTokens(uint256 amountIn, uint256 amountOutMin, (address from, address to, bool stable, address factory)[] routes, address to, uint256 deadline)",
+]);
+
+const ERC20_APPROVE_ABI = parseAbi([
+  "function approve(address spender, uint256 amount) returns (bool)",
 ]);
 
 const V2_PAIR_ABI = parseAbi([
@@ -171,6 +195,7 @@ export interface DeepOnChainSnapshot {
   burnedBalanceRaw: string | null;
   transferSimulationStatus: HoneypotAnalysis["transferSimulationStatus"];
   transferRevertReason: string | null;
+  buySellSimulation?: BuySellSimulation;
 }
 
 export interface ChainInspector {
@@ -286,6 +311,228 @@ function createBasePublicClient(
     chain: network === "base" ? base : baseSepolia,
     transport: transports.length > 1 ? fallback(transports, { rank: false }) : transports[0],
   });
+}
+
+
+/**
+ * Real buy→sell simulation via eth_simulateV1 with a state-override funded
+ * simulator account: buy 0.001 ETH worth through the V2 router, approve,
+ * then sell the full received amount back in the same simulated block
+ * sequence. This exercises the actual swap path (pair, router, token
+ * transfer restrictions/taxes) instead of inferring sellability from a
+ * 1-wei transfer. Limits: V2 pools only (Uniswap V2 / Aerodrome classic),
+ * one small size, current block state; a pass does not prove sellability
+ * at size or after future admin changes.
+ */
+const SIMULATE_RPC_URLS = [
+  "https://base-rpc.publicnode.com",
+  "https://mainnet.base.org",
+  "https://base.drpc.org",
+];
+const TRANSFER_TOPIC_HEX =
+  "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+
+interface SimulateCallResult {
+  status?: string;
+  logs?: Array<{ address?: string; topics?: string[]; data?: string }>;
+  error?: { message?: string };
+}
+
+async function ethSimulateV1(
+  calls: Array<Record<string, unknown>>
+): Promise<SimulateCallResult[] | null> {
+  const overrides: Record<string, { balance: string }> = {};
+  overrides[SIMULATOR_ACCOUNT] = { balance: "0xde0b6b3a7640000" }; // 1 ETH
+  for (const url of SIMULATE_RPC_URLS) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8_000);
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        signal: controller.signal,
+        headers: { "Content-Type": "application/json", "User-Agent": "BaseGuard-x402-Oracle/1.0" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "eth_simulateV1",
+          params: [
+            {
+              blockStateCalls: [{ stateOverrides: overrides, calls }],
+              traceTransfers: false,
+              validation: false,
+            },
+            "latest",
+          ],
+        }),
+      });
+      if (!res.ok) continue;
+      const json = (await res.json()) as {
+        result?: Array<{ calls?: SimulateCallResult[] }>;
+        error?: unknown;
+      };
+      const simCalls = json.result?.[0]?.calls;
+      if (Array.isArray(simCalls)) return simCalls;
+    } catch {
+      // try next RPC
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return null;
+}
+
+function transferAmountTo(
+  logs: SimulateCallResult["logs"],
+  token: string,
+  recipient: string
+): bigint | null {
+  let total: bigint | null = null;
+  for (const log of logs ?? []) {
+    if (
+      log.address?.toLowerCase() === token.toLowerCase() &&
+      log.topics?.[0]?.toLowerCase() === TRANSFER_TOPIC_HEX &&
+      log.topics?.[2]?.toLowerCase().endsWith(recipient.slice(2).toLowerCase()) &&
+      log.data
+    ) {
+      total = (total ?? 0n) + BigInt(log.data);
+    }
+  }
+  return total;
+}
+
+export async function simulateBuySell(params: {
+  tokenAddress: Address;
+  pool: LiquidityPoolSignal;
+}): Promise<BuySellSimulation> {
+  const base: BuySellSimulation = {
+    status: "UNAVAILABLE",
+    dex: params.pool.dex,
+    pairAddress: params.pool.pairAddress,
+    buyEthAmount: "0.001",
+    tokensReceivedRaw: null,
+    tokensDeliveredToPairRaw: null,
+    effectiveSellTaxPercent: null,
+    detail: "",
+  };
+  const isAerodrome = params.pool.dex === "aerodrome-v2";
+  const router = isAerodrome ? AERODROME_V2_BASE_ROUTER : UNISWAP_V2_BASE_ROUTER;
+  const deadline = BigInt(Math.floor(Date.now() / 1000) + 3600);
+  const buyData = isAerodrome
+    ? encodeFunctionData({
+        abi: AERODROME_ROUTER_ABI,
+        functionName: "swapExactETHForTokensSupportingFeeOnTransferTokens",
+        args: [
+          0n,
+          [
+            {
+              from: BASE_WETH_ADDRESS,
+              to: params.tokenAddress,
+              stable: false,
+              factory: AERODROME_V2_BASE_FACTORY,
+            },
+          ],
+          SIMULATOR_ACCOUNT,
+          deadline,
+        ],
+      })
+    : encodeFunctionData({
+        abi: UNISWAP_V2_ROUTER_ABI,
+        functionName: "swapExactETHForTokensSupportingFeeOnTransferTokens",
+        args: [0n, [BASE_WETH_ADDRESS, params.tokenAddress], SIMULATOR_ACCOUNT, deadline],
+      });
+  const buyCall = {
+    from: SIMULATOR_ACCOUNT,
+    to: router,
+    value: "0x38d7ea4c68000", // 0.001 ETH
+    data: buyData,
+  };
+
+  const phase1 = await ethSimulateV1([buyCall]);
+  if (!phase1 || phase1.length < 1) {
+    return { ...base, detail: "eth_simulateV1 unavailable on all Base RPC fallbacks; buy/sell not measured." };
+  }
+  if (phase1[0].status !== "0x1") {
+    return {
+      ...base,
+      status: "BUY_REVERTED",
+      detail: `Simulated 0.001 ETH buy through ${params.pool.dex} router reverted${phase1[0].error?.message ? `: ${phase1[0].error.message.slice(0, 160)}` : ""}.`,
+    };
+  }
+  const received = transferAmountTo(phase1[0].logs, params.tokenAddress, SIMULATOR_ACCOUNT);
+  if (received === null || received <= 0n) {
+    return {
+      ...base,
+      status: "BUY_REVERTED",
+      detail: "Simulated buy succeeded at router level but delivered zero tokens to the buyer (100% buy tax or transfer trap).",
+    };
+  }
+
+  const approveCall = {
+    from: SIMULATOR_ACCOUNT,
+    to: params.tokenAddress,
+    data: encodeFunctionData({
+      abi: ERC20_APPROVE_ABI,
+      functionName: "approve",
+      args: [router, received],
+    }),
+  };
+  const sellData = isAerodrome
+    ? encodeFunctionData({
+        abi: AERODROME_ROUTER_ABI,
+        functionName: "swapExactTokensForETHSupportingFeeOnTransferTokens",
+        args: [
+          received,
+          0n,
+          [
+            {
+              from: params.tokenAddress,
+              to: BASE_WETH_ADDRESS,
+              stable: false,
+              factory: AERODROME_V2_BASE_FACTORY,
+            },
+          ],
+          SIMULATOR_ACCOUNT,
+          deadline,
+        ],
+      })
+    : encodeFunctionData({
+        abi: UNISWAP_V2_ROUTER_ABI,
+        functionName: "swapExactTokensForETHSupportingFeeOnTransferTokens",
+        args: [received, 0n, [params.tokenAddress, BASE_WETH_ADDRESS], SIMULATOR_ACCOUNT, deadline],
+      });
+  const sellCall = { from: SIMULATOR_ACCOUNT, to: router, data: sellData };
+
+  const phase2 = await ethSimulateV1([buyCall, approveCall, sellCall]);
+  if (!phase2 || phase2.length < 3) {
+    return {
+      ...base,
+      tokensReceivedRaw: received.toString(),
+      detail: "Buy simulated but sell phase eth_simulateV1 unavailable; sellability not measured.",
+    };
+  }
+  if (phase2[1].status !== "0x1" || phase2[2].status !== "0x1") {
+    const failedStep = phase2[1].status !== "0x1" ? "approve" : "sell";
+    const err = phase2[failedStep === "approve" ? 1 : 2].error?.message;
+    return {
+      ...base,
+      status: "SELL_REVERTED",
+      tokensReceivedRaw: received.toString(),
+      detail: `Simulated buy delivered ${received.toString()} raw tokens, but the ${failedStep} step reverted${err ? `: ${err.slice(0, 160)}` : ""} — classic honeypot exit trap evidence.`,
+    };
+  }
+  const delivered = transferAmountTo(phase2[2].logs, params.tokenAddress, params.pool.pairAddress);
+  const effectiveSellTaxPercent =
+    delivered !== null && received > 0n
+      ? Number((((received - delivered) * 10_000n) / received).toString()) / 100
+      : null;
+  return {
+    ...base,
+    status: "PASSED",
+    tokensReceivedRaw: received.toString(),
+    tokensDeliveredToPairRaw: delivered?.toString() ?? null,
+    effectiveSellTaxPercent,
+    detail: `Simulated 0.001 ETH buy then full sell through ${params.pool.dex} router both succeeded (eth_simulateV1, state-override simulator). Effective sell tax ${effectiveSellTaxPercent ?? "unknown"}%. One small size at current block state; not proof of sellability at size.`,
+  };
 }
 
 export function createViemChainInspector(
@@ -591,12 +838,30 @@ export function createViemChainInspector(
         }
       }
 
+      // 4. Real buy->sell simulation on the deepest WETH-quoted V2 pool.
+      const wethPool =
+        liquidityPools.find((p) => p.hasLiquidity && p.quoteSymbol === "WETH") ?? null;
+      const buySellSimulation: BuySellSimulation = wethPool
+        ? await simulateBuySell({ tokenAddress: address, pool: wethPool })
+        : {
+            status: "NO_ACTIVE_POOL",
+            dex: null,
+            pairAddress: null,
+            buyEthAmount: "0.001",
+            tokensReceivedRaw: null,
+            tokensDeliveredToPairRaw: null,
+            effectiveSellTaxPercent: null,
+            detail:
+              "No active WETH-quoted Uniswap V2 / Aerodrome classic pool; buy/sell simulation not measured (may trade on V3/CLMM or be illiquid).",
+          };
+
       return {
         liquidityPools,
         ownerBalanceRaw: ownerBal !== null ? ownerBal.toString() : null,
         burnedBalanceRaw: burnedTotal !== null ? burnedTotal.toString() : null,
         transferSimulationStatus,
         transferRevertReason,
+        buySellSimulation,
       };
     },
   };
@@ -862,7 +1127,7 @@ const FINDING_ID_EVIDENCE_SOURCE: Record<string, string> = {
   OWNER_BALANCE_OR_SELL_TRAP: "GoPlus Token Security API",
   FLASHLOAN_LIQUIDITY_TRAP: "DexScreener API liquidity/volume aggregation",
   SERIAL_RUG_DEPLOYER: "GoPlus Address Security API (creator wallet)",
-  FRESH_DEPLOYER_WALLET: "Blockscout API address counters (creator wallet)",
+  FRESH_DEPLOYER_WALLET: "Base RPC eth_getTransactionCount (creator wallet nonce)",
 };
 
 function enrichFindingEvidence(findings: RiskFinding[], checkedAt: string): RiskFinding[] {
@@ -1104,6 +1369,16 @@ export async function auditContractRisk(params: {
   }
 
   riskScore = Math.min(100, Math.max(0, riskScore));
+  const canonicalCap = applyCanonicalScoreCap({
+    score: riskScore,
+    lookalike: lookalikeCheck,
+    cap: CANONICAL_SCORE_CAP_STANDARD,
+    checkedAt,
+  });
+  riskScore = canonicalCap.score;
+  if (canonicalCap.capFinding) {
+    findings.push({ ...canonicalCap.capFinding, category: "LOOKALIKE" });
+  }
   const { verdict, recommendedAction } = classifyVerdict(riskScore);
 
   const enrichedFindings = enrichFindingEvidence(findings, checkedAt);
@@ -1162,7 +1437,7 @@ export async function auditContractRisk(params: {
         id: "ownership_graph",
         label: "Holder/deployer ownership graph",
         status: "NOT_MEASURED",
-        source: "Deep tier only (GoPlus holders + Blockscout)",
+        source: "Deep tier only (GoPlus holders + Base RPC eth_getLogs)",
         detail: "not part of the standard tier",
       },
     ],
@@ -1368,6 +1643,68 @@ export async function auditDeepHoneypotRisk(params: {
       detail: `L3_EVM_SIMULATION eth_call transfer reverted: ${deepSnap.transferRevertReason ?? "unknown revert"}`,
       scoreImpact: 45,
     });
+  }
+
+  const buySell = deepSnap.buySellSimulation;
+  if (buySell?.status === "SELL_REVERTED") {
+    isLikelyHoneypot = true;
+    // Same unsellable-exit event as a reverted transfer simulation: score
+    // the increment only when that already fired (+45), else full weight.
+    const impact = deepSnap.transferSimulationStatus === "REVERTED" ? 10 : 45;
+    score += impact;
+    findings.push({
+      id: "BUY_SELL_SIMULATION_SELL_REVERTED",
+      severity: "CRITICAL",
+      category: "HONEYPOT",
+      title: "Buy succeeded but simulated sell reverted (honeypot exit trap)",
+      detail: buySell.detail,
+      scoreImpact: impact,
+      evidence: [
+        ev("simulation.buy_sell_status", buySell.status, "BaseGuard eth_simulateV1 buy->sell simulation (Base RPC, state override)", checkedAtDeep),
+        ev("simulation.tokens_received_raw", buySell.tokensReceivedRaw, "BaseGuard eth_simulateV1 buy->sell simulation (Base RPC, state override)", checkedAtDeep),
+        ev("simulation.dex", buySell.dex, "BaseGuard V2 pool discovery (Base RPC)", checkedAtDeep),
+      ],
+    });
+  } else if (buySell?.status === "BUY_REVERTED") {
+    score += 25;
+    findings.push({
+      id: "BUY_SELL_SIMULATION_BUY_REVERTED",
+      severity: "HIGH",
+      category: "HONEYPOT",
+      title: "Simulated buy reverted or delivered zero tokens",
+      detail: buySell.detail,
+      scoreImpact: 25,
+      evidence: [
+        ev("simulation.buy_sell_status", buySell.status, "BaseGuard eth_simulateV1 buy->sell simulation (Base RPC, state override)", checkedAtDeep),
+      ],
+    });
+  } else if (buySell?.status === "PASSED") {
+    findings.push({
+      id: "BUY_SELL_SIMULATION_PASSED",
+      severity: "INFO",
+      category: "HONEYPOT",
+      title: `Buy->sell simulation passed (effective sell tax ${buySell.effectiveSellTaxPercent ?? "unknown"}%)`,
+      detail: buySell.detail,
+      scoreImpact: 0,
+      evidence: [
+        ev("simulation.buy_sell_status", buySell.status, "BaseGuard eth_simulateV1 buy->sell simulation (Base RPC, state override)", checkedAtDeep),
+        ev("simulation.effective_sell_tax_percent", buySell.effectiveSellTaxPercent, "BaseGuard eth_simulateV1 buy->sell simulation (Base RPC, state override)", checkedAtDeep),
+      ],
+    });
+    if ((buySell.effectiveSellTaxPercent ?? 0) >= 30) {
+      score += 20;
+      findings.push({
+        id: "BUY_SELL_SIMULATION_HIGH_SELL_TAX",
+        severity: "HIGH",
+        category: "HONEYPOT",
+        title: `Simulated sell delivered only ${100 - (buySell.effectiveSellTaxPercent ?? 0)}% of sold tokens to the pair`,
+        detail: "Effective sell tax measured by BaseGuard's own buy->sell simulation, independent of vendor tax fields.",
+        scoreImpact: 20,
+        evidence: [
+          ev("simulation.effective_sell_tax_percent", buySell.effectiveSellTaxPercent, "BaseGuard eth_simulateV1 buy->sell simulation (Base RPC, state override)", checkedAtDeep),
+        ],
+      });
+    }
   }
 
   if (baseAudit.target.accountType === "SMART_CONTRACT" && !hasActiveLiquidityPool) {
@@ -1595,13 +1932,64 @@ export async function auditDeepHoneypotRisk(params: {
       detail: `Holders linked by measured evidence (${ownershipGraph.linkedClusters[0]?.linkBasis ?? "linked"}) jointly hold ${ownershipGraph.largestLinkedClusterPercent}% of supply. This scores the coordination evidence on top of raw concentration.`,
       scoreImpact: impact,
       evidence: [
-        ev("graph.largest_linked_cluster_percent", ownershipGraph.largestLinkedClusterPercent, "BaseGuard ownership graph (GoPlus holders + Blockscout bounded funder sample)", checkedAtDeep),
+        ev("graph.largest_linked_cluster_percent", ownershipGraph.largestLinkedClusterPercent, "BaseGuard ownership graph (GoPlus holders + Base RPC eth_getLogs bounded funder sample)", checkedAtDeep),
       ],
     });
   }
 
   score = Math.min(100, Math.max(0, score));
+  const deepCanonicalCap = applyCanonicalScoreCap({
+    score,
+    lookalike: baseAudit.lookalikeCheck,
+    cap: CANONICAL_SCORE_CAP_DEEP,
+    checkedAt: checkedAtDeep,
+    // Own-simulation honeypot evidence overrides the issuer cap.
+    overrideEvidence:
+      deepSnap.transferSimulationStatus === "REVERTED" ||
+      buySell?.status === "SELL_REVERTED",
+  });
+  score = deepCanonicalCap.score;
+  if (deepCanonicalCap.capFinding) {
+    findings.push({ ...deepCanonicalCap.capFinding, category: "LOOKALIKE" });
+  }
   const { verdict, recommendedAction } = classifyVerdict(score);
+
+  // Prospective deployer archive (first-party longitudinal record).
+  let deployerHistory: DeployerHistory;
+  try {
+    deployerHistory = getDeployerArchive().recordAndGetHistory({
+      deployerAddress: consensusLayers?.deployerGraph?.creatorAddress ?? null,
+      tokenAddress: checksummed,
+      symbol: baseAudit.tokenMetadata.symbol,
+      score,
+      verdict,
+    });
+  } catch {
+    deployerHistory = {
+      status: "NOT_MEASURED",
+      deployerAddress: consensusLayers?.deployerGraph?.creatorAddress ?? null,
+      tokensSeenInArchive: 0,
+      priorTokensSeen: 0,
+      priorHighRiskOrCritical: 0,
+      archiveStartedAt: "2026-12-16T00:00:00.000Z",
+      note: "Deployer archive unavailable in this process; history not measured.",
+      entries: [],
+    };
+  }
+  if (deployerHistory.priorHighRiskOrCritical > 0) {
+    findings.push({
+      id: "DEPLOYER_ARCHIVE_PRIOR_HIGH_RISK",
+      severity: "HIGH",
+      category: "OWNERSHIP_GRAPH",
+      title: `Deployer previously seen deploying ${deployerHistory.priorHighRiskOrCritical} HIGH_RISK/CRITICAL token(s) in BaseGuard archive`,
+      detail: `${deployerHistory.note} Prior tokens seen: ${deployerHistory.priorTokensSeen}. Reported as evidence; not scored until the archive has calibration data.`,
+      scoreImpact: 0,
+      evidence: [
+        ev("archive.prior_high_risk_tokens", deployerHistory.priorHighRiskOrCritical, "BaseGuard prospective deployer archive", checkedAtDeep),
+        ev("archive.prior_tokens_seen", deployerHistory.priorTokensSeen, "BaseGuard prospective deployer archive", checkedAtDeep),
+      ],
+    });
+  }
 
   const honeypotAnalysis: HoneypotAnalysis = {
     isLikelyHoneypot,
@@ -1611,6 +1999,16 @@ export async function auditDeepHoneypotRisk(params: {
     liquidityPools: deepSnap.liquidityPools,
     ownerBalancePercent,
     burnedSupplyPercent,
+    buySellSimulation: buySell ?? {
+      status: "NOT_MEASURED",
+      dex: null,
+      pairAddress: null,
+      buyEthAmount: "0.001",
+      tokensReceivedRaw: null,
+      tokensDeliveredToPairRaw: null,
+      effectiveSellTaxPercent: null,
+      detail: "Buy/sell simulation not run by this inspector.",
+    },
   };
 
   const gasShield = computeGasShield({
@@ -1653,12 +2051,15 @@ export async function auditDeepHoneypotRisk(params: {
         return {
           ...layer,
           status:
+            buySell?.status === "PASSED" ||
+            buySell?.status === "SELL_REVERTED" ||
+            buySell?.status === "BUY_REVERTED" ||
             deepSnap.transferSimulationStatus === "PASSED" ||
             deepSnap.transferSimulationStatus === "REVERTED"
               ? ("MEASURED" as const)
               : ("NOT_MEASURED" as const),
-          source: "BaseGuard 1-wei eth_call transfer simulation + Honeypot.is swap simulation",
-          detail: `transfer simulation ${deepSnap.transferSimulationStatus}; Honeypot.is ${consensusLayers?.swapSimulation ? "answered" : "did not answer"}`,
+          source: "BaseGuard eth_simulateV1 buy->sell + 1-wei eth_call transfer simulation + Honeypot.is",
+          detail: `buy/sell simulation ${buySell?.status ?? "NOT_MEASURED"}; transfer simulation ${deepSnap.transferSimulationStatus}; Honeypot.is ${consensusLayers?.swapSimulation ? "answered" : "did not answer"}`,
         };
       case "vendor_authority_flags":
         return {
@@ -1685,7 +2086,7 @@ export async function auditDeepHoneypotRisk(params: {
         return {
           ...layer,
           status: ownershipGraph.status === "MEASURED" ? ("MEASURED" as const) : ("NOT_MEASURED" as const),
-          source: "GoPlus holders/creator + Blockscout bounded funder sample",
+          source: "GoPlus holders/creator + Base RPC eth_getLogs bounded funder sample",
           detail: `graph ${ownershipGraph.status}; funding linkage ${ownershipGraph.fundingCheck.status}`,
         };
       default:
@@ -1737,6 +2138,7 @@ export async function auditDeepHoneypotRisk(params: {
     honeypotAnalysis,
     ...(consensusLayers ? { consensusLayers } : {}),
     ownershipGraph,
+    deployerHistory,
     findings: enrichedFindings,
     detectiveNarrative,
     dataCompleteness,
