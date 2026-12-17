@@ -11,6 +11,7 @@ import {
   runPerpFundingRadar,
 } from "./cex-trading-services.js";
 import { verifyBaseUsdcDepositTx } from "./credits.js";
+import { EVM_CHAIN_CONFIGS, normalizeEvmChain, type SupportedEvmChain } from "./evm-chains.js";
 import { runLaunchRadar, runPredictionMarketOdds } from "./suite-services.js";
 import { runSolanaNewpairsAlpha } from "./utility-ai-services.js";
 import { runSolanaTokenAudit } from "./v110-services.js";
@@ -451,9 +452,13 @@ function buildViralFooter(isGroup: boolean, refreshCmd?: string) {
   return { inline_keyboard: [row1] };
 }
 
-async function scanBaseAddressQuick(address: string): Promise<string> {
-  // Fast on-chain + DEX check via DexScreener + BaseGuard internal API
-  const res = await fetch(`https://api.dexscreener.com/latest/dex/tokens/${address}`, {
+async function scanEvmAddressQuick(
+  address: string,
+  chainHint?: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<string> {
+  // Fast multi-chain on-chain + DEX check across 7 EVM mainnets via DexScreener + BaseGuard internal API
+  const res = await fetchImpl(`https://api.dexscreener.com/latest/dex/tokens/${address}`, {
     signal: AbortSignal.timeout(10_000),
   });
   const data = (await res.json()) as {
@@ -469,18 +474,39 @@ async function scanBaseAddressQuick(address: string): Promise<string> {
       url?: string;
     }>;
   };
-  const basePairs = (data.pairs || []).filter((p) => p.chainId === "base");
-  const top = basePairs[0] || (data.pairs || [])[0];
+  const allPairs = [...(data.pairs || [])].sort(
+    (a, b) => Number(b.liquidity?.usd ?? 0) - Number(a.liquidity?.usd ?? 0)
+  );
+  const explicitChain = chainHint ? normalizeEvmChain(chainHint) : undefined;
+  const resolvedHint = explicitChain && !EVM_CHAIN_CONFIGS[explicitChain].isTestnet ? explicitChain : undefined;
+
+  let detectedChain: SupportedEvmChain = resolvedHint ?? "base";
+  let top = allPairs.find((p) => normalizeEvmChain(p.chainId) === detectedChain);
+  if (!resolvedHint) {
+    const supportedPair = allPairs.find((p) => {
+      const c = normalizeEvmChain(p.chainId);
+      return Boolean(c && !EVM_CHAIN_CONFIGS[c].isTestnet);
+    });
+    if (supportedPair) {
+      detectedChain = normalizeEvmChain(supportedPair.chainId)!;
+      top = supportedPair;
+    } else if (!top) {
+      top = allPairs[0];
+    }
+  } else if (!top) {
+    top = allPairs[0];
+  }
+  const chainLabel = EVM_CHAIN_CONFIGS[detectedChain].displayName;
 
   // Also check BaseGuard's own live token-risk-audit via loopback/public proxy secret if set
   let auditSummary = "";
   const proxySecret = process.env.RAPIDAPI_PROXY_SECRET || "";
   if (proxySecret) {
     try {
-      const aRes = await fetch("https://baseguard.xyz/api/v1/token-risk-audit", {
+      const aRes = await fetchImpl("https://baseguard.xyz/api/v1/token-risk-audit", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-RapidAPI-Proxy-Secret": proxySecret },
-        body: JSON.stringify({ address, chain: "base" }),
+        body: JSON.stringify({ address, chain: detectedChain }),
         signal: AbortSignal.timeout(12_000),
       });
       if (aRes.ok) {
@@ -501,7 +527,7 @@ async function scanBaseAddressQuick(address: string): Promise<string> {
     }
   }
 
-  const name = top?.baseToken?.name || "Base Token";
+  const name = top?.baseToken?.name || `${chainLabel} Token`;
   const sym = top?.baseToken?.symbol || "TOKEN";
   const price = top?.priceUsd ? `$${top.priceUsd}` : "N/A";
   const liq = fmtUsd(top?.liquidity?.usd);
@@ -509,12 +535,12 @@ async function scanBaseAddressQuick(address: string): Promise<string> {
   const chg24 = top?.priceChange?.h24 !== undefined ? `${top.priceChange.h24 > 0 ? "+" : ""}${top.priceChange.h24}%` : "N/A";
 
   return (
-    `🦅 <b>BaseGuard Scan — ${escapeHtml(name)} (${escapeHtml(sym)})</b>\n` +
-    `<code>${escapeHtml(address)}</code>\n` +
+    `🦅 <b>BaseGuard ${escapeHtml(chainLabel)} Scan — ${escapeHtml(name)} (${escapeHtml(sym)})</b>\n` +
+    `<code>${escapeHtml(address)}</code> · Chain: <b>${escapeHtml(chainLabel)}</b>\n` +
     `💰 <b>Price:</b> ${price} (${chg24} 24h)\n` +
     `💧 <b>Liquidity:</b> ${liq} | 📊 <b>24h Vol:</b> ${vol}` +
     auditSummary +
-    `\n\n<i>⚡ Instant CEX Arb, Funding APR & Pro Alerts → @${BOT_USERNAME}</i>`
+    `\n\n<i>⚡ Instant CEX Arb, Funding APR &amp; Pro Alerts → @${BOT_USERNAME}</i>`
   );
 }
 
@@ -654,8 +680,11 @@ async function buildPolymarketMessage(query = "Bitcoin"): Promise<string> {
 }
 
 async function buildLaunchesMessage(network = "solana"): Promise<string> {
-  if (network === "base") {
+  const normalizedNet = network.trim().toLowerCase();
+  const evmTarget = normalizedNet === "all" ? "all" : normalizeEvmChain(normalizedNet);
+  if (evmTarget === "all" || (evmTarget && !EVM_CHAIN_CONFIGS[evmTarget].isTestnet)) {
     const data = await runLaunchRadar({
+      chain: evmTarget,
       limit: 5,
       minLiquidityUsd: 10000,
       paymentNetwork: "base",
@@ -663,13 +692,19 @@ async function buildLaunchesMessage(network = "solana"): Promise<string> {
       payer: "telegram-bot",
       paymentRail: "x402-usdc",
     });
-    const lines = ["🚀 <b>BaseGuard Base DEX Launch Radar</b>\n"];
+    const heading =
+      evmTarget === "all"
+        ? "All 7 EVM Chains Launch Radar"
+        : `${EVM_CHAIN_CONFIGS[evmTarget].displayName} DEX Launch Radar`;
+    const lines = [`🚀 <b>BaseGuard ${escapeHtml(heading)}</b>\n`];
     for (const t of (data.tokens || []).slice(0, 5)) {
+      const chainTag = t.chain ? `${t.chain.toUpperCase()} · ` : "";
       lines.push(
-        `• <b>${escapeHtml(t.symbol)}</b> (${t.dex}) — ${fmtUsd(t.priceUsd)} | Liq: ${fmtUsd(t.liquidityUsd)} | <code>${t.safetyVerdict}</code>\n` +
+        `• <b>${escapeHtml(t.symbol)}</b> (${chainTag}${escapeHtml(t.dex)}) — ${fmtUsd(t.priceUsd)} | Liq: ${fmtUsd(t.liquidityUsd)} | <code>${t.safetyVerdict}</code>\n` +
           `  <code>${t.address}</code>`
       );
     }
+    lines.push(`\n<i>Try /launches all, /launches eth, /launches bsc, /launches arb, or /launches base</i>`);
     return lines.join("\n");
   }
   const data = (await runSolanaNewpairsAlpha({ limit: 5, minLiquidityUsd: 10000, sortBy: "volume24h" })) as unknown as {
@@ -689,7 +724,7 @@ async function buildLaunchesMessage(network = "solana"): Promise<string> {
         `  <code>${p.mint}</code>`
     );
   }
-  lines.push(`\n<i>Try /launches base for Base DEX pairs</i>`);
+  lines.push(`\n<i>Try /launches all, /launches eth, /launches bsc, /launches arb, or /launches base</i>`);
   return lines.join("\n");
 }
 
@@ -730,7 +765,7 @@ function buildProMessage(params: {
     `<b>What Pro Alerts send you automatically:</b>\n` +
     `⚡ Live exchange arbitrage gaps as they open\n` +
     `🔥 High Funding Rate opportunities (&gt;15% APR)\n` +
-    `🛡 Priority Base &amp; Solana rug/honeypot checks\n\n`;
+    `🛡 Priority 7-EVM-Chain &amp; Solana rug/honeypot checks\n\n`;
 
   if (params.mode === "web_checkout") {
     const checkoutUrl = buildTelegramVerifySignUrl(params.publicBaseUrl, params.chatId);
@@ -882,8 +917,8 @@ export function registerTelegramBot(
           `🔥 <b>Funding Yield</b> — Highest perp funding APRs right now\n` +
           `📊 <b>Technical Signals (1H)</b> — 1H RSI, EMA &amp; MACD indicators\n` +
           `🎯 <b>Polymarket Odds</b> — Real-time prediction market odds\n` +
-          `🚀 <b>Trending New Coins</b> — High-volume Solana &amp; Base pairs\n` +
-          `🛡 <b>Scan a Token</b> — Paste any <code>0x...</code> or Solana address to check for rugs/honeypots\n` +
+          `🚀 <b>Trending New Coins</b> — High-volume 7 EVM chains &amp; Solana pairs\n` +
+          `🛡 <b>Scan a Token</b> — Paste any <code>0x...</code> (Base, ETH, BSC, ARB, POL, OP, AVAX) or Solana address to check for rugs/honeypots\n` +
           `💎 <b>Pro Alerts</b> — Unlimited checks + 24/7 automatic push alerts\n\n` +
           `👇 <b>Pick an option below to start (${FREE_DAILY_DM_LIMIT} free checks/day):</b>`,
       });
@@ -899,8 +934,8 @@ export function registerTelegramBot(
         text:
           `🛡 <b>How to Scan Any Token (2 Seconds)</b>\n\n` +
           `Just <b>paste any token contract address</b> right here in chat:\n` +
-          `• <b>Base (EVM):</b> starts with <code>0x...</code>\n` +
-          `• <b>Solana (SPL):</b> mint address\n\n` +
+          `• <b>7 EVM Chains:</b> paste any <code>0x...</code> (Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche)\n` +
+          `• <b>Solana (SPL):</b> paste any mint address\n\n` +
           `I'll check price, liquidity, honeypot/proxy risks, and give a clear <b>SAFE / CAUTION / HIGH RISK</b> verdict.\n\n` +
           `👇 Or tap below to see a live example:`,
       });
@@ -1200,19 +1235,21 @@ export function registerTelegramBot(
         refreshCmd = "macro";
         replyHtml = await buildMacroMessage();
       } else if (lower.startsWith("/scan")) {
-        const target = text.split(/\s+/)[1] || "";
+        const parts = text.split(/\s+/);
+        const target = parts[1] || "";
+        const chainHint = parts[2];
         if (/^0x[a-fA-F0-9]{40}$/.test(target)) {
           refreshCmd = `scan ${target}`;
-          replyHtml = await scanBaseAddressQuick(target);
+          replyHtml = await scanEvmAddressQuick(target, chainHint, tgFetch);
         } else if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(target)) {
           refreshCmd = `scan ${target}`;
           replyHtml = await scanSolanaMint(target);
         } else {
-          replyHtml = `Paste any Base (<code>0x...</code>) or Solana token address, or send <code>/scan 0x...</code>`;
+          replyHtml = `Paste any EVM (<code>0x...</code> across Base, ETH, BSC, ARB, POL, OP, AVAX) or Solana token address, or send <code>/scan 0x... bsc</code>`;
         }
       } else if (evmMatch) {
         refreshCmd = `scan ${evmMatch[0]}`;
-        replyHtml = await scanBaseAddressQuick(evmMatch[0]);
+        replyHtml = await scanEvmAddressQuick(evmMatch[0], undefined, tgFetch);
       } else if (solMatch) {
         refreshCmd = `scan ${solMatch}`;
         replyHtml = await scanSolanaMint(solMatch);

@@ -564,8 +564,8 @@ function renderAppShell(params: {
 <body>
   <div class="page-wrap">
     <div class="status-strip">
-      <div><span class="dot-live"></span>BASEGUARD LIVE RISK ALERT TERMINAL // ${escapeHtml(params.config.network.toUpperCase())} (${params.config.networkMeta.chainId})</div>
-      <div>SELF-SERVE PREPAID USDC KEYS · $0.002/REFRESH · ZERO SUBSCRIPTION LOCK-IN</div>
+      <div><span class="dot-live"></span>BASEGUARD LIVE RISK ALERT TERMINAL // 7 EVM CHAINS + SOLANA · x402 SETTLEMENT ON ${escapeHtml(params.config.network.toUpperCase())} (${params.config.networkMeta.chainId})</div>
+      <div>20 MULTI-CHAIN DEPOSIT RAILS (USDC · USDT · ETH · BNB · POL · AVAX) · ZERO SUBSCRIPTION LOCK-IN</div>
     </div>
     <nav>
       <a class="brand" href="/">
@@ -587,7 +587,7 @@ function renderAppShell(params: {
     ${params.bodyHtml}
     <footer>
       <div>
-        <div>BASEGUARD SECURITY, MARKET DATA &amp; RISK ALERTS // BASE MAINNET</div>
+        <div>BASEGUARD SECURITY, MARKET DATA &amp; RISK ALERTS // 7 EVM CHAINS + SOLANA</div>
         <div style="font-size:0.74rem;color:var(--muted-sage);margin-top:4px;">Informational market telemetry only — not financial advice or guaranteed executable arbitrage.</div>
       </div>
       <div>
@@ -816,7 +816,7 @@ export function renderLiveRadarHtml(config: AppConfig): string {
       <div>
         <strong style="color:#f6d58c;font-family:var(--font-mono);">TOP #1–#2 HIGHEST-RANKED SIGNALS LOCKED IN FREE PREVIEW</strong>
         <div style="font-size:0.86rem;color:var(--mint-cream);margin-top:4px;">
-          Top up a self-serve Base USDC Prepaid API Key ($10/+5%, $25/+10%, $50/+15%) to unlock Top #1–#2 and all 8 live rows per tab ($0.002/refresh deducted when unlocked with API Key), or subscribe on Telegram Pro for instant push alerts.
+          Top up a self-serve Multi-Chain Prepaid API Key (USDC, USDT, ETH, BNB, POL, AVAX across 7 EVM chains; $10/+5%, $25/+10%, $50/+15%) to unlock Top #1–#2 and all 8 live rows per tab ($0.002/refresh deducted when unlocked with API Key), or subscribe on Telegram Pro for instant push alerts.
         </div>
       </div>
       <div class="hero-actions">

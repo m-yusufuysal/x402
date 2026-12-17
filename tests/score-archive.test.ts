@@ -14,6 +14,7 @@ import {
   renderLedgerPageHtml,
   sha256Hex,
 } from "../src/ledger.js";
+import { decideOutcome, runOutcomeLabeling } from "../src/outcome-labeler.js";
 
 const tempDirs: string[] = [];
 
@@ -305,5 +306,89 @@ describe("Madde 4 — Score-Outcome Archive (Daily Merkle Roots, Mechanical Outc
     expect(html).toContain(`&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;`);
     expect(html).not.toContain(`<img src=x onerror=alert(1)>`);
     expect(html).toContain(`&quot;&gt;&lt;img src=x onerror=alert(1)&gt;`);
+  });
+
+  it("runOutcomeLabeling and decideOutcome evaluate all 7 EVM mainnets (e.g. bsc & arbitrum) using per-chain evidence URLs", async () => {
+    const ledgerPath = createTempLedgerPath();
+    const ledger = new ScoreLedger(ledgerPath);
+
+    ledger.record({
+      service: "token-risk-audit",
+      subject: "0x1111111111111111111111111111111111111111",
+      chain: "bsc",
+      riskScore: 80,
+      verdict: "CRITICAL",
+      timestamp: "2026-11-01T00:00:00.000Z",
+      baselineLiquidityUsd: 100_000,
+    });
+    ledger.record({
+      service: "token-risk-audit",
+      subject: "0x2222222222222222222222222222222222222222",
+      chain: "arbitrum",
+      riskScore: 10,
+      verdict: "SAFE",
+      timestamp: "2026-11-01T00:00:00.000Z",
+      baselineLiquidityUsd: 500_000,
+    });
+    ledger.record({
+      service: "mcp-security-eval",
+      subject: "https://example.com/mcp",
+      chain: "mcp",
+      riskScore: 20,
+      verdict: "PASS",
+      timestamp: "2026-11-01T00:00:00.000Z",
+    });
+
+    const seenChains: string[] = [];
+    const report = await runOutcomeLabeling(ledger, {
+      now: new Date("2026-12-10T00:00:00.000Z"),
+      observe: async (_address, chain) => {
+        seenChains.push(chain || "unknown");
+        if (chain === "bsc") {
+          return {
+            liquidityUsd: 2_000,
+            pairCount: 1,
+            isHoneypot: true,
+            cannotSellAll: false,
+            sellTaxPercent: 100,
+            sourcesAnswered: ["dexscreener", "goplus"],
+          };
+        }
+        return {
+          liquidityUsd: 480_000,
+          pairCount: 3,
+          isHoneypot: false,
+          cannotSellAll: false,
+          sellTaxPercent: 0,
+          sourcesAnswered: ["dexscreener", "goplus"],
+        };
+      },
+    });
+
+    expect(seenChains).toEqual(["bsc", "arbitrum"]);
+    expect(report.examined).toBe(2);
+    expect(report.labeled).toHaveLength(2);
+    expect(report.labeled[0].label).toBe("CONFIRMED_RUG_OR_HONEYPOT");
+    expect(report.labeled[1].label).toBe("CONFIRMED_SAFE_30D");
+
+    const decisionBsc = decideOutcome(
+      ledger.getUnlabeledWatch()[0] ?? {
+        seq: 1,
+        chain: "bsc",
+        address: "0x1111111111111111111111111111111111111111",
+        recordedAt: "2026-11-01T00:00:00.000Z",
+        baselineLiquidityUsd: 100_000,
+      },
+      {
+        liquidityUsd: 2_000,
+        pairCount: 1,
+        isHoneypot: true,
+        cannotSellAll: false,
+        sellTaxPercent: 100,
+        sourcesAnswered: ["dexscreener", "goplus"],
+      },
+      new Date("2026-12-10T00:00:00.000Z")
+    );
+    expect(decisionBsc.evidenceUrlOrTx).toContain("https://dexscreener.com/bsc/");
   });
 });

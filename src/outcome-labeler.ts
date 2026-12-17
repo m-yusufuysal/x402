@@ -18,6 +18,23 @@
  * Labels are prospective only; nothing is backdated or fabricated.
  */
 import type { OutcomeWatchEntry, ScoreLedger, ScoreOutcomeLabel } from "./ledger.js";
+import { EVM_CHAIN_CONFIGS, normalizeEvmChain, type SupportedEvmChain } from "./evm-chains.js";
+
+function resolveLabelableEvmChain(chain?: string): {
+  chain: SupportedEvmChain;
+  chainId: number;
+  dexSlug: string;
+} | null {
+  const normalized = normalizeEvmChain(chain ?? "base");
+  if (!normalized) return null;
+  const cfg = EVM_CHAIN_CONFIGS[normalized];
+  if (!cfg || cfg.isTestnet) return null;
+  return {
+    chain: cfg.chain,
+    chainId: cfg.chainId,
+    dexSlug: cfg.dexScreenerSlug,
+  };
+}
 
 export interface OutcomeObservation {
   /** Current total DEX liquidity USD, null when unmeasurable. */
@@ -45,8 +62,10 @@ export function decideOutcome(
   const ageDays = (now.getTime() - Date.parse(watch.recordedAt)) / DAY_MS;
   const baseline = watch.baselineLiquidityUsd;
   const current = observation.liquidityUsd;
+  const chainMeta = resolveLabelableEvmChain(watch.chain);
+  const dexSlug = chainMeta?.dexSlug ?? "base";
   const evidence =
-    `https://dexscreener.com/base/${watch.address}` +
+    `https://dexscreener.com/${dexSlug}/${watch.address}` +
     `#seq=${watch.seq};baselineLiquidityUsd=${baseline ?? "unknown"}` +
     `;currentLiquidityUsd=${current ?? "unknown"}` +
     `;pairCount=${observation.pairCount ?? "unknown"}` +
@@ -122,14 +141,22 @@ async function fetchJson<T>(url: string, timeoutMs = 4_000): Promise<T | null> {
   }
 }
 
-export async function observeToken(address: string): Promise<OutcomeObservation> {
+export async function observeToken(
+  address: string,
+  chain: string = "base"
+): Promise<OutcomeObservation> {
   const lower = address.toLowerCase();
+  const chainMeta = resolveLabelableEvmChain(chain) ?? {
+    chain: "base" as const,
+    chainId: 8453,
+    dexSlug: "base",
+  };
   const [dex, goplus] = await Promise.all([
     fetchJson<{
       pairs?: Array<{ chainId?: string; liquidity?: { usd?: number } }>;
     }>(`https://api.dexscreener.com/latest/dex/tokens/${address}`),
     fetchJson<{ result?: Record<string, Record<string, unknown>> }>(
-      `https://api.gopluslabs.io/api/v1/token_security/8453?contract_addresses=${lower}`
+      `https://api.gopluslabs.io/api/v1/token_security/${chainMeta.chainId}?contract_addresses=${lower}`
     ),
   ]);
   const sourcesAnswered: string[] = [];
@@ -137,9 +164,11 @@ export async function observeToken(address: string): Promise<OutcomeObservation>
   let pairCount: number | null = null;
   if (dex && Array.isArray(dex.pairs)) {
     sourcesAnswered.push("dexscreener");
-    const basePairs = dex.pairs.filter((p) => !p.chainId || p.chainId.toLowerCase() === "base");
-    pairCount = basePairs.length;
-    liquidityUsd = basePairs.reduce((sum, p) => sum + (Number(p.liquidity?.usd ?? 0) || 0), 0);
+    const chainPairs = dex.pairs.filter(
+      (p) => !p.chainId || p.chainId.toLowerCase() === chainMeta.dexSlug
+    );
+    pairCount = chainPairs.length;
+    liquidityUsd = chainPairs.reduce((sum, p) => sum + (Number(p.liquidity?.usd ?? 0) || 0), 0);
   }
   let isHoneypot: boolean | null = null;
   let cannotSellAll: boolean | null = null;
@@ -166,7 +195,7 @@ export interface LabelingRunReport {
 }
 
 /**
- * One labeling pass over unlabeled Base watch entries (bounded batch).
+ * One labeling pass over unlabeled EVM mainnet watch entries (7 chains, bounded batch).
  * Safe to run repeatedly: attachOutcome is idempotent for identical labels
  * and refuses silent overwrites.
  */
@@ -175,12 +204,12 @@ export async function runOutcomeLabeling(
   options?: {
     now?: Date;
     batchLimit?: number;
-    observe?: (address: string) => Promise<OutcomeObservation>;
+    observe?: (address: string, chain?: string) => Promise<OutcomeObservation>;
   }
 ): Promise<LabelingRunReport> {
   const now = options?.now ?? new Date();
   const observe = options?.observe ?? observeToken;
-  const unlabeled = ledger.getUnlabeledWatch().filter((w) => w.chain === "base");
+  const unlabeled = ledger.getUnlabeledWatch().filter((w) => resolveLabelableEvmChain(w.chain) !== null);
   const batch = unlabeled.slice(0, options?.batchLimit ?? 50);
   const report: LabelingRunReport = {
     checkedAt: now.toISOString(),
@@ -194,10 +223,11 @@ export async function runOutcomeLabeling(
   for (const watch of batch) {
     report.examined += 1;
     try {
-      let observation = observationCache.get(watch.address);
+      const cacheKey = `${watch.chain.toLowerCase()}:${watch.address.toLowerCase()}`;
+      let observation = observationCache.get(cacheKey);
       if (!observation) {
-        observation = await observe(watch.address);
-        observationCache.set(watch.address, observation);
+        observation = await observe(watch.address, watch.chain);
+        observationCache.set(cacheKey, observation);
       }
       const decision = decideOutcome(watch, observation, now);
       if (!decision.label) {

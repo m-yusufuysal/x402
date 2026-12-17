@@ -306,4 +306,87 @@ describe("Madde 8 — Telegram Stars Pricing, Checkout Modes & Signature UX", ()
       await bot.close();
     }
   });
+
+  it("auto-detects highest-liquidity chain (e.g. BSC) and supports explicit /scan 0x... eth override", async () => {
+    const captured: CapturedTgCall[] = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes("api.dexscreener.com")) {
+        return new Response(
+          JSON.stringify({
+            pairs: [
+              {
+                chainId: "ethereum",
+                baseToken: { name: "Wrapped Ether", symbol: "WETH" },
+                priceUsd: "3400.00",
+                liquidity: { usd: 500_000 },
+                volume: { h24: 1_200_000 },
+              },
+              {
+                chainId: "bsc",
+                baseToken: { name: "PancakeSwap", symbol: "CAKE" },
+                priceUsd: "2.45",
+                liquidity: { usd: 12_000_000 },
+                volume: { h24: 8_000_000 },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      const match = url.match(/api\.telegram\.org\/bot[^/]+\/([^?]+)/);
+      const method = match ? match[1] : "unknown";
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      captured.push({ method, body });
+      return new Response(JSON.stringify({ ok: true, result: true }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    };
+
+    const app = express();
+    app.use(express.json());
+    registerTelegramBot(app, {
+      dataDir: tmpDir,
+      outboundFetch: mockFetch,
+    });
+    const server = await new Promise<Server>((resolve) => {
+      const s = app.listen(0, "127.0.0.1", () => resolve(s));
+    });
+    const addr = server.address();
+    const port = typeof addr === "object" && addr ? addr.port : 0;
+
+    const send = async (txt: string, id: number) => {
+      await fetch(`http://127.0.0.1:${port}/telegram/webhook`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-telegram-bot-api-secret-token": "stars-ux-secret",
+        },
+        body: JSON.stringify({
+          message: {
+            message_id: id,
+            chat: { id: 60002, type: "private" },
+            from: { id: 60002, username: "multichainscan" },
+            text: txt,
+          },
+        }),
+      });
+      await new Promise((r) => setTimeout(r, 40));
+    };
+
+    try {
+      await send("0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e81cE82", 1);
+      const autoReply = String(captured.filter((c) => c.method === "sendMessage").at(-1)?.body.text || "");
+      expect(autoReply).toContain("BNB Smart Chain");
+      expect(autoReply).toContain("CAKE");
+
+      await send("/scan 0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e81cE82 eth", 2);
+      const hintReply = String(captured.filter((c) => c.method === "sendMessage").at(-1)?.body.text || "");
+      expect(hintReply).toContain("Ethereum");
+      expect(hintReply).toContain("WETH");
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
+    }
+  });
 });

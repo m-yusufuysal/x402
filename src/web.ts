@@ -801,7 +801,7 @@ export function renderShell(params: {
     </nav>
     ${params.bodyHtml}
     <footer>
-      <div>BASEGUARD PRE-EXECUTION RISK &amp; GAS-SHIELD ENGINE // BASE MAINNET (8453)</div>
+      <div>BASEGUARD PRE-EXECUTION RISK &amp; GAS-SHIELD ENGINE // 7 EVM CHAINS + SOLANA · x402 SETTLEMENT ON BASE (8453)</div>
       <div>
         <a href="/radar">radar</a> ·
         <a href="/credits">credits</a> ·
