@@ -26,7 +26,7 @@ Support: support@baseguard.xyz
 
 ---
 
-BaseGuard **v2.5.0** exposes **59 pay-per-request endpoints** (`$0.001–$0.25 USDC`) and **42 Remote MCP tools** (all annotated with `title`, `annotations`, and `outputSchema`). Pay in **USDC on Base Mainnet (`eip155:8453`)** via `HTTP 402` (`x402 v2`), prepaid USDC API keys (starting at `$1 USDC`), or Apify Store — settlement is **Base-only** (some data coverage includes Solana tokens) — with **Paid-on-Proof HTTP 503** (`chargeOnError: false` — `$0` settled on upstream errors) and **RFC 8785 JCS + Ed25519** signed receipts.
+BaseGuard **v2.5.1** exposes **59 pay-per-request endpoints** (`$0.001–$0.25 USDC`) and **42 Remote MCP tools** (all annotated with `title`, `annotations`, and `outputSchema`). Pay in **USDC on Base Mainnet (`eip155:8453`)** via `HTTP 402` (`x402 v2`), prepaid USDC API keys (starting at `$1 USDC`), or Apify Store — settlement is **Base-only** (some data coverage includes Solana tokens) — with **Paid-on-Proof HTTP 503** (`chargeOnError: false` — `$0` settled on upstream errors) and **RFC 8785 JCS + Ed25519** signed receipts.
 
 ```
 Agent / Application / LLM

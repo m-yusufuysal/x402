@@ -948,14 +948,15 @@ export function createApp(options: CreateAppOptions): {
     res.send(renderFaviconSvg());
   });
 
-  // MCP Registry HTTP domain-ownership proof (xyz.baseguard namespace).
+  // Official MCP Registry HTTP domain-ownership proof (xyz.baseguard namespace).
   // Public half of the Ed25519 publisher key; private half stays offline.
+  // Honors MCP_REGISTRY_AUTH_TXT env override when set, otherwise serves the production key.
   app.get("/.well-known/mcp-registry-auth", (_req: Request, res: Response) => {
-    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    const token =
+      process.env.MCP_REGISTRY_AUTH_TXT?.trim() ||
+      "v=MCPv1; k=ed25519; p=iIu+7NzVnVFqAhOzk5TjomCXQFBHSyLbj9uPC7safrM=\n";
     res.setHeader("Cache-Control", "public, max-age=300");
-    res.send(
-      "v=MCPv1; k=ed25519; p=iIu+7NzVnVFqAhOzk5TjomCXQFBHSyLbj9uPC7safrM=\n"
-    );
+    res.status(200).type("text/plain; charset=utf-8").send(token);
   });
 
   app.get("/.well-known/agent-card.json", (_req: Request, res: Response) => {
@@ -1043,17 +1044,6 @@ export function createApp(options: CreateAppOptions): {
   app.get("/.well-known/402index-verify.txt", (_req: Request, res: Response) => {
     res.setHeader("Cache-Control", "public, max-age=300");
     res.status(200).type("text/plain; charset=utf-8").send("6222427e9297871bc1f4e5c902419f12f50dceee8796372e7bec8339716c7642");
-  });
-
-  // Official MCP Registry HTTP Domain Verification
-  app.get("/.well-known/mcp-registry-auth", (_req: Request, res: Response) => {
-    const token = process.env.MCP_REGISTRY_AUTH_TXT?.trim();
-    if (!token) {
-      res.status(404).type("text/plain").send("Not configured");
-      return;
-    }
-    res.setHeader("Cache-Control", "public, max-age=300");
-    res.status(200).type("text/plain; charset=utf-8").send(token);
   });
 
   // Glama MCP Connector Ownership Claim Verification (must precede /mcp handler, no auth/redirect)

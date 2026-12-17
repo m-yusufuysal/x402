@@ -1607,7 +1607,13 @@ export function renderTrustHtml(config: AppConfig): string {
             honeypotAnalysis: doc.honeypotAnalysis,
           };
           if (doc.consensusLayers !== undefined) core.consensusLayers = doc.consensusLayers;
+          if (doc.ownershipGraph !== undefined) core.ownershipGraph = doc.ownershipGraph;
+          if (doc.deployerHistory !== undefined) core.deployerHistory = doc.deployerHistory;
           core.findings = doc.findings;
+          if (doc.detectiveNarrative !== undefined) core.detectiveNarrative = doc.detectiveNarrative;
+          if (doc.dataCompleteness !== undefined) core.dataCompleteness = doc.dataCompleteness;
+          if (doc.lookalikeCheck !== undefined) core.lookalikeCheck = doc.lookalikeCheck;
+          if (doc.aiInterpretation !== undefined) core.aiInterpretation = doc.aiInterpretation;
           return core;
         }
         if (doc.tier === 'batch-audit') {
@@ -1626,7 +1632,7 @@ export function renderTrustHtml(config: AppConfig): string {
             findings: doc.findings,
           };
         }
-        return {
+        const core = {
           target: doc.target,
           risk: doc.risk,
           tokenMetadata: doc.tokenMetadata,
@@ -1635,6 +1641,10 @@ export function renderTrustHtml(config: AppConfig): string {
           mevAndFlashloanSignals: doc.mevAndFlashloanSignals,
           findings: doc.findings,
         };
+        if (doc.detectiveNarrative !== undefined) core.detectiveNarrative = doc.detectiveNarrative;
+        if (doc.dataCompleteness !== undefined) core.dataCompleteness = doc.dataCompleteness;
+        if (doc.lookalikeCheck !== undefined) core.lookalikeCheck = doc.lookalikeCheck;
+        return core;
       }
 
       async function sha256Hex(str) {

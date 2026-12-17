@@ -13,6 +13,7 @@ import { createSigner, decodeXPaymentResponse, wrapFetchWithPayment } from "x402
 import { BaseGuardApiError, BaseGuardClient } from "../src/sdk/baseguard-client.js";
 import { encodeAbiParameters } from "viem";
 import { createApp } from "../src/app.js";
+import { CATALOG_VERSION } from "../src/catalog.js";
 import { PrepaidCreditStore, verifyBaseUsdcDepositTx } from "../src/credits.js";
 import { SharedRedeemedTxStore } from "../src/storage.js";
 import { FunnelTracker } from "../src/funnel.js";
@@ -2128,7 +2129,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       const healthRes = await fetch(`${v15BaseUrl}/api/v1/health`);
       expect(healthRes.status).toBe(200);
       const healthJson = (await healthRes.json()) as { version: string };
-      expect(healthJson.version).toBe("2.5.0");
+      expect(healthJson.version).toBe(CATALOG_VERSION);
 
       // (a) Verify 402 PAYMENT-REQUIRED canonical error & Bazaar schema across all 14 paid endpoints
       const all14Endpoints = [
@@ -2849,7 +2850,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
           }
         >;
       };
-      expect(openapiJson.info.version).toBe("2.5.0");
+      expect(openapiJson.info.version).toBe(CATALOG_VERSION);
       const paidOpenApiPaths = Object.entries(openapiJson.paths).filter(([, v]) =>
         Boolean((v.post ?? v.get)?.["x-x402-pricing"])
       );
@@ -2870,13 +2871,13 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
 
       const agentRes = await fetch(`${v16BaseUrl}/.well-known/agent.json`);
       const agentJson = (await agentRes.json()) as { version: string; skills: Array<{ id: string }> };
-      expect(agentJson.version).toBe("2.5.0");
+      expect(agentJson.version).toBe(CATALOG_VERSION);
       expect(agentJson.skills.length).toBe(18);
 
       // BaseGuardClient SDK works for free endpoints + throws BaseGuardApiError on unpaid 402 + succeeds with x402 fetch
       const sdkFree = new BaseGuardClient({ baseUrl: v16BaseUrl, defaultChain: "base-sepolia" });
       const sdkHealth = await sdkFree.health<{ version: string }>();
-      expect(sdkHealth.version).toBe("2.5.0");
+      expect(sdkHealth.version).toBe(CATALOG_VERSION);
       const sdkSamples = await sdkFree.samples<{ samples: Record<string, unknown> }>();
       expect(sdkSamples.samples.basenameResolve).toBeDefined();
 
@@ -3362,7 +3363,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         version: string;
         description: string;
       };
-      expect(serverJson.version).toBe("2.5.0");
+      expect(serverJson.version).toBe(CATALOG_VERSION);
       expect(serverJson.description.length).toBeLessThanOrEqual(100);
     } finally {
       await new Promise<void>((resolvePromise) => v17Server.close(() => resolvePromise()));
@@ -6615,14 +6616,14 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       paidEndpointCount: number;
       mcpToolCount: number;
     };
-    expect(rootJson.version).toBe("2.5.0");
+    expect(rootJson.version).toBe(CATALOG_VERSION);
     expect(rootJson.paidEndpointCount).toBe(59);
     expect(rootJson.mcpToolCount).toBe(42);
 
     const llmsRes = await fetch(`${baseUrl}/llms.txt`);
     expect(llmsRes.status).toBe(200);
     const llmsText = await llmsRes.text();
-    expect(llmsText).toContain("v2.5.0");
+    expect(llmsText).toContain(`v${CATALOG_VERSION}`);
     expect(llmsText).toContain("59 Paid APIs");
     expect(llmsText).toContain("42 Remote MCP Tools");
     expect(llmsText).not.toContain("v1.9.0");
@@ -6631,7 +6632,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     const oaRes = await fetch(`${baseUrl}/openapi.json`);
     expect(oaRes.status).toBe(200);
     const oaJson = (await oaRes.json()) as { info: { version: string; description: string } };
-    expect(oaJson.info.version).toBe("2.5.0");
+    expect(oaJson.info.version).toBe(CATALOG_VERSION);
     expect(oaJson.info.description).toContain("59 pay-per-call");
     expect(oaJson.info.description).toContain("42 Remote MCP tools");
 
@@ -7745,7 +7746,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       expect(methodHtml).toContain("Informational market telemetry only");
       expect(methodHtml).not.toMatch(forbiddenVendors);
 
-      expect(rootJson.version).toBe("2.5.0");
+      expect(rootJson.version).toBe(CATALOG_VERSION);
       expect(rootJson.paidEndpointCount).toBe(59);
       expect(rootHtml).not.toContain("32%");
       expect(rootHtml).not.toContain("46 paid");
@@ -8080,9 +8081,11 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       expect(catalogJson.linkset.length).toBeGreaterThanOrEqual(1);
       expect(catalogJson.linkset[0].mcp[0].href).toContain("/mcp");
 
-      // (2) /.well-known/mcp-registry-auth (404 when unset, 200 text/plain when set)
-      const reg404 = await fetch(`${wave1Url}/.well-known/mcp-registry-auth`);
-      expect(reg404.status).toBe(404);
+      // (2) /.well-known/mcp-registry-auth (200 text/plain production fallback when unset, respects MCP_REGISTRY_AUTH_TXT override)
+      const regDefault = await fetch(`${wave1Url}/.well-known/mcp-registry-auth`);
+      expect(regDefault.status).toBe(200);
+      expect(regDefault.headers.get("content-type") ?? "").toContain("text/plain");
+      expect((await regDefault.text()).trim().startsWith("v=MCPv1;")).toBe(true);
       process.env.MCP_REGISTRY_AUTH_TXT = "v=MCPv1; k=ed25519; p=testpubkey123";
       const reg200 = await fetch(`${wave1Url}/.well-known/mcp-registry-auth`);
       expect(reg200.status).toBe(200);

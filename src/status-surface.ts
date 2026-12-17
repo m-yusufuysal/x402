@@ -1,3 +1,4 @@
+import { CATALOG_VERSION } from "./catalog.js";
 import type { CreditBreakagePolicy, CreditLiabilityReport } from "./credits.js";
 import type { ScoreLedgerSummary } from "./ledger.js";
 import type { ReconciliationReport } from "./payment-ledger.js";
@@ -297,7 +298,7 @@ export function buildReliabilityProofReport(inputs: ReliabilityProofInputs): Rel
   const { latency, paymentReconciliation, creditLiability, scoreLedger } = inputs;
   const generatedAt = inputs.generatedAt ?? new Date().toISOString();
   const service = inputs.serviceName ?? "BaseGuard";
-  const version = inputs.serviceVersion ?? "2.5.0";
+  const version = inputs.serviceVersion ?? CATALOG_VERSION;
 
   const targetN = scoreLedger.calibrationProgress.targetSampleSize;
   const labeledCount = scoreLedger.calibrationProgress.labeledCount;

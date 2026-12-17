@@ -3,6 +3,7 @@ import "dotenv/config";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
+import { CATALOG_VERSION } from "./catalog.js";
 import {
   ARB_SIMULATE_PATH,
   ARB_SPREAD_SCANNER_PATH,
@@ -166,7 +167,7 @@ export function createMcpOracleServer(options: McpOracleOptions = {}) {
 
   const server = new McpServer({
     name: "x402-token-risk-oracle",
-    version: "2.5.0",
+    version: CATALOG_VERSION,
   });
 
   async function callPaidEndpoint(
