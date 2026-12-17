@@ -14,6 +14,13 @@ import {
   type SupportedDepositAsset,
 } from "./multichain-deposit.js";
 import {
+  buildPayAiMultiChainAccepts,
+  buildPayAiRequirementForNetwork,
+  createPayAiFacilitatorClient,
+  parsePayAiPaymentHeader,
+  type PayAiFacilitatorClient,
+} from "./payai-facilitator.js";
+import {
   AlertSubscriptionStore,
   renderVerifyReceiptPageHtml,
   verifyReceiptInput,
@@ -538,6 +545,8 @@ export interface CreateAppOptions {
   paymentLedger?: PaymentLedger;
   dnsLookup?: DnsLookupFn;
   outboundFetch?: typeof fetch;
+  payAiFacilitator?: PayAiFacilitatorClient;
+  payAiEnabled?: boolean;
 }
 
 export function createApp(options: CreateAppOptions): {
@@ -552,6 +561,10 @@ export function createApp(options: CreateAppOptions): {
   telegramStore: TelegramStateStore;
 } {
   const { config } = options;
+  const payAiClient = options.payAiFacilitator ?? createPayAiFacilitatorClient();
+  const isPayAiMultiChainActive =
+    (options.payAiEnabled ?? process.env.PAYAI_ENABLED !== "false") &&
+    config.network === "base";
   const inspector =
     options.inspector ??
     createViemChainInspector(
@@ -4821,6 +4834,102 @@ ${entries}
       return;
     }
 
+    // Route non-Base x402 v2 payments (Solana, Polygon, Arbitrum, Avalanche, BSC)
+    // through PayAI Facilitator with strict Paid-on-Proof settlement (settle ONLY on 2xx).
+    // Base (eip155:8453 / base-sepolia) is untouched and flows directly to primary Coinbase CDP.
+    if (isPayAiMultiChainActive) {
+      const payAiPayment = parsePayAiPaymentHeader({
+        paymentSignatureHeader: req.header("PAYMENT-SIGNATURE"),
+        xPaymentHeader: req.header("X-PAYMENT"),
+      });
+
+      if (payAiPayment) {
+        const payAiResource = `${config.publicBaseUrl}${normalizedPath}`;
+        const paymentRequirements = buildPayAiRequirementForNetwork({
+          spec: payAiPayment.spec,
+          priceUsd: tierPriceUsd,
+          evmPayTo: config.payTo,
+          solanaPayTo: config.solanaPayTo || process.env.X402_SOLANA_PAY_TO,
+          resource: payAiResource,
+          solanaFeePayer: payAiClient.getCachedSolanaFeePayer(),
+        });
+
+        const verifyRes = await payAiClient.verify({
+          x402Version: payAiPayment.x402Version,
+          paymentPayload: payAiPayment.decodedPayload,
+          paymentRequirements,
+        });
+
+        if (!verifyRes.isValid) {
+          res.locals.forensicFailureReason = verifyRes.invalidReason || "PAYAI_PAYMENT_INVALID";
+          res.status(402).json({
+            x402Version: 2,
+            error: verifyRes.invalidReason || "PAYAI_PAYMENT_INVALID",
+            chargeOnError: false,
+            network: payAiPayment.spec.caip2,
+            accepts: [paymentRequirements],
+          });
+          return;
+        }
+
+        const payAiRail = `payai-x402-${payAiPayment.spec.chainSlug}`;
+        res.locals.payAiPayment = {
+          payer: verifyRes.payer ?? null,
+          network: payAiPayment.spec.caip2,
+          chainSlug: payAiPayment.spec.chainSlug,
+          paymentRail: payAiRail,
+        };
+
+        const origPayAiJson = res.json.bind(res);
+        let payAiSettled = false;
+        res.json = ((body: unknown) => {
+          if (res.statusCode >= 400 || payAiSettled) {
+            // Paid-on-Proof: 4xx/5xx (including 503) is NEVER settled -> $0 charged
+            return origPayAiJson(body);
+          }
+          payAiSettled = true;
+          void (async () => {
+            const settleRes = await payAiClient.settle({
+              x402Version: payAiPayment.x402Version,
+              paymentPayload: payAiPayment.decodedPayload,
+              paymentRequirements,
+            });
+            if (!settleRes.success) {
+              res.locals.forensicFailureReason = settleRes.errorReason || "PAYAI_SETTLE_FAILED";
+              res.status(402);
+              origPayAiJson({
+                x402Version: 2,
+                error: settleRes.errorReason || "PAYAI_SETTLE_FAILED",
+                chargeOnError: false,
+                network: payAiPayment.spec.caip2,
+              });
+              return;
+            }
+            const settlementB64 = Buffer.from(
+              JSON.stringify({
+                success: true,
+                transaction: settleRes.transaction ?? null,
+                network: settleRes.network ?? payAiPayment.spec.caip2,
+                payer: settleRes.payer ?? verifyRes.payer ?? null,
+                paymentRail: payAiRail,
+                facilitator: "payai",
+              })
+            ).toString("base64");
+            res.setHeader("X-PAYMENT-RAIL", payAiRail);
+            res.setHeader("X-PAYMENT-RESPONSE", settlementB64);
+            res.setHeader("PAYMENT-RESPONSE", settlementB64);
+            res.setHeader("X-Payment-Verified", "true");
+            res.setHeader("X-BaseGuard-Schema-Valid", "true");
+            origPayAiJson(attachEd25519Attestation(normalizedPath, body));
+          })();
+          return res;
+        }) as Response["json"];
+
+        next();
+        return;
+      }
+    }
+
     // Bridge x402 v2 PAYMENT-SIGNATURE header -> v1 X-PAYMENT for seamless dual-protocol settlement
     const v2PaymentSig = req.header("PAYMENT-SIGNATURE");
     if (v2PaymentSig && !req.header("X-PAYMENT")) {
@@ -5319,7 +5428,7 @@ ${entries}
                   : ["crypto", "security", "defi", "base"]
           );
           const solanaFeePayer =
-            process.env.X402_SOLANA_FEE_PAYER?.trim() || "CjNFTjvBhbJJd2B5ePPMHRLx1ELZpa8dwQgGL727eKww";
+            process.env.X402_SOLANA_FEE_PAYER?.trim() || payAiClient.getCachedSolanaFeePayer();
           const rawV1Error = typeof b.error === "string" ? b.error.trim() : "";
           const canonicalV2Error =
             res.locals.forensicFailureReason === "MALFORMED_PAYMENT_SIGNATURE"
@@ -5351,23 +5460,15 @@ ${entries}
                 resource: v2ResourceUrl,
                 extra: (a.extra as Record<string, unknown>) ?? { name: "USD Coin", version: "2" },
               })),
-              ...(process.env.X402_SOLANA_PAY_TO?.trim() && first.maxAmountRequired
-                ? [
-                    {
-                      scheme: "exact",
-                      network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
-                      amount: String(first.maxAmountRequired),
-                      asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-                      payTo: process.env.X402_SOLANA_PAY_TO.trim(),
-                      maxTimeoutSeconds: Number(first.maxTimeoutSeconds ?? 60),
-                      resource: v2ResourceUrl,
-                      extra: {
-                        name: "USD Coin",
-                        feePayer: solanaFeePayer,
-                        facilitators: ["payai", "coinbase"],
-                      },
-                    },
-                  ]
+              ...(isPayAiMultiChainActive && first.maxAmountRequired
+                ? buildPayAiMultiChainAccepts({
+                    priceUsd: tierPriceUsd,
+                    evmPayTo: config.payTo,
+                    solanaPayTo: config.solanaPayTo || process.env.X402_SOLANA_PAY_TO,
+                    resource: v2ResourceUrl,
+                    maxTimeoutSeconds: Number(first.maxTimeoutSeconds ?? 60),
+                    solanaFeePayer,
+                  })
                 : []),
             ],
             extensions: {
@@ -5468,6 +5569,12 @@ ${entries}
     const ethSettlement = res.locals.ethSettlement as EthPaymentSuccess | undefined;
     if (ethSettlement) {
       return { payer: ethSettlement.payer, paymentRail: ethSettlement.paymentRail };
+    }
+    const payAiPayment = res.locals.payAiPayment as
+      | { payer: string | null; network: string; chainSlug: string; paymentRail: string }
+      | undefined;
+    if (payAiPayment) {
+      return { payer: payAiPayment.payer, paymentRail: "x402-usdc" };
     }
     return {
       payer: extractPayerFromXPaymentHeader(req.header("X-PAYMENT")),

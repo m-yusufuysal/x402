@@ -192,15 +192,21 @@ describe("Cross-Surface Catalog & Metadata Consistency (Madde 2)", () => {
     }
   });
 
-  it("5. advertises Base-only supportedNetworks in /.well-known/x402.json (no unimplemented Solana payment claim)", async () => {
+  it("5. advertises all 6 live x402 settlement networks in /.well-known/x402.json (Base CDP + PayAI multi-chain)", async () => {
     const x402Res = await fetch(`${baseUrl}/.well-known/x402.json`);
     expect(x402Res.status).toBe(200);
     const x402Doc = (await x402Res.json()) as {
       supportedNetworks: string[];
     };
 
-    expect(x402Doc.supportedNetworks).toEqual([CATALOG_PAYMENT_CAIP2]);
-    expect(x402Doc.supportedNetworks.some((n) => n.toLowerCase().includes("solana"))).toBe(false);
+    expect(x402Doc.supportedNetworks).toEqual([
+      CATALOG_PAYMENT_CAIP2,
+      "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+      "eip155:137",
+      "eip155:42161",
+      "eip155:43114",
+      "eip155:56",
+    ]);
   });
 
   it("6. returns 42 Remote MCP tools from POST /mcp tools/list, all with title, annotations.readOnlyHint, inputSchema, and outputSchema", async () => {

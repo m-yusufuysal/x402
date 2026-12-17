@@ -8,6 +8,7 @@ import {
 } from "./catalog.js";
 import type { AppConfig } from "./config.js";
 import { SUPPORTED_EVM_CHAINS } from "./evm-chains.js";
+import { PAYAI_SECONDARY_CAIP2_LIST } from "./payai-facilitator.js";
 import { GEO_GUIDES } from "./guides.js";
 import {
   LLM_CHAT_DESCRIPTION,
@@ -3019,7 +3020,10 @@ export function buildWellKnownX402(config: AppConfig) {
     payTo: config.payTo,
     facilitatorMode: config.facilitatorMode,
     facilitators: ["coinbase", "payai", "fluxa"],
-    supportedNetworks: [config.networkMeta.caip2],
+    supportedNetworks:
+      config.network === "base" && process.env.PAYAI_ENABLED !== "false"
+        ? [config.networkMeta.caip2, ...PAYAI_SECONDARY_CAIP2_LIST]
+        : [config.networkMeta.caip2],
     idempotency: {
       header: "Idempotency-Key",
       ttlSeconds: 600,
