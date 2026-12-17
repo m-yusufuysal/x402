@@ -3,6 +3,7 @@ import type { PaymentMiddlewareConfig } from "x402/types";
 import {
   SUPPORTED_EVM_CHAINS,
   SupportedEvmChainSchema,
+  normalizeEvmChain,
   type SupportedEvmChain,
 } from "./evm-chains.js";
 import type { ConsensusLayerId, ConsensusLayersIntel, WalletComplianceIntel } from "./threat-intel.js";
@@ -81,9 +82,24 @@ export const TxFirewallRequestSchema = z.object({
 
 export type TxFirewallRequest = z.infer<typeof TxFirewallRequestSchema>;
 
+export const LAUNCH_RADAR_CHAINS = [...SUPPORTED_EVM_CHAINS, "all"] as const;
+export type LaunchRadarChain = (typeof LAUNCH_RADAR_CHAINS)[number];
+
+export const LaunchRadarChainSchema = z.preprocess((raw) => {
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  if (typeof raw === "string") {
+    const cleaned = raw.trim().toLowerCase();
+    if (cleaned === "all") return "all";
+    const normalized = normalizeEvmChain(cleaned);
+    if (normalized) return normalized;
+  }
+  return raw;
+}, z.enum(LAUNCH_RADAR_CHAINS));
+
 export const LaunchRadarRequestSchema = z.object({
   limit: z.number().int().min(1).max(10).optional().default(5),
   minLiquidityUsd: z.number().min(0).max(100_000_000).optional().default(5000),
+  chain: LaunchRadarChainSchema.optional().default("base"),
 });
 
 export type LaunchRadarRequest = z.infer<typeof LaunchRadarRequestSchema>;

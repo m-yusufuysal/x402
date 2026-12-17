@@ -1958,14 +1958,23 @@ ${entries}
             },
             {
               name: "launch_radar",
-              description: `USE WHEN discovering newly launched Base DEX token pairs filtered by minimum USD pool liquidity (${config.launchRadarPriceUsd} USDC via x402, Paid-on-Proof: HTTP 503 charges $0). Returns {tokens: [{address, symbol, priceUsd, liquidityUsd, volume24hUsd, pairCreatedAt, riskFlags}], count, timestamp}. Boundaries: for Solana new pairs use solana_newpairs_alpha; to deep-audit a specific discovered token use deep_honeypot_audit.`,
+              description: `USE WHEN discovering newly launched EVM DEX token pairs across Base, Ethereum, BNB Chain, Arbitrum, Polygon, Optimism, Avalanche, or all 7 EVM mainnets filtered by minimum USD pool liquidity (${config.launchRadarPriceUsd} USDC via x402, Paid-on-Proof: HTTP 503 charges $0). Returns {chain, chainId, chainsScanned, tokens: [{address, chain, symbol, name, dex, priceUsd, liquidityUsd, volume24hUsd, flashloanTrapRisk, safetyVerdict}], count}. Boundaries: for Solana new pairs use solana_newpairs_alpha; to deep-audit a specific discovered token use deep_honeypot_audit.`,
               inputSchema: {
                 type: "object",
                 properties: {
-                  limit: { type: "number", minimum: 1, maximum: 10, default: 5, description: "Maximum number of newly launched Base token pairs to return (1-10, default 5)" },
+                  limit: { type: "number", minimum: 1, maximum: 10, default: 5, description: "Maximum number of newly launched EVM token pairs to return (1-10, default 5)" },
                   minLiquidityUsd: { type: "number", minimum: 0, default: 10000, description: "Minimum DEX pool liquidity threshold in USD to filter out dust pools (default 10000)" },
+                  chain: {
+                    type: "string",
+                    enum: ["base", "ethereum", "bsc", "arbitrum", "polygon", "optimism", "avalanche", "all"],
+                    default: "base",
+                    description: "Target EVM mainnet or 'all' for all 7 EVM mainnets (aliases eth, bnb, arb, matic, op, avax accepted; default 'base')",
+                  },
                 },
-                examples: [{ limit: 5, minLiquidityUsd: 10000 }],
+                examples: [
+                  { limit: 5, minLiquidityUsd: 10000, chain: "base" },
+                  { limit: 5, minLiquidityUsd: 10000, chain: "all" },
+                ],
               },
             },
             {
@@ -5682,6 +5691,7 @@ ${entries}
       const result = await runLaunchRadar({
         limit: parsed.data.limit,
         minLiquidityUsd: parsed.data.minLiquidityUsd,
+        chain: parsed.data.chain,
         paymentNetwork: config.network,
         priceUsd: "$0.05",
         payer,

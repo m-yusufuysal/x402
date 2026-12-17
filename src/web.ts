@@ -533,6 +533,41 @@ export function renderShell(params: {
       gap: 10px;
       margin: 22px 0 28px;
     }
+    .chain-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      margin: 14px 0 18px;
+      background: rgba(13, 34, 26, 0.88);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--oat-cream);
+    }
+    .chain-strip-label {
+      padding: 2px 8px;
+      border-radius: 4px;
+      background: rgba(0, 168, 98, 0.22);
+      border: 1px solid rgba(0, 255, 157, 0.45);
+      color: var(--matrix-glow);
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+    }
+    .chain-strip-list {
+      color: var(--mint-cream);
+      font-weight: 600;
+      letter-spacing: 0.01em;
+    }
+    .chain-strip-note {
+      margin-left: auto;
+      color: var(--caramel-gold);
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
     .trust-badge {
       display: inline-flex;
       align-items: center;
@@ -1047,18 +1082,23 @@ export function renderLandingHtml(
 
   const bodyHtml = `
     <section class="hero">
-      <span class="tag">${CATALOG_PAID_ENDPOINT_COUNT}-ENDPOINT AUTONOMOUS AGENT COMMERCE SUITE // ${CATALOG_PRICE_RANGE} // ${CATALOG_REMOTE_MCP_TOOL_COUNT} REMOTE MCP TOOLS</span>
+      <span class="tag">${CATALOG_PAID_ENDPOINT_COUNT}-ENDPOINT MULTI-CHAIN AGENT COMMERCE SUITE // ${CATALOG_PRICE_RANGE} // ${CATALOG_REMOTE_MCP_TOOL_COUNT} REMOTE MCP TOOLS</span>
       <h1>The Pay-Per-Call Engine Every <em>Autonomous Agent Trusts.</em></h1>
+      <div class="chain-strip" aria-label="8-Chain Multi-Chain Coverage">
+        <span class="chain-strip-label">8-CHAIN COVERAGE</span>
+        <span class="chain-strip-list">Base &middot; Ethereum &middot; BSC &middot; Arbitrum &middot; Polygon &middot; Optimism &middot; Avalanche &middot; Solana</span>
+        <span class="chain-strip-note">20 EVM Deposit Rails</span>
+      </div>
       <p class="lead">
-        <strong>${CATALOG_PAID_ENDPOINT_COUNT} production ${CATALOG_PROTOCOL} APIs</strong> starting at <strong>$0.001 USDC</strong> across <strong>Base, EVM, Solana &amp; Global CEX/Perps (BTC, ETH, SOL, DOGE, XRP)</strong> —
+        <strong>${CATALOG_PAID_ENDPOINT_COUNT} production ${CATALOG_PROTOCOL} APIs</strong> starting at <strong>$0.001 USDC</strong> across <strong>7 EVM Mainnets (Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche), Solana &amp; Global CEX/Perps (BTC, ETH, SOL, DOGE, XRP)</strong> —
         <strong>Pre-Trade Bundle ($0.006)</strong>, <strong>Polymarket Arbitrage &amp; Perp Liquidation Radar ($0.008–$0.01)</strong>,
         <strong>MEV Slippage Simulator ($0.008)</strong>, <strong>Smart-Money PnL ($0.015)</strong>, <strong>Crypto Catalyst Signals ($0.008)</strong>,
         <strong>Institutional Ed25519 Signed Compliance &amp; Price Certificates ($0.05)</strong>,
         <strong>Self-Serve MCP &amp; x402 Security Evaluator ($0.25)</strong>,
-        <strong>CEX Arbitrage &amp; Perp Funding Radar ($0.003)</strong>, <strong>6-Layer Token &amp; Solana SPL Security</strong>,
+        <strong>CEX Arbitrage &amp; Perp Funding Radar ($0.003)</strong>, <strong>6-Layer Multi-Chain EVM &amp; Solana SPL Security</strong>,
         and <strong>Prepaid Webhooks ($0.002/event)</strong>.
         Pay per call in <strong>USDC on Base Mainnet</strong> via <code>${CATALOG_PROTOCOL} (eip155:8453)</code>, <code>X-PAYMENT-ETH-TX</code>, or
-        <strong>Prepaid API Keys ($10/+5% · $25/+10% · $50/+15%)</strong> at <a href="/api/v1/credits/plans"><code>/api/v1/credits/plans</code></a> (audits &amp; data cover Base, EVM &amp; Solana).
+        <strong>Multi-Chain Prepaid API Keys</strong> funded with <strong>USDC, USDT, ETH, BNB, POL, or AVAX across 7 EVM chains</strong> ($1 Starter &middot; $10/+5% &middot; $25/+10% &middot; $50/+15%) at <a href="/credits?src=home-hero"><code>/credits</code></a> &amp; <a href="/api/v1/credits/plans"><code>/api/v1/credits/plans</code></a>.
       </p>
 
       <div class="hero-cta-row" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:18px 0 22px;">
@@ -1113,13 +1153,13 @@ export function renderLandingHtml(
         </div>
         <div class="flow-step">
           <div class="flow-num">Rail 02 // Multi-Chain Data</div>
-          <h3>Base, EVM &amp; Solana Coverage</h3>
-          <p class="muted">Pay in USDC on Base Mainnet; live audits, RPC reads, and market alpha cover Base, EVM, Solana SPL tokens, and global CEX/Perps.</p>
+          <h3>7 EVM Mainnets + Solana Coverage</h3>
+          <p class="muted">Pay per call in USDC on Base Mainnet or with prepaid credits; live audits, RPC reads, and market alpha cover Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Solana SPL tokens, and global CEX/Perps.</p>
         </div>
         <div class="flow-step">
-          <div class="flow-num">Rail 03 // Prepaid API Key</div>
-          <h3>$1 Starter &middot; $10 / $25 / $50 Packs</h3>
-          <p class="muted">No x402 wallet needed. Start with <strong>$1.00 USDC Starter (500 calls, no subscription)</strong> or bonus packs via <a href="/credits?src=home-hero"><code>/credits</code></a> or <a href="/api/v1/credits/plans"><code>/api/v1/credits/plans</code></a> for an instant <code>bg_live_...</code> key (+5% / +10% / +15% bonus).</p>
+          <div class="flow-num">Rail 03 // Multi-Chain Prepaid Credits</div>
+          <h3>20 Deposit Rails &middot; Starting at $1</h3>
+          <p class="muted">No Base USDC? Top up with USDC, USDT, ETH, BNB, POL, or AVAX across 7 EVM networks (Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche) to one address starting at $1. Get an instant <code>bg_live_...</code> key via <a href="/credits?src=home-hero"><code>/credits</code></a> or <a href="/api/v1/credits/plans"><code>/api/v1/credits/plans</code></a> (+5% / +10% / +15% bonus on $10/$25/$50).</p>
         </div>
         <div class="flow-step">
           <div class="flow-num">Rail 04 // Direct ETH &amp; Flashloan</div>

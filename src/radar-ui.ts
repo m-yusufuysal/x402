@@ -1,6 +1,7 @@
 import type { AppConfig } from "./config.js";
 import { renderCreemCheckoutButtonsHtml } from "./card-checkout.js";
 import { BASEGUARD_CREDIT_PLANS } from "./credits.js";
+import { getAcceptedMultiChainDepositMatrix } from "./multichain-deposit.js";
 import { runCexArbScanner } from "./cex-trading-services.js";
 import {
   runPerpLiquidationRadar,
@@ -1155,14 +1156,47 @@ export function renderLiveRadarHtml(config: AppConfig): string {
 }
 
 export function renderCreditsCheckoutHtml(config: AppConfig): string {
+  const depositMatrix = getAcceptedMultiChainDepositMatrix();
+  const chainLabels: Record<string, string> = {
+    base: "Base",
+    ethereum: "Ethereum",
+    bsc: "BSC (BNB Chain)",
+    arbitrum: "Arbitrum",
+    polygon: "Polygon",
+    optimism: "Optimism",
+    avalanche: "Avalanche",
+  };
+  const chainOptionsHtml = depositMatrix
+    .map((entry) => {
+      const label = chainLabels[entry.chain] ?? entry.displayName;
+      return `<option value="${escapeHtml(entry.chain)}">${escapeHtml(label)} (Chain ID ${entry.chainId})</option>`;
+    })
+    .join("");
+  const defaultEntry = depositMatrix[0];
+  const defaultAssetOptionsHtml = (defaultEntry?.assets ?? [])
+    .map((a) => {
+      const label =
+        a.asset === "native"
+          ? `Native ${a.symbol} (Gas Coin)`
+          : `${a.symbol} (ERC-20, ${a.decimals} decimals)`;
+      return `<option value="${escapeHtml(a.asset)}">${escapeHtml(label)}</option>`;
+    })
+    .join("");
+  const serializedMatrix = JSON.stringify(
+    depositMatrix.map((entry) => ({
+      ...entry,
+      label: chainLabels[entry.chain] ?? entry.displayName,
+    }))
+  ).replace(/</g, "\\u003c");
+
   const extraStyles = `
     .hero { margin: 24px 0 22px; }
     .hero h1 { margin: 8px 0 8px; font-size: clamp(1.55rem, 2.6vw, 2.1rem); font-weight: 800; letter-spacing: -0.02em; }
     .hero h1 em { font-style: normal; color: var(--matrix-glow); }
-    .hero p { color: var(--mint-cream); margin: 0; max-width: 740px; }
+    .hero p { color: var(--mint-cream); margin: 0; max-width: 760px; }
     .plans-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
       gap: 16px;
       margin: 22px 0 26px;
     }
@@ -1196,6 +1230,21 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
       grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
       gap: 18px;
       margin-bottom: 22px;
+    }
+    .selector-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin: 8px 0 12px;
+    }
+    @media (max-width: 540px) {
+      .selector-row { grid-template-columns: 1fr; }
+    }
+    select.input {
+      appearance: none;
+      background-color: rgba(4, 11, 8, 0.92);
+      color: var(--oat-cream);
+      cursor: pointer;
     }
     .step-label {
       font-family: var(--font-mono);
@@ -1281,7 +1330,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
           <strong style="font-size:1.02rem;">${escapeHtml(plan.name)}</strong>
           ${badge}
         </div>
-        <div class="plan-price">$${plan.priceUsdc} <small style="font-size:0.8rem;color:var(--muted-sage);">USDC</small></div>
+        <div class="plan-price">$${plan.priceUsdc} <small style="font-size:0.8rem;color:var(--muted-sage);">USD</small></div>
         <div class="plan-credit">&rarr; $${plan.creditUsd.toFixed(2)} Credit (+${plan.bonusPercent}% Bonus)</div>
         <div class="plan-meta">~${plan.approxMicroCalls.toLocaleString("en-US")} Live Radar refreshes ($0.002 ea)</div>
       </article>
@@ -1290,9 +1339,9 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
 
   const bodyHtml = `
     <section class="hero">
-      <span class="pill pill-green">SELF-SERVE BASE USDC CHECKOUT · INSTANT API KEY</span>
-      <h1>Prepaid <em>USDC API Credits</em></h1>
-      <p>Fund a single <code>bg_live_...</code> API key with Base Mainnet USDC. Unlock all 8 rows per tab on <a href="/radar">/radar</a> ($0.002/refresh) and access all 59 BaseGuard paid APIs with up to +15% deposit bonus and zero monthly lock-in.</p>
+      <span class="pill pill-green">MULTI-CHAIN PREPAID CHECKOUT · 7 EVM NETWORKS · 20 DEPOSIT RAILS · INSTANT API KEY</span>
+      <h1>Prepaid <em>Multi-Chain API Credits</em></h1>
+      <p>Fund a single <code>bg_live_...</code> API key starting at <strong>$1</strong> with <strong>USDC, USDT, ETH, BNB, POL, or AVAX across 7 EVM mainnets</strong> (Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche). Unlock all 8 rows per tab on <a href="/radar">/radar</a> ($0.002/refresh) and access all 59 BaseGuard paid APIs with up to +15% deposit bonus and zero monthly lock-in.</p>
     </section>
 
     <section class="plans-grid" aria-label="Prepaid Credit Plans">
@@ -1301,26 +1350,53 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
 
     <section class="two-col">
       <div class="card">
-        <div class="step-label">Step 1 · Deposit Base USDC</div>
-        <h2 style="margin:6px 0 10px;font-size:1.15rem;">Send <span id="selected-amount">$25</span> USDC on Base</h2>
+        <div class="step-label">Step 1 · Deposit Crypto (7 EVM Mainnets)</div>
+        <h2 style="margin:6px 0 10px;font-size:1.15rem;">Send <span id="selected-amount">$10</span> <span id="selected-asset-label">USDC</span> on <span id="selected-chain-label">Base</span></h2>
         <p style="margin:0 0 10px;color:var(--mint-cream);font-size:0.88rem;">
-          Transfer USDC on <strong>Base (${escapeHtml(config.networkMeta.caip2)})</strong> to the BaseGuard deposit address below. Minimum deposit: $1.00 USDC. Redeem within 24 hours.
+          Pick any of the <strong>7 supported EVM networks</strong> and send <strong>USDC, USDT, or native gas coin (ETH / BNB / POL / AVAX)</strong> to the single BaseGuard deposit address below. Minimum deposit: <strong>$1.00 USD</strong>. Redeem within 24 hours.
         </p>
 
-        <div class="field-label">Base USDC Deposit Address (payTo)</div>
+        <div class="selector-row">
+          <div>
+            <label class="field-label" for="depositChain" style="margin-top:4px;">Deposit Network</label>
+            <select id="depositChain" class="input full-input" aria-label="Deposit Network">
+              ${chainOptionsHtml}
+            </select>
+          </div>
+          <div>
+            <label class="field-label" for="depositAsset" style="margin-top:4px;">Deposit Asset</label>
+            <select id="depositAsset" class="input full-input" aria-label="Deposit Asset">
+              ${defaultAssetOptionsHtml}
+            </select>
+          </div>
+        </div>
+
+        <div id="native-amount-wrap" style="display:none;">
+          <label class="field-label" for="native-amount-input" id="native-amount-label">Native ETH Amount to Send (1-Click Wallet Pay)</label>
+          <input id="native-amount-input" class="input full-input" type="text" value="0.004" autocomplete="off" />
+          <div style="font-family:var(--font-mono);font-size:0.71rem;color:var(--muted-sage);margin-top:4px;">
+            Credited at live USD spot value on confirmation (must equal &ge; $1.00 USD).
+          </div>
+        </div>
+
+        <div class="field-label">Unified Multi-Chain Deposit Address (payTo · All 7 EVM Chains)</div>
         <div class="copy-box">
           <code id="deposit-address">${escapeHtml(config.payTo)}</code>
           <button class="btn btn-ghost" id="copy-address-btn" type="button">Copy</button>
         </div>
 
-        <div class="field-label">Base USDC Token Contract</div>
-        <div class="copy-box">
+        <div class="field-label" id="contract-field-label">Base USDC Token Contract (6 decimals)</div>
+        <div class="copy-box" id="contract-copy-box">
           <code id="usdc-contract">${escapeHtml(config.networkMeta.usdcAddress)}</code>
           <button class="btn btn-ghost" id="copy-usdc-btn" type="button">Copy</button>
         </div>
 
-        <div style="font-family:var(--font-mono);font-size:0.74rem;color:var(--muted-sage);margin-top:10px;">
-          Selected pack: <strong id="selected-summary" style="color:var(--matrix-glow);">$25 USDC &rarr; $27.50 (+10%)</strong><br/>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 10px;">
+          <button id="metamask-pay-btn" class="btn btn-primary" type="button">1-Click Pay with MetaMask &amp; Mint Key</button>
+        </div>
+
+        <div style="font-family:var(--font-mono);font-size:0.74rem;color:var(--muted-sage);margin-top:8px;">
+          Selected pack: <strong id="selected-summary" style="color:var(--matrix-glow);">$10 USD &rarr; $10.50 (+5%)</strong><br/>
           Prefer push alerts in Telegram? <a href="${TELEGRAM_RADAR_BOT_URL}" target="_blank" rel="noopener noreferrer">Open @BaseGuardRadarBot</a>
         </div>
       </div>
@@ -1329,10 +1405,25 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
         <div class="step-label">Step 2 · Sign Ownership &amp; Mint Key</div>
         <h2 style="margin:6px 0 10px;font-size:1.15rem;">Claim Your Instant <code>bg_live_...</code> Key</h2>
         <p style="margin:0 0 8px;color:var(--mint-cream);font-size:0.88rem;">
-          Paste your confirmed Base USDC transaction hash and sign the EIP-191 ownership message with the same wallet that sent the deposit.
+          Already sent USDC, USDT, ETH, BNB, POL, or AVAX on any of the 7 EVM chains? Select the deposit chain &amp; asset, paste your confirmed tx hash, and sign the EIP-191 ownership message with the same wallet.
         </p>
 
-        <label class="field-label" for="tx-hash-input">Base USDC Deposit Tx Hash (0x...)</label>
+        <div class="selector-row">
+          <div>
+            <label class="field-label" for="claimChain" style="margin-top:4px;">Deposit Network</label>
+            <select id="claimChain" class="input full-input" aria-label="Claim Deposit Network">
+              ${chainOptionsHtml}
+            </select>
+          </div>
+          <div>
+            <label class="field-label" for="claimAsset" style="margin-top:4px;">Deposit Asset</label>
+            <select id="claimAsset" class="input full-input" aria-label="Claim Deposit Asset">
+              ${defaultAssetOptionsHtml}
+            </select>
+          </div>
+        </div>
+
+        <label class="field-label" for="tx-hash-input">Confirmed Deposit Tx Hash (0x...)</label>
         <input id="tx-hash-input" class="input full-input" type="text" placeholder="0x..." autocomplete="off" />
 
         <div class="field-label">EIP-191 Message to Sign (K1 Payer Binding)</div>
@@ -1369,13 +1460,27 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
   const inlineScript = `
     (function () {
       const STORAGE_KEY = "baseguard_api_key";
+      const DEPOSIT_MATRIX = ${serializedMatrix};
+      const NATIVE_ESTIMATE_USD = { ETH: 2500, BNB: 600, POL: 0.35, AVAX: 22 };
+
       const planCards = Array.from(document.querySelectorAll(".plan-card"));
       const selectedAmount = document.getElementById("selected-amount");
+      const selectedAssetLabel = document.getElementById("selected-asset-label");
+      const selectedChainLabel = document.getElementById("selected-chain-label");
       const selectedSummary = document.getElementById("selected-summary");
+      const depositChainSel = document.getElementById("depositChain");
+      const depositAssetSel = document.getElementById("depositAsset");
+      const claimChainSel = document.getElementById("claimChain");
+      const claimAssetSel = document.getElementById("claimAsset");
+      const nativeAmountWrap = document.getElementById("native-amount-wrap");
+      const nativeAmountLabel = document.getElementById("native-amount-label");
+      const nativeAmountInput = document.getElementById("native-amount-input");
+      const contractFieldLabel = document.getElementById("contract-field-label");
       const copyAddressBtn = document.getElementById("copy-address-btn");
       const copyUsdcBtn = document.getElementById("copy-usdc-btn");
       const depositAddress = document.getElementById("deposit-address").textContent.trim();
-      const usdcContract = document.getElementById("usdc-contract").textContent.trim();
+      const contractCodeEl = document.getElementById("usdc-contract");
+      const metamaskPayBtn = document.getElementById("metamask-pay-btn");
       const txHashInput = document.getElementById("tx-hash-input");
       const msgPreview = document.getElementById("sign-message-preview");
       const walletSignBtn = document.getElementById("wallet-sign-claim-btn");
@@ -1386,6 +1491,13 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
       const checkBalanceBtn = document.getElementById("check-balance-btn");
       const balanceResult = document.getElementById("balance-result");
 
+      let currentPlanPrice = 10;
+      const initiallySelected = document.querySelector(".plan-card.selected");
+      if (initiallySelected) {
+        const initPrice = Number(initiallySelected.getAttribute("data-price") || "10");
+        if (Number.isFinite(initPrice) && initPrice > 0) currentPlanPrice = initPrice;
+      }
+
       function esc(v) {
         return String(v == null ? "" : v)
           .replace(/&/g, "&amp;")
@@ -1394,6 +1506,76 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
           .replace(/"/g, "&quot;")
           .replace(/'/g, "&#39;");
       }
+
+      function getChainEntry(chainKey) {
+        return DEPOSIT_MATRIX.find(function (c) { return c.chain === chainKey; }) || DEPOSIT_MATRIX[0];
+      }
+
+      function getAssetEntry(chainEntry, assetKey) {
+        return chainEntry.assets.find(function (a) { return a.asset === assetKey; }) || chainEntry.assets[0];
+      }
+
+      function populateAssetSelect(selectEl, chainEntry, preferredAsset) {
+        const prev = preferredAsset || selectEl.value;
+        selectEl.innerHTML = "";
+        for (const a of chainEntry.assets) {
+          const opt = document.createElement("option");
+          opt.value = a.asset;
+          opt.textContent = a.asset === "native"
+            ? "Native " + a.symbol + " (Gas Coin)"
+            : a.symbol + " (ERC-20, " + a.decimals + " decimals)";
+          selectEl.appendChild(opt);
+        }
+        const match = chainEntry.assets.find(function (a) { return a.asset === prev; });
+        selectEl.value = match ? match.asset : chainEntry.assets[0].asset;
+      }
+
+      function estimateNativeCoinAmount(symbol, usdAmount) {
+        const refPrice = NATIVE_ESTIMATE_USD[symbol] || 100;
+        const est = (usdAmount * 1.05) / refPrice;
+        return est >= 1 ? est.toFixed(4) : est.toFixed(6);
+      }
+
+      function refreshStep1Ui() {
+        const chainEntry = getChainEntry(depositChainSel.value);
+        const assetEntry = getAssetEntry(chainEntry, depositAssetSel.value);
+        selectedChainLabel.textContent = chainEntry.label;
+        selectedAssetLabel.textContent = assetEntry.symbol;
+
+        if (assetEntry.asset === "native") {
+          nativeAmountWrap.style.display = "block";
+          nativeAmountLabel.textContent = "Native " + assetEntry.symbol + " Amount to Send (1-Click Wallet Pay)";
+          nativeAmountInput.value = estimateNativeCoinAmount(assetEntry.symbol, currentPlanPrice);
+          contractFieldLabel.textContent = chainEntry.label + " Native " + assetEntry.symbol + " Transfer (No ERC-20 Contract)";
+          contractCodeEl.textContent = "Native " + assetEntry.symbol + " transfer directly to payTo above";
+          copyUsdcBtn.style.display = "none";
+        } else {
+          nativeAmountWrap.style.display = "none";
+          contractFieldLabel.textContent = chainEntry.label + " " + assetEntry.symbol + " Token Contract (" + assetEntry.decimals + " decimals)";
+          contractCodeEl.textContent = assetEntry.contractAddress || "";
+          copyUsdcBtn.style.display = "";
+        }
+      }
+
+      depositChainSel.addEventListener("change", function () {
+        const chainEntry = getChainEntry(depositChainSel.value);
+        populateAssetSelect(depositAssetSel, chainEntry, depositAssetSel.value);
+        claimChainSel.value = chainEntry.chain;
+        populateAssetSelect(claimAssetSel, chainEntry, depositAssetSel.value);
+        refreshStep1Ui();
+      });
+
+      depositAssetSel.addEventListener("change", function () {
+        const chainEntry = getChainEntry(depositChainSel.value);
+        claimChainSel.value = chainEntry.chain;
+        populateAssetSelect(claimAssetSel, chainEntry, depositAssetSel.value);
+        refreshStep1Ui();
+      });
+
+      claimChainSel.addEventListener("change", function () {
+        const chainEntry = getChainEntry(claimChainSel.value);
+        populateAssetSelect(claimAssetSel, chainEntry, claimAssetSel.value);
+      });
 
       async function copyText(text, btn) {
         try {
@@ -1407,7 +1589,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
       }
 
       copyAddressBtn.addEventListener("click", function () { copyText(depositAddress, copyAddressBtn); });
-      copyUsdcBtn.addEventListener("click", function () { copyText(usdcContract, copyUsdcBtn); });
+      copyUsdcBtn.addEventListener("click", function () { copyText(contractCodeEl.textContent.trim(), copyUsdcBtn); });
 
       for (const card of planCards) {
         card.addEventListener("click", function () {
@@ -1416,8 +1598,10 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
           const p = card.getAttribute("data-price");
           const cr = card.getAttribute("data-credit");
           const b = card.getAttribute("data-bonus");
+          currentPlanPrice = Number(p || "10");
           selectedAmount.textContent = "$" + p;
-          selectedSummary.textContent = "$" + p + " USDC -> $" + cr + " (+" + b + "%)";
+          selectedSummary.textContent = "$" + p + " USD -> $" + cr + " (+" + b + "%)";
+          refreshStep1Ui();
         });
       }
 
@@ -1435,6 +1619,11 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
 
       function showError(msg) {
         topupResult.className = "result-box result-err show";
+        topupResult.textContent = msg;
+      }
+
+      function showStatus(msg) {
+        topupResult.className = "result-box show";
         topupResult.textContent = msg;
       }
 
@@ -1461,34 +1650,144 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
         });
       }
 
-      async function submitTopup(txHash, signature, message) {
+      function encodeErc20Transfer(toAddr, usdAmount, decimals) {
+        const cents = BigInt(Math.round(Number(usdAmount) * 100));
+        const rawUnits = cents * (10n ** BigInt(decimals - 2));
+        const toPadded = toAddr.replace(/^0x/i, "").toLowerCase().padStart(64, "0");
+        const amtPadded = rawUnits.toString(16).padStart(64, "0");
+        return "0xa9059cbb" + toPadded + amtPadded;
+      }
+
+      function decimalToHexWei(decStr) {
+        const cleaned = String(decStr || "").trim();
+        if (!/^\\d+(\\.\\d+)?$/.test(cleaned)) return null;
+        const parts = cleaned.split(".");
+        const whole = BigInt(parts[0] || "0");
+        const fracRaw = (parts[1] || "").slice(0, 18).padEnd(18, "0");
+        const frac = BigInt(fracRaw || "0");
+        const wei = whole * (10n ** 18n) + frac;
+        if (wei <= 0n) return null;
+        return "0x" + wei.toString(16);
+      }
+
+      async function submitTopup(txHash, signature, message, chain, asset, maxAttempts) {
+        const attempts = maxAttempts || 1;
         const headers = { "Content-Type": "application/json", Accept: "application/json" };
         const urlParams = new URLSearchParams(window.location.search);
         const attrSrc = urlParams.get("src") || urlParams.get("utm_source");
         if (attrSrc) headers["X-BaseGuard-Source"] = attrSrc;
-        const res = await fetch("/api/v1/credits/topup", {
-          method: "POST",
-          headers: headers,
-          body: JSON.stringify({ txHash: txHash, signature: signature, message: message }),
-        });
-        const json = await res.json().catch(function () { return {}; });
-        if (!res.ok) {
+
+        for (let i = 0; i < attempts; i++) {
+          const res = await fetch("/api/v1/credits/topup", {
+            method: "POST",
+            headers: headers,
+            body: JSON.stringify({
+              txHash: txHash,
+              signature: signature,
+              message: message,
+              chain: chain,
+              asset: asset,
+            }),
+          });
+          const json = await res.json().catch(function () { return {}; });
+          if (res.ok) {
+            showSuccess(json);
+            return;
+          }
+          const retryable = json && (json.code === "TX_NOT_FOUND" || json.error === "DEPOSIT_TX_UNVERIFIED");
+          if (retryable && i + 1 < attempts) {
+            showStatus("Waiting for on-chain confirmation on " + chain + " (attempt " + (i + 2) + "/" + attempts + ")...");
+            await new Promise(function (r) { setTimeout(r, 2500); });
+            continue;
+          }
           showError((json && json.message) ? json.message : "Topup failed (HTTP " + res.status + ").");
           return;
         }
-        showSuccess(json);
       }
+
+      metamaskPayBtn.addEventListener("click", async function () {
+        if (!window.ethereum || typeof window.ethereum.request !== "function") {
+          showError("No browser wallet (window.ethereum) detected. Send manually to the deposit address above and claim your key in Step 2.");
+          return;
+        }
+        const chainEntry = getChainEntry(depositChainSel.value);
+        const assetEntry = getAssetEntry(chainEntry, depositAssetSel.value);
+        const hexChainId = "0x" + Number(chainEntry.chainId).toString(16);
+
+        metamaskPayBtn.disabled = true;
+        metamaskPayBtn.textContent = "Switching Network...";
+        try {
+          const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
+          const account = Array.isArray(accounts) && accounts[0] ? accounts[0] : null;
+          if (!account) {
+            showError("No wallet account selected.");
+            return;
+          }
+
+          await window.ethereum.request({
+            method: "wallet_switchEthereumChain",
+            params: [{ chainId: hexChainId }],
+          });
+
+          let txParams;
+          if (assetEntry.asset === "native") {
+            const hexWei = decimalToHexWei(nativeAmountInput.value);
+            if (!hexWei) {
+              showError("Enter a valid positive native " + assetEntry.symbol + " amount.");
+              return;
+            }
+            txParams = { from: account, to: depositAddress, value: hexWei };
+          } else {
+            const data = encodeErc20Transfer(depositAddress, currentPlanPrice, assetEntry.decimals);
+            txParams = { from: account, to: assetEntry.contractAddress, data: data };
+          }
+
+          metamaskPayBtn.textContent = "Confirm Deposit in Wallet...";
+          const txHash = await window.ethereum.request({
+            method: "eth_sendTransaction",
+            params: [txParams],
+          });
+
+          if (typeof txHash !== "string" || !/^0x[a-fA-F0-9]{64}$/.test(txHash)) {
+            showError("Wallet did not return a valid transaction hash.");
+            return;
+          }
+
+          txHashInput.value = txHash;
+          claimChainSel.value = chainEntry.chain;
+          populateAssetSelect(claimAssetSel, chainEntry, assetEntry.asset);
+          updateMessagePreview();
+
+          metamaskPayBtn.textContent = "Sign Ownership Message...";
+          const message = buildSignMessage(txHash);
+          const signature = await window.ethereum.request({
+            method: "personal_sign",
+            params: [message, account],
+          });
+
+          metamaskPayBtn.textContent = "Verifying On-Chain...";
+          showStatus("Deposit broadcast (" + txHash.slice(0, 12) + "...). Verifying on " + chainEntry.label + "...");
+          await submitTopup(txHash, signature, message, chainEntry.chain, assetEntry.asset, 6);
+        } catch (err) {
+          showError(err && err.message ? err.message : "Wallet payment or signing cancelled.");
+        } finally {
+          metamaskPayBtn.disabled = false;
+          metamaskPayBtn.textContent = "1-Click Pay with MetaMask & Mint Key";
+        }
+      });
 
       walletSignBtn.addEventListener("click", async function () {
         const txHash = txHashInput.value.trim();
         if (!/^0x[a-fA-F0-9]{64}$/.test(txHash)) {
-          showError("Enter a valid 0x-prefixed 64-hex Base USDC transaction hash first.");
+          showError("Enter a valid 0x-prefixed 64-hex EVM deposit transaction hash first.");
           return;
         }
         if (!window.ethereum || typeof window.ethereum.request !== "function") {
           showError("No browser wallet (window.ethereum) detected. Use a Web3 browser wallet or submit a manual EIP-191 signature below.");
           return;
         }
+        const chain = claimChainSel.value;
+        const asset = claimAssetSel.value;
         walletSignBtn.disabled = true;
         walletSignBtn.textContent = "Waiting for Wallet...";
         try {
@@ -1504,7 +1803,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
             params: [message, account],
           });
           walletSignBtn.textContent = "Verifying On-Chain...";
-          await submitTopup(txHash, signature, message);
+          await submitTopup(txHash, signature, message, chain, asset, 1);
         } catch (err) {
           showError(err && err.message ? err.message : "Wallet signing cancelled or failed.");
         } finally {
@@ -1516,8 +1815,10 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
       manualSubmitBtn.addEventListener("click", async function () {
         const txHash = txHashInput.value.trim();
         const sig = manualSigInput.value.trim();
+        const chain = claimChainSel.value;
+        const asset = claimAssetSel.value;
         if (!/^0x[a-fA-F0-9]{64}$/.test(txHash)) {
-          showError("Enter a valid 0x-prefixed 64-hex Base USDC transaction hash.");
+          showError("Enter a valid 0x-prefixed 64-hex EVM deposit transaction hash.");
           return;
         }
         if (!/^0x[a-fA-F0-9]{130}$/.test(sig)) {
@@ -1526,7 +1827,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
         }
         manualSubmitBtn.disabled = true;
         try {
-          await submitTopup(txHash, sig, buildSignMessage(txHash));
+          await submitTopup(txHash, sig, buildSignMessage(txHash), chain, asset, 1);
         } finally {
           manualSubmitBtn.disabled = false;
         }
@@ -1562,13 +1863,15 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
           checkBalanceBtn.click();
         }
       });
+
+      refreshStep1Ui();
     })();
   `;
 
   return renderAppShell({
-    title: "BaseGuard Prepaid USDC Credits — Instant API Key Checkout",
+    title: "BaseGuard Multi-Chain Prepaid Credits — 7 EVM Chains & Instant API Key",
     description:
-      "Self-serve Base Mainnet USDC prepaid API key checkout with +5%, +10%, and +15% bonus credits.",
+      "Self-serve multi-chain prepaid API key checkout across 7 EVM mainnets (Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche) accepting USDC, USDT, ETH, BNB, POL, and AVAX starting at $1.",
     canonicalUrl: `${config.publicBaseUrl}/credits`,
     config,
     activeNav: "credits",

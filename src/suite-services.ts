@@ -18,6 +18,7 @@ import { namehash, normalize } from "viem/ens";
 import type { SupportedBaseNetwork } from "./config.js";
 import {
   EVM_CHAIN_CONFIGS,
+  SUPPORTED_EVM_MAINNETS,
   getRpcPoolForChain,
   type SupportedEvmChain,
 } from "./evm-chains.js";
@@ -602,11 +603,28 @@ export async function runTxFirewall(params: {
 }
 
 // ============================================================================
-// 2. POST /api/v1/launch-radar ($0.05 USDC) — Base New Token Safety Radar
+// 2. POST /api/v1/launch-radar ($0.05 USDC) — Multi-Chain EVM New Token Safety Radar
 // ============================================================================
+const LAUNCH_RADAR_MAINNET_SLUG_TO_CHAIN = new Map<string, SupportedEvmChain>(
+  SUPPORTED_EVM_MAINNETS.map((c) => [EVM_CHAIN_CONFIGS[c].dexScreenerSlug.toLowerCase(), c])
+);
+
+const LAUNCH_RADAR_FALLBACK_QUERY: Readonly<Record<SupportedEvmChain | "all", string>> = {
+  base: "base WETH",
+  "base-sepolia": "base WETH",
+  ethereum: "ethereum WETH",
+  bsc: "bsc WBNB",
+  arbitrum: "arbitrum WETH",
+  polygon: "polygon USDC",
+  optimism: "optimism WETH",
+  avalanche: "avalanche WAVAX",
+  all: "WETH",
+};
+
 export async function runLaunchRadar(params: {
   limit: number;
   minLiquidityUsd: number;
+  chain?: SupportedEvmChain | "all";
   paymentNetwork: SupportedBaseNetwork;
   priceUsd: string;
   payer: string | null;
@@ -618,8 +636,16 @@ export async function runLaunchRadar(params: {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 4_500);
 
+  const requestedChain: SupportedEvmChain | "all" = params.chain ?? "base";
+  const isAllChains = requestedChain === "all";
+  const targetConfig = isAllChains ? null : EVM_CHAIN_CONFIGS[requestedChain];
+  const allowedSlugs = isAllChains
+    ? new Set(SUPPORTED_EVM_MAINNETS.map((c) => EVM_CHAIN_CONFIGS[c].dexScreenerSlug.toLowerCase()))
+    : new Set([targetConfig!.dexScreenerSlug.toLowerCase()]);
+
   let candidates: Array<{
     address: string;
+    chain: SupportedEvmChain;
     symbol: string;
     name: string;
     dex: string;
@@ -629,6 +655,11 @@ export async function runLaunchRadar(params: {
     flashloanTrapRisk: boolean;
     safetyVerdict: RiskVerdict;
   }> = [];
+
+  const resolveTokenChain = (pairSlug: string): SupportedEvmChain => {
+    if (!isAllChains) return requestedChain;
+    return LAUNCH_RADAR_MAINNET_SLUG_TO_CHAIN.get(pairSlug) ?? "base";
+  };
 
   const ingestPairs = (
     pairs: Array<{
@@ -642,13 +673,17 @@ export async function runLaunchRadar(params: {
   ) => {
     const byToken = new Map<string, (typeof candidates)[number]>();
     for (const p of pairs) {
-      if (p.chainId?.toLowerCase() !== "base") continue;
+      const pairSlug = p.chainId?.toLowerCase() ?? "";
+      if (!allowedSlugs.has(pairSlug)) continue;
       const addr = p.baseToken?.address;
       if (!addr || !/^0x[a-fA-F0-9]{40}$/.test(addr)) continue;
       const liq = Number(p.liquidity?.usd ?? 0);
       const vol = Number(p.volume?.h24 ?? 0);
       if (liq < params.minLiquidityUsd) continue;
-      const existing = byToken.get(addr.toLowerCase());
+      const tokenChain = resolveTokenChain(pairSlug);
+      const tokenCfg = EVM_CHAIN_CONFIGS[tokenChain];
+      const dedupeKey = `${tokenChain}:${addr.toLowerCase()}`;
+      const existing = byToken.get(dedupeKey);
       if (!existing || liq > existing.liquidityUsd) {
         const flashloanTrapRisk = liq < 10_000 || (liq > 0 && vol / liq > 25);
         const safetyVerdict: RiskVerdict = flashloanTrapRisk
@@ -656,11 +691,12 @@ export async function runLaunchRadar(params: {
           : liq < 50_000
             ? "CAUTION"
             : "SAFE";
-        byToken.set(addr.toLowerCase(), {
+        byToken.set(dedupeKey, {
           address: getAddress(addr),
+          chain: tokenChain,
           symbol: p.baseToken?.symbol || "TOKEN",
-          name: p.baseToken?.name || "Base Token",
-          dex: p.dexId || "base-dex",
+          name: p.baseToken?.name || `${tokenCfg.displayName} Token`,
+          dex: p.dexId || `${tokenCfg.dexScreenerSlug}-dex`,
           priceUsd: Number.isFinite(Number(p.priceUsd)) ? Number(p.priceUsd) : null,
           liquidityUsd: Math.round(liq * 100) / 100,
           volume24hUsd: Math.round(vol * 100) / 100,
@@ -670,13 +706,13 @@ export async function runLaunchRadar(params: {
       }
     }
     return Array.from(byToken.values())
-      .sort((a, b) => b.liquidityUsd - a.liquidityUsd)
+      .sort((a, b) => b.liquidityUsd - a.liquidityUsd || b.volume24hUsd - a.volume24hUsd)
       .slice(0, params.limit);
   };
 
   try {
-    const baseAddrSet = new Set<string>();
-    const collectBaseAddrs = async (url: string) => {
+    const tokenAddrSet = new Set<string>();
+    const collectTokenAddrs = async (url: string) => {
       const res = await fetcher(url, {
         signal: controller.signal,
         headers: { Accept: "application/json" },
@@ -685,23 +721,24 @@ export async function runLaunchRadar(params: {
       const rows = (await res.json()) as Array<{ chainId?: string; tokenAddress?: string }>;
       if (!Array.isArray(rows)) return;
       for (const row of rows) {
-        if (row.chainId?.toLowerCase() === "base" && row.tokenAddress && /^0x[a-fA-F0-9]{40}$/.test(row.tokenAddress)) {
-          baseAddrSet.add(row.tokenAddress);
+        const rowSlug = row.chainId?.toLowerCase() ?? "";
+        if (allowedSlugs.has(rowSlug) && row.tokenAddress && /^0x[a-fA-F0-9]{40}$/.test(row.tokenAddress)) {
+          tokenAddrSet.add(row.tokenAddress);
         }
       }
     };
 
-    // Primary: latest boosted tokens on Base
-    await collectBaseAddrs("https://api.dexscreener.com/token-boosts/latest/v1");
-    // Fallback 1: latest token profiles on Base
-    if (baseAddrSet.size < params.limit) {
-      await collectBaseAddrs("https://api.dexscreener.com/token-profiles/latest/v1");
+    // Primary: latest boosted tokens on target EVM chain(s)
+    await collectTokenAddrs("https://api.dexscreener.com/token-boosts/latest/v1");
+    // Fallback 1: latest token profiles on target EVM chain(s)
+    if (tokenAddrSet.size < params.limit) {
+      await collectTokenAddrs("https://api.dexscreener.com/token-profiles/latest/v1");
     }
 
-    const baseAddrs = Array.from(baseAddrSet).slice(0, Math.min(15, params.limit * 3));
-    if (baseAddrs.length > 0) {
+    const tokenAddrs = Array.from(tokenAddrSet).slice(0, Math.min(30, params.limit * 3));
+    if (tokenAddrs.length > 0) {
       const pairRes = await fetcher(
-        `https://api.dexscreener.com/latest/dex/tokens/${baseAddrs.join(",")}`,
+        `https://api.dexscreener.com/latest/dex/tokens/${tokenAddrs.join(",")}`,
         { signal: controller.signal, headers: { Accept: "application/json" } }
       );
       if (pairRes.ok) {
@@ -710,9 +747,10 @@ export async function runLaunchRadar(params: {
       }
     }
 
-    // Fallback 2: active Base DEX pairs feed if recent boosts/profiles had no qualifying Base liquidity
+    // Fallback 2: active DEX pairs feed if recent boosts/profiles had no qualifying liquidity
     if (candidates.length === 0) {
-      const searchRes = await fetcher("https://api.dexscreener.com/latest/dex/search?q=base%20WETH", {
+      const searchQuery = encodeURIComponent(LAUNCH_RADAR_FALLBACK_QUERY[requestedChain]);
+      const searchRes = await fetcher(`https://api.dexscreener.com/latest/dex/search?q=${searchQuery}`, {
         signal: controller.signal,
         headers: { Accept: "application/json" },
       });
@@ -727,17 +765,20 @@ export async function runLaunchRadar(params: {
     clearTimeout(timer);
   }
 
+  const chainLabel = isAllChains ? "EVM mainnet" : targetConfig!.displayName;
+
   if (candidates.length === 0) {
     throw new UpstreamDataUnavailableError(
       "launch-radar",
-      "No active Base token launches matched the upstream liquidity feed right now; payment was not settled."
+      `No active ${chainLabel} token launches matched the upstream liquidity feed right now; payment was not settled.`
     );
   }
 
   const corePayload = {
     tier: "launch-radar" as const,
-    chain: "base" as const,
-    chainId: 8453,
+    chain: requestedChain,
+    chainId: targetConfig ? targetConfig.chainId : null,
+    chainsScanned: isAllChains ? [...SUPPORTED_EVM_MAINNETS] : [requestedChain],
     engine: "BaseGuard L4_MEV_LIQUIDITY + L6_THREAT_CONSENSUS",
     minLiquidityUsd: params.minLiquidityUsd,
     count: candidates.length,
@@ -753,7 +794,7 @@ export async function runLaunchRadar(params: {
     ownerJustification: {
       costUsd: params.priceUsd,
       protectedAgainst: ["thin-liquidity-rug", "flashloan-manipulation-pools", "unfiltered-launches"],
-      humanReadableReason: `Paid ${params.priceUsd} to BaseGuard Launch Radar to fetch ${candidates.length} liquidity-filtered Base tokens (>= $${params.minLiquidityUsd} USD liquidity) with flashloan trap screening.`,
+      humanReadableReason: `Paid ${params.priceUsd} to BaseGuard Launch Radar to fetch ${candidates.length} liquidity-filtered ${chainLabel} tokens (>= $${params.minLiquidityUsd} USD liquidity) with flashloan trap screening.`,
       attestationRef: payloadHash,
     },
     billing: {
