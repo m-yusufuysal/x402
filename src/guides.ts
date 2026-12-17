@@ -398,36 +398,36 @@ export function buildSkillMarkdown(config: AppConfig): string {
   return `---
 name: baseguard-x402
 version: ${CATALOG_VERSION}
-description: ${CATALOG_PAID_ENDPOINT_COUNT} pay-per-call ${CATALOG_PROTOCOL} APIs (${CATALOG_PRICE_RANGE} on Base) and ${CATALOG_REMOTE_MCP_TOOL_COUNT} Remote MCP tools covering Base/Solana token security, honeypot simulation, CEX/Polymarket arbitrage, liquidation radar, and MCP security evaluation.
+description: ${CATALOG_PAID_ENDPOINT_COUNT} pay-per-call ${CATALOG_PROTOCOL} APIs (${CATALOG_PRICE_RANGE}) and ${CATALOG_REMOTE_MCP_TOOL_COUNT} Remote MCP tools covering 7 EVM chains (Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche) + Solana token security, honeypot simulation, CEX/Polymarket arbitrage, liquidation radar, and MCP security evaluation.
 ---
 
-# BaseGuard ${CATALOG_PROTOCOL} Security & Market Data Oracle (v${CATALOG_VERSION})
+# BaseGuard ${CATALOG_PROTOCOL} Multi-Chain Security & Market Data Oracle (v${CATALOG_VERSION})
 
 - **Base URL:** \`${baseUrl}\`
 - **Remote MCP:** \`${baseUrl}/mcp\` (${CATALOG_REMOTE_MCP_TOOL_COUNT} Remote MCP tools)
-- **Payment Settlement:** ${CATALOG_PROTOCOL} USDC on \`${config.network}\` (Chain ID \`${config.networkMeta.chainId}\`, CAIP-2 \`${config.networkMeta.caip2}\`, USDC \`${config.networkMeta.usdcAddress}\`); audits & data cover Base, EVM & Solana.
-- **Pay-To:** \`${config.payTo}\`
+- **Payment Settlement:** ${CATALOG_PROTOCOL} USDC on \`${config.network}\` (Chain ID \`${config.networkMeta.chainId}\`, CAIP-2 \`${config.networkMeta.caip2}\`, USDC \`${config.networkMeta.usdcAddress}\`), **22 Multi-Chain Deposit Rails** (USDC, USDT, ETH, BNB, POL, AVAX across 7 EVM chains + Solana USDC/SOL starting at \`$1\`), or Prepaid API Key.
+- **Pay-To (All 7 EVM Chains):** \`${config.payTo}\` · **Solana Treasury:** \`Dh8LkoTfsFDvZBHhknzSDEWmPNddzXrnFmLmvpJeidKz\`
 
-## Paid Endpoints (${CATALOG_PAID_ENDPOINT_COUNT} Paid APIs & ${CATALOG_REMOTE_MCP_TOOL_COUNT} Remote MCP Tools — ${CATALOG_PRICE_RANGE} via ${CATALOG_PROTOCOL} Base USDC, Native ETH/WETH via \`X-PAYMENT-ETH-TX\`, or Prepaid API Key)
+## Paid Endpoints (${CATALOG_PAID_ENDPOINT_COUNT} Paid APIs & ${CATALOG_REMOTE_MCP_TOOL_COUNT} Remote MCP Tools — ${CATALOG_PRICE_RANGE} via ${CATALOG_PROTOCOL}, 22 Multi-Chain Deposit Rails, or Prepaid API Key)
 1. \`POST ${baseUrl}${BASENAME_RESOLVE_PATH}\` ($0.001): Base ENS (\`.base.eth\`) forward & reverse resolver via Base Mainnet L2Resolver (300s hot cache).
-2. \`POST ${baseUrl}${BASE_GAS_ORACLE_PATH}\` ($0.002): Live Base EIP-1559 gas fee & USD swap cost oracle.
-3. \`POST ${baseUrl}${LIVE_TOKEN_PRICE_PATH}\` ($0.002): Real-time Base token USD price, 24h change, volume & deepest pool liquidity.
-4. \`POST ${baseUrl}${DEX_LIQUIDITY_QUOTE_PATH}\` ($0.002): Base DEX pool depth, constant-product slippage (bps), price impact % & execution risk (15s hot cache).
-5. \`POST ${baseUrl}${QUICK_VET_PATH}\` ($0.003): Ultra-fast micro-priced pre-trade token gate (\`ALLOW\`/\`CAUTION\`/\`BLOCK\`).
+2. \`POST ${baseUrl}${BASE_GAS_ORACLE_PATH}\` ($0.002): Live EIP-1559 gas fee & USD swap cost oracle across all 7 EVM chains.
+3. \`POST ${baseUrl}${LIVE_TOKEN_PRICE_PATH}\` ($0.002): Real-time token USD price, 24h change, volume & deepest pool liquidity across 7 EVM chains + Solana.
+4. \`POST ${baseUrl}${DEX_LIQUIDITY_QUOTE_PATH}\` ($0.002): Multi-chain DEX pool depth, constant-product slippage (bps), price impact % & execution risk across 7 EVM chains + Solana (15s hot cache).
+5. \`POST ${baseUrl}${QUICK_VET_PATH}\` ($0.003): Ultra-fast micro-priced pre-trade token gate across all 7 EVM chains (\`ALLOW\`/\`CAUTION\`/\`BLOCK\`).
 6. \`POST ${baseUrl}${PREDICTION_ODDS_PATH}\` ($0.003): Live prediction market implied yes/no probabilities & 24h volume.
-7. \`POST ${baseUrl}${WHALE_FLOW_SIGNAL_PATH}\` ($0.003): 5m/1h/24h buy/sell order-flow pressure, volume/liquidity velocity & whale accumulation signal (20s hot cache).
-8. \`POST ${baseUrl}${ARB_SPREAD_SCANNER_PATH}\` (${config.arbSpreadScannerPriceUsd}): Cross-DEX Base arbitrage spread scanner & Morpho Blue 0%-fee flashloan cost simulation data (12s hot cache).
+7. \`POST ${baseUrl}${WHALE_FLOW_SIGNAL_PATH}\` ($0.003): 5m/1h/24h buy/sell order-flow pressure, volume/liquidity velocity & whale accumulation signal across 7 EVM chains + Solana (20s hot cache).
+8. \`POST ${baseUrl}${ARB_SPREAD_SCANNER_PATH}\` (${config.arbSpreadScannerPriceUsd}): Cross-DEX arbitrage spread scanner across all 7 EVM chains & Morpho Blue 0%-fee flashloan cost simulation data (12s hot cache).
 9. \`POST ${baseUrl}${URL_PHISHING_PATH}\` ($0.005): SSRF-hardened Web3 dApp phishing & wallet-drainer verifier.
 10. \`POST ${baseUrl}${X402_TRUST_PATH}\` ($0.005): Third-party x402 endpoint liveness, schema & \`payTo\` sanctions verifier.
 11. \`POST ${baseUrl}${CLEAN_EXTRACT_PATH}\` ($0.005): SSRF-safe HTML-to-clean-text extractor with prompt-injection defense.
-12. \`POST ${baseUrl}${PAID_ENDPOINT_PATH}\` (${config.priceUsd}): \`L1_BYTECODE_VM\` + \`L2_PROXY_IMPL\` + \`gasShield\` + \`mevAndFlashloanSignals\` + \`ownerJustification\` + SHA-256 attestation.
-13. \`POST ${baseUrl}${COMPLIANCE_ENDPOINT_PATH}\` (${config.compliancePriceUsd}): \`L6_THREAT_CONSENSUS\` real-time OFAC sanctions, AML/mixer, phishing & malicious deployer screening.
-14. \`POST ${baseUrl}${TX_FIREWALL_PATH}\` (${config.txFirewallPriceUsd}): Pre-sign calldata & unlimited approval drainer firewall + live \`eth_call\` revert simulation.
-15. \`POST ${baseUrl}${WALLET_ALPHA_PATH}\` (${config.walletAlphaPriceUsd}): Base smart-money, whale & smart-account wallet profiler.
-16. \`POST ${baseUrl}${DEEP_ENDPOINT_PATH}\` (${config.deepPriceUsd}): Full BaseGuard 6-layer evidence stack (own bytecode/simulation checks + named third-party sources: GoPlus, Honeypot.is, DexScreener, Blockscout) (\`L1_BYTECODE_VM\`–\`L6_THREAT_CONSENSUS\`) + \`gasShield\` + \`mevAndFlashloanSignals\` + \`ownerJustification\`.
-17. \`POST ${baseUrl}${LAUNCH_RADAR_PATH}\` (${config.launchRadarPriceUsd}): Live liquidity-filtered Base new token safety radar.
-18. \`POST ${baseUrl}${BATCH_ENDPOINT_PATH}\` (${config.batchPriceUsd}): Parallel batch audit for up to 10 Base tokens (20% discount).
-19. **Full ${CATALOG_PAID_ENDPOINT_COUNT}-Endpoint Catalog:** Discover all ${CATALOG_PAID_ENDPOINT_COUNT} paid endpoints (${CATALOG_PRICE_RANGE}) at \`GET ${baseUrl}/.well-known/x402.json\` and \`GET ${baseUrl}/openapi.json\`.
+12. \`POST ${baseUrl}${PAID_ENDPOINT_PATH}\` (${config.priceUsd}): Multi-chain \`L1_BYTECODE_VM\` + \`L2_PROXY_IMPL\` + \`gasShield\` + \`mevAndFlashloanSignals\` + \`ownerJustification\` + SHA-256 attestation across all 7 EVM chains.
+13. \`POST ${baseUrl}${COMPLIANCE_ENDPOINT_PATH}\` (${config.compliancePriceUsd}): \`L6_THREAT_CONSENSUS\` real-time OFAC sanctions, AML/mixer, phishing & malicious deployer screening across 7 EVM chains + Solana.
+14. \`POST ${baseUrl}${TX_FIREWALL_PATH}\` (${config.txFirewallPriceUsd}): Pre-sign calldata & unlimited approval drainer firewall + live \`eth_call\` revert simulation across 7 EVM chains.
+15. \`POST ${baseUrl}${WALLET_ALPHA_PATH}\` (${config.walletAlphaPriceUsd}): Smart-money, whale & smart-account wallet profiler across 7 EVM chains + Solana.
+16. \`POST ${baseUrl}${DEEP_ENDPOINT_PATH}\` (${config.deepPriceUsd}): Full BaseGuard 6-layer evidence stack across all 7 EVM chains (\`L1_BYTECODE_VM\`–\`L6_THREAT_CONSENSUS\`) + \`gasShield\` + \`mevAndFlashloanSignals\` + \`ownerJustification\`.
+17. \`POST ${baseUrl}${LAUNCH_RADAR_PATH}\` (${config.launchRadarPriceUsd}): Live liquidity-filtered DEX launch radar across all 7 EVM chains (including \`chain: "all"\`).
+18. \`POST ${baseUrl}${BATCH_ENDPOINT_PATH}\` (${config.batchPriceUsd}): Parallel batch audit for up to 10 EVM tokens per call across 7 EVM chains (20% discount).
+19. **Full ${CATALOG_PAID_ENDPOINT_COUNT}-Endpoint Catalog:** Discover all ${CATALOG_PAID_ENDPOINT_COUNT} paid endpoints (${CATALOG_PRICE_RANGE}) at \`GET ${baseUrl}/.well-known/x402.json\`, \`GET ${baseUrl}/api/v1/credits/plans\` (22 deposit rails), and \`GET ${baseUrl}/openapi.json\`.
 
 ## MCP Setup (${CATALOG_REMOTE_MCP_TOOL_COUNT} Remote MCP Tools)
 \`\`\`json
@@ -517,7 +517,7 @@ npx skills add m-yusufuysal/x402</code></pre></div>
         </div>
 
         <div class="terminal-box">
-          <div class="terminal-head"><span>OPTION 4 // TYPESCRIPT SDK (ALL 18 PAID ENDPOINTS + x402-fetch)</span><span>TYPESCRIPT</span></div>
+          <div class="terminal-head"><span>OPTION 4 // TYPESCRIPT SDK (ALL ${CATALOG_PAID_ENDPOINT_COUNT} PAID ENDPOINTS + x402-fetch)</span><span>TYPESCRIPT</span></div>
           <div class="terminal-body"><pre><code>import { createSigner, wrapFetchWithPayment } from "x402-fetch";
 import { BaseGuardClient } from "./src/sdk/baseguard-client.js";
 
