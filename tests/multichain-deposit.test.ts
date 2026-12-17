@@ -1,9 +1,21 @@
+import { generateKeyPairSync, sign as cryptoSign } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import type { Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { createApp } from "../src/app.js";
+import { loadConfig } from "../src/config.js";
 import {
+  DEFAULT_SOLANA_TREASURY,
   ERC20_TRANSFER_TOPIC,
+  SOLANA_USDC_MINT,
   SUPPORTED_DEPOSIT_TOKENS,
   getAcceptedMultiChainDepositMatrix,
+  getAcceptedSolanaDepositEntry,
   verifyMultiChainEvmDepositTx,
+  verifySolanaDepositTx,
+  verifySolanaPayerOwnershipSignature,
 } from "../src/multichain-deposit.js";
 
 const COLD_WALLET = "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5";
@@ -668,6 +680,184 @@ describe("Multi-Chain EVM Deposit Verifier", () => {
       if (res.ok) expect(res.amountMicroUsd).toBe(2_000_000);
       expect(seenUrls.some((u) => u.includes("broken-primary.example"))).toBe(true);
       expect(seenUrls.some((u) => u.includes("bsc-rpc.publicnode.com"))).toBe(true);
+    });
+  });
+
+  describe("Solana SPL USDC & Native SOL Deposit Verifier + Ed25519 Ownership", () => {
+    function encodeBase58(bytes: Uint8Array): string {
+      const ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+      let num = 0n;
+      for (const b of bytes) num = (num << 8n) + BigInt(b);
+      let out = "";
+      while (num > 0n) {
+        out = ALPHABET[Number(num % 58n)] + out;
+        num /= 58n;
+      }
+      for (const b of bytes) {
+        if (b === 0) out = "1" + out;
+        else break;
+      }
+      return out;
+    }
+
+    function makeSolKeypair() {
+      const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+      const spki = publicKey.export({ format: "der", type: "spki" }) as Buffer;
+      const rawPub = spki.subarray(spki.length - 32);
+      return { address: encodeBase58(rawPub), privateKey };
+    }
+
+    it("verifies Solana SPL USDC and native SOL deposits + real Ed25519 signatures via /api/v1/credits/topup", async () => {
+      const kp = makeSolKeypair();
+      const rogue = makeSolKeypair();
+      const solSigUsdc = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" + "1".repeat(56);
+      const solSigNative = "4eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" + "2".repeat(56);
+
+      const solEntry = getAcceptedSolanaDepositEntry();
+      expect(solEntry.payTo).toBe(DEFAULT_SOLANA_TREASURY);
+      expect(solEntry.assets.map((a) => a.symbol)).toEqual(["USDC", "SOL"]);
+
+      const mockFetch = (async (u: string | URL | Request, init?: RequestInit) => {
+        const url = String(u);
+        if (url.startsWith("https://coins.llama.fi/prices/current/") && url.includes("solana")) {
+          return new Response(JSON.stringify({ coins: { "coingecko:solana": { price: 150 } } }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        const body = typeof init?.body === "string" ? JSON.parse(init.body) : {};
+        if (body.method === "getTransaction") {
+          const txId = body.params?.[0];
+          if (txId === solSigUsdc) {
+            return rpcJson({
+              slot: 300_000_001,
+              blockTime: nowSec() - 30,
+              meta: {
+                err: null,
+                preTokenBalances: [
+                  {
+                    accountIndex: 2,
+                    mint: SOLANA_USDC_MINT,
+                    owner: DEFAULT_SOLANA_TREASURY,
+                    uiTokenAmount: { amount: "5000000", decimals: 6 },
+                  },
+                ],
+                postTokenBalances: [
+                  {
+                    accountIndex: 2,
+                    mint: SOLANA_USDC_MINT,
+                    owner: DEFAULT_SOLANA_TREASURY,
+                    uiTokenAmount: { amount: "15000000", decimals: 6 },
+                  },
+                ],
+              },
+              transaction: { message: { accountKeys: [kp.address, "Sysvar111", DEFAULT_SOLANA_TREASURY] } },
+            });
+          }
+          if (txId === solSigNative) {
+            return rpcJson({
+              slot: 300_000_002,
+              blockTime: nowSec() - 30,
+              meta: {
+                err: null,
+                preBalances: [500_000_000, 100_000_000],
+                postBalances: [399_995_000, 200_000_000], // +0.1 SOL @ $150 = $15.00
+              },
+              transaction: { message: { accountKeys: [kp.address, DEFAULT_SOLANA_TREASURY] } },
+            });
+          }
+        }
+        return rpcJson(null);
+      }) as typeof fetch;
+
+      const usdcRes = await verifySolanaDepositTx({
+        txHash: solSigUsdc,
+        asset: "usdc",
+        expectedPayTo: DEFAULT_SOLANA_TREASURY,
+        fetchImpl: mockFetch,
+      });
+      expect(usdcRes.ok).toBe(true);
+      if (usdcRes.ok) {
+        expect(usdcRes.amountMicroUsd).toBe(10_000_000);
+        expect(usdcRes.payer).toBe(kp.address);
+      }
+
+      const solRes = await verifySolanaDepositTx({
+        txHash: solSigNative,
+        asset: "native",
+        expectedPayTo: DEFAULT_SOLANA_TREASURY,
+        fetchImpl: mockFetch,
+      });
+      expect(solRes.ok).toBe(true);
+      if (solRes.ok) {
+        expect(solRes.amountMicroUsd).toBe(15_000_000);
+        expect(solRes.symbol).toBe("SOL");
+        expect(solRes.nativeAmountFormatted).toBe("0.1");
+      }
+
+      // Ed25519 signature check (positive + rogue signer reject)
+      const msg = `BaseGuard Credit Topup: ${solSigUsdc}:new`;
+      const goodSigHex = `0x${cryptoSign(null, Buffer.from(msg, "utf8"), kp.privateKey).toString("hex")}`;
+      const rogueSigHex = `0x${cryptoSign(null, Buffer.from(msg, "utf8"), rogue.privateKey).toString("hex")}`;
+      expect(
+        verifySolanaPayerOwnershipSignature({ payer: kp.address, txHash: solSigUsdc, signature: goodSigHex }).ok
+      ).toBe(true);
+      expect(
+        verifySolanaPayerOwnershipSignature({ payer: kp.address, txHash: solSigUsdc, signature: rogueSigHex }).ok
+      ).toBe(false);
+
+      // E2E POST /api/v1/credits/topup + GET /api/v1/credits/plans
+      const tmp = mkdtempSync(join(tmpdir(), "baseguard-sol-topup-"));
+      let srv: Server | null = null;
+      try {
+        const cfg = loadConfig({
+          PORT: "0",
+          PUBLIC_BASE_URL: "https://baseguard.xyz",
+          X402_PAY_TO: COLD_WALLET,
+          X402_NETWORK: "base",
+          METRICS_LOG_PATH: join(tmp, "metrics.jsonl"),
+        });
+        const { app } = createApp({ config: cfg, dataDir: tmp, outboundFetch: mockFetch });
+        srv = await new Promise<Server>((resolve) => {
+          const s = app.listen(0, "127.0.0.1", () => resolve(s));
+        });
+        const addr = srv.address();
+        const port = typeof addr === "object" && addr ? addr.port : 0;
+        const baseUrl = `http://127.0.0.1:${port}`;
+
+        const plansRes = await fetch(`${baseUrl}/api/v1/credits/plans`);
+        const plansJson = (await plansRes.json()) as { solanaPayTo?: string; acceptedSolanaDeposits?: { assets: unknown[] } };
+        expect(plansJson.solanaPayTo).toBe(DEFAULT_SOLANA_TREASURY);
+        expect(plansJson.acceptedSolanaDeposits?.assets).toHaveLength(2);
+
+        const topupRes = await fetch(`${baseUrl}/api/v1/credits/topup`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chain: "solana",
+            asset: "usdc",
+            txHash: solSigUsdc,
+            signature: goodSigHex,
+            message: msg,
+          }),
+        });
+        expect(topupRes.status).toBe(201);
+        const topupJson = (await topupRes.json()) as {
+          ok: boolean;
+          apiKey: string;
+          depositChain: string;
+          depositSymbol: string;
+          creditedUsd: string;
+        };
+        expect(topupJson.ok).toBe(true);
+        expect(topupJson.apiKey).toMatch(/^bg_live_/);
+        expect(topupJson.depositChain).toBe("solana");
+        expect(topupJson.depositSymbol).toBe("USDC");
+        expect(Number(topupJson.creditedUsd)).toBeCloseTo(10.5, 4);
+      } finally {
+        if (srv) await new Promise<void>((resolve) => srv!.close(() => resolve()));
+        rmSync(tmp, { recursive: true, force: true });
+      }
     });
   });
 });

@@ -26,14 +26,14 @@ Support: support@baseguard.xyz
 
 ---
 
-BaseGuard **v2.5.1** exposes **59 pay-per-request endpoints** (`$0.001–$0.25 USDC`) and **42 Remote MCP tools** (all annotated with `title`, `annotations`, and `outputSchema`). Pay in **USDC on Base Mainnet (`eip155:8453`)** via `HTTP 402` (`x402 v2`), prepaid USDC API keys (starting at `$1 USDC`), or Apify Store — settlement is **Base-only** (some data coverage includes Solana tokens) — with **Paid-on-Proof HTTP 503** (`chargeOnError: false` — `$0` settled on upstream errors) and **RFC 8785 JCS + Ed25519** signed receipts.
+BaseGuard **v2.5.1** exposes **59 pay-per-request endpoints** (`$0.001–$0.25 USDC`) and **42 Remote MCP tools** (all annotated with `title`, `annotations`, and `outputSchema`). Coverage spans **8 chains** (**7 EVM mainnets**: Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche + **Solana**), with pay-per-call `HTTP 402` (`x402 v2` USDC on Base `eip155:8453`), **22 multi-chain deposit rails** for prepaid API keys (USDC, USDT, ETH, BNB, POL, AVAX, SOL starting at `$1`), or Apify Store — with **Paid-on-Proof HTTP 503** (`chargeOnError: false` — `$0` settled on upstream errors) and **RFC 8785 JCS + Ed25519** signed receipts.
 
 ```
 Agent / Application / LLM
-  ├── x402 v2 (Base Mainnet USDC)  ──┐
-  ├── Prepaid API Key (X-API-Key)  ──┼──▶ https://baseguard.xyz ──▶ 59 APIs + 42 MCP Tools
-  ├── RapidAPI / Apify Store       ──┤                                  ├── Paid-on-Proof (503 = $0)
-  └── Remote MCP (/mcp)            ──┘                                  └── RFC 8785 Ed25519 Receipts
+  ├── x402 v2 (Base Mainnet USDC)              ──┐
+  ├── 22 Multi-Chain Credit Rails (7 EVM+SOL)  ──┼──▶ https://baseguard.xyz ──▶ 59 APIs + 42 MCP Tools (8 Chains)
+  ├── APIHub / PayAPI / Apify Store            ──┤                                  ├── Paid-on-Proof (503 = $0)
+  └── Remote MCP (/mcp)                        ──┘                                  └── RFC 8785 Ed25519 Receipts
 ```
 
 ## Quick Connect
@@ -69,18 +69,18 @@ curl -s -X POST https://baseguard.xyz/api/v1/pre-trade-bundle \
 | Endpoint | Price (USDC) | Description |
 | :--- | :---: | :--- |
 | `POST /api/v1/pre-trade-bundle` | `$0.006` | 4-in-1 pre-trade gate: live price, honeypot/rug audit, DEX slippage & whale flow (`ALLOW` / `CAUTION` / `BLOCK`) |
-| `POST /api/v1/polymarket-arb-detector` | `$0.010` | Scans active Polymarket orderbooks for binary surebets (`YES+NO < 1.0`) and volume dislocations |
+| `POST /api/v1/polymarket-arb-detector` | `$0.010` | Scans active Polymarket CLOB orderbooks (YES+NO ask depth & fees) for cross-outcome pricing dislocations |
 | `POST /api/v1/perp-liquidation-radar` | `$0.008` | Perpetual futures liquidation clusters, squeeze direction, open interest & funding APR |
-| `POST /api/v1/mev-slippage-simulator` | `$0.008` | Constant-product AMM price impact (bps), sandwich MEV profitability & order-split guidance |
-| `POST /api/v1/smart-money-pnl` | `$0.015` | Base & Solana wallet activity score, archetype classification & copy-trade signal |
+| `POST /api/v1/mev-slippage-simulator` | `$0.008` | Constant-product AMM price impact (bps), sandwich MEV profitability & order-split guidance across 7 EVM chains & Solana |
+| `POST /api/v1/smart-money-pnl` | `$0.015` | 7 EVM chains + Solana wallet activity score, archetype classification & copy-trade signal |
 | `POST /api/v1/crypto-catalyst-signal` | `$0.008` | Real-time deduplicated breaking crypto news scored by ticker, direction & impact |
-| `POST /api/v1/signed-compliance-certificate` | `$0.050` | Institutional fail-closed sanctions/contract compliance certificate (RFC 8785 JCS + Ed25519) |
+| `POST /api/v1/signed-compliance-certificate` | `$0.050` | Institutional fail-closed sanctions/contract compliance certificate across 7 EVM chains + Solana (RFC 8785 JCS + Ed25519) |
 | `POST /api/v1/signed-price-attestation` | `$0.050` | Multi-venue spot quorum median price oracle proof (RFC 8785 JCS + Ed25519) |
-| `POST /api/v1/cex-arb-scanner` | `$0.003` | Live cross-exchange spot arbitrage spreads (`BTC`, `ETH`, `SOL`, `DOGE`, `XRP`, `BNB`, `AVAX`, `SUI`) |
+| `POST /api/v1/cex-arb-scanner` | `$0.003` | Live cross-exchange spot bid/ask spreads (`BTC`, `ETH`, `SOL`, `DOGE`, `XRP`, `BNB`, `AVAX`, `SUI`) |
 | `POST /api/v1/perp-funding-radar` | `$0.003` | Perpetual swap funding rates & annualized APR leaderboard |
 | `POST /api/v1/market-technical-signals` | `$0.003` | 1H RSI(14), EMA20/50, MACD, Bollinger %B, ATR(14) & `BUY`/`SELL`/`HOLD` score |
-| `POST /api/v1/live-token-price` | `$0.002` | Multi-chain token USD price, liquidity & 24h volume with fallback routing |
-| `POST /api/v1/token-risk-audit` | `$0.004` | Deterministic Base contract bytecode, EIP-1967 proxy & rug-risk audit |
+| `POST /api/v1/live-token-price` | `$0.002` | Multi-chain token USD price, liquidity & 24h volume across 7 EVM chains + Solana |
+| `POST /api/v1/token-risk-audit` | `$0.004` | Deterministic contract bytecode, EIP-1967 proxy & rug-risk audit across 7 EVM chains (Base, ETH, BSC, ARB, POL, OP, AVAX) |
 | `POST /api/v1/solana-token-audit` | `$0.004` | Solana SPL mint/freeze authority & liquidity rug audit |
 
 <details>
@@ -95,7 +95,7 @@ curl -s -X POST https://baseguard.xyz/api/v1/pre-trade-bundle \
 
 ## Billing, Webhooks & Referrals
 
-- **Prepaid API Keys (`POST /api/v1/credits/quote` & `/topup`):** Fund with Base USDC (`$10` → `+5%`, `$25` → `+10%`, `$50` → `+15%`), verified on-chain with EIP-191 signature. Unlocks `<100ms` latency, automatic repeat-buyer rebates (**Silver 5% / Gold 10% / Whale 15%**), and tiered rate limits up to **30 req/s**.
+- **Prepaid API Keys (`POST /api/v1/credits/quote` & `/topup`):** Fund via **22 multi-chain deposit rails** across 7 EVM mainnets (`USDC`, `USDT`, `ETH`, `BNB`, `POL`, `AVAX`) + Solana (`USDC` SPL & `SOL`) starting at **`$1` Micro Starter** (`$10` → `+5%`, `$25` → `+10%`, `$50` → `+15%`), verified on-chain with EIP-191 or Solana Ed25519 payer binding. Unlocks `<100ms` latency, automatic repeat-buyer rebates (**Silver 5% / Gold 10% / Whale 15%**), and tiered rate limits up to **30 req/s**.
 - **Prepaid Webhooks (`POST /api/v1/webhooks/subscribe`):** Push-based HMAC-SHA256 alerts (`cex_arb`, `perp_funding`, `polymarket_arb`, `liquidation_shock`) at `$0.002` per delivered event.
 - **Agent Referrals (`POST /api/v1/credits/claim-referral`):** Include `referrerWallet` on paid requests to accrue **10% referral credits**, claimable on-chain via EIP-191 signature.
 

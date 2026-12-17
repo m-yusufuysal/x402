@@ -1,7 +1,11 @@
 import type { AppConfig } from "./config.js";
 import { renderCreemCheckoutButtonsHtml } from "./card-checkout.js";
 import { BASEGUARD_CREDIT_PLANS } from "./credits.js";
-import { getAcceptedMultiChainDepositMatrix } from "./multichain-deposit.js";
+import {
+  DEFAULT_SOLANA_TREASURY,
+  getAcceptedMultiChainDepositMatrix,
+  getAcceptedSolanaDepositEntry,
+} from "./multichain-deposit.js";
 import { runCexArbScanner } from "./cex-trading-services.js";
 import {
   runPerpLiquidationRadar,
@@ -1156,7 +1160,20 @@ export function renderLiveRadarHtml(config: AppConfig): string {
 }
 
 export function renderCreditsCheckoutHtml(config: AppConfig): string {
-  const depositMatrix = getAcceptedMultiChainDepositMatrix();
+  const solanaPayTo = (config.solanaPayTo || process.env.SOLANA_PAY_TO || DEFAULT_SOLANA_TREASURY).trim();
+  const evmDepositMatrix = getAcceptedMultiChainDepositMatrix();
+  const solanaEntry = getAcceptedSolanaDepositEntry(solanaPayTo);
+  const depositMatrix = [
+    ...evmDepositMatrix.map((entry) => ({ ...entry, payTo: String(config.payTo) })),
+    {
+      chain: solanaEntry.chain,
+      chainId: null as number | null,
+      caip2: solanaEntry.caip2,
+      displayName: solanaEntry.displayName,
+      payTo: solanaEntry.payTo,
+      assets: solanaEntry.assets,
+    },
+  ];
   const chainLabels: Record<string, string> = {
     base: "Base",
     ethereum: "Ethereum",
@@ -1165,11 +1182,13 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
     polygon: "Polygon",
     optimism: "Optimism",
     avalanche: "Avalanche",
+    solana: "Solana",
   };
   const chainOptionsHtml = depositMatrix
     .map((entry) => {
       const label = chainLabels[entry.chain] ?? entry.displayName;
-      return `<option value="${escapeHtml(entry.chain)}">${escapeHtml(label)} (Chain ID ${entry.chainId})</option>`;
+      const suffix = entry.chainId ? `Chain ID ${entry.chainId}` : "SPL / SOL";
+      return `<option value="${escapeHtml(entry.chain)}">${escapeHtml(label)} (${suffix})</option>`;
     })
     .join("");
   const defaultEntry = depositMatrix[0];
@@ -1178,7 +1197,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
       const label =
         a.asset === "native"
           ? `Native ${a.symbol} (Gas Coin)`
-          : `${a.symbol} (ERC-20, ${a.decimals} decimals)`;
+          : `${a.symbol} (${defaultEntry?.chain === "solana" ? "SPL" : "ERC-20"}, ${a.decimals} decimals)`;
       return `<option value="${escapeHtml(a.asset)}">${escapeHtml(label)}</option>`;
     })
     .join("");
@@ -1339,9 +1358,9 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
 
   const bodyHtml = `
     <section class="hero">
-      <span class="pill pill-green">MULTI-CHAIN PREPAID CHECKOUT · 7 EVM NETWORKS · 20 DEPOSIT RAILS · INSTANT API KEY</span>
+      <span class="pill pill-green">MULTI-CHAIN PREPAID CHECKOUT · 7 EVM + SOLANA · 22 DEPOSIT RAILS · INSTANT API KEY</span>
       <h1>Prepaid <em>Multi-Chain API Credits</em></h1>
-      <p>Fund a single <code>bg_live_...</code> API key starting at <strong>$1</strong> with <strong>USDC, USDT, ETH, BNB, POL, or AVAX across 7 EVM mainnets</strong> (Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche). Unlock all 8 rows per tab on <a href="/radar">/radar</a> ($0.002/refresh) and access all 59 BaseGuard paid APIs with up to +15% deposit bonus and zero monthly lock-in.</p>
+      <p>Fund a single <code>bg_live_...</code> API key starting at <strong>$1</strong> with <strong>USDC, USDT, ETH, BNB, POL, AVAX, or SOL across 7 EVM mainnets + Solana</strong> (Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Solana). Unlock all 8 rows per tab on <a href="/radar">/radar</a> ($0.002/refresh) and access all 59 BaseGuard paid APIs with up to +15% deposit bonus and zero monthly lock-in.</p>
     </section>
 
     <section class="plans-grid" aria-label="Prepaid Credit Plans">
@@ -1350,10 +1369,10 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
 
     <section class="two-col">
       <div class="card">
-        <div class="step-label">Step 1 · Deposit Crypto (7 EVM Mainnets)</div>
+        <div class="step-label">Step 1 · Deposit Crypto (7 EVM Mainnets + Solana)</div>
         <h2 style="margin:6px 0 10px;font-size:1.15rem;">Send <span id="selected-amount">$10</span> <span id="selected-asset-label">USDC</span> on <span id="selected-chain-label">Base</span></h2>
         <p style="margin:0 0 10px;color:var(--mint-cream);font-size:0.88rem;">
-          Pick any of the <strong>7 supported EVM networks</strong> and send <strong>USDC, USDT, or native gas coin (ETH / BNB / POL / AVAX)</strong> to the single BaseGuard deposit address below. Minimum deposit: <strong>$1.00 USD</strong>. Redeem within 24 hours.
+          Pick any of the <strong>8 supported networks (7 EVM + Solana)</strong> and send <strong>USDC, USDT, or native coin (ETH / BNB / POL / AVAX / SOL)</strong> to the displayed BaseGuard deposit address below. Minimum deposit: <strong>$1.00 USD</strong>. Redeem within 24 hours.
         </p>
 
         <div class="selector-row">
@@ -1379,7 +1398,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
           </div>
         </div>
 
-        <div class="field-label">Unified Multi-Chain Deposit Address (payTo · All 7 EVM Chains)</div>
+        <div class="field-label" id="deposit-address-label">Unified Multi-Chain Deposit Address (payTo · All 7 EVM Chains)</div>
         <div class="copy-box">
           <code id="deposit-address">${escapeHtml(config.payTo)}</code>
           <button class="btn btn-ghost" id="copy-address-btn" type="button">Copy</button>
@@ -1461,7 +1480,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
     (function () {
       const STORAGE_KEY = "baseguard_api_key";
       const DEPOSIT_MATRIX = ${serializedMatrix};
-      const NATIVE_ESTIMATE_USD = { ETH: 2500, BNB: 600, POL: 0.35, AVAX: 22 };
+      const NATIVE_ESTIMATE_USD = { ETH: 2500, BNB: 600, POL: 0.35, AVAX: 22, SOL: 140 };
 
       const planCards = Array.from(document.querySelectorAll(".plan-card"));
       const selectedAmount = document.getElementById("selected-amount");
@@ -1478,7 +1497,9 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
       const contractFieldLabel = document.getElementById("contract-field-label");
       const copyAddressBtn = document.getElementById("copy-address-btn");
       const copyUsdcBtn = document.getElementById("copy-usdc-btn");
-      const depositAddress = document.getElementById("deposit-address").textContent.trim();
+      const depositAddressLabel = document.getElementById("deposit-address-label");
+      const depositAddressEl = document.getElementById("deposit-address");
+      const depositAddress = depositAddressEl.textContent.trim();
       const contractCodeEl = document.getElementById("usdc-contract");
       const metamaskPayBtn = document.getElementById("metamask-pay-btn");
       const txHashInput = document.getElementById("tx-hash-input");
@@ -1523,7 +1544,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
           opt.value = a.asset;
           opt.textContent = a.asset === "native"
             ? "Native " + a.symbol + " (Gas Coin)"
-            : a.symbol + " (ERC-20, " + a.decimals + " decimals)";
+            : a.symbol + " (" + (chainEntry.chain === "solana" ? "SPL" : "ERC-20") + ", " + a.decimals + " decimals)";
           selectEl.appendChild(opt);
         }
         const match = chainEntry.assets.find(function (a) { return a.asset === prev; });
@@ -1541,17 +1562,25 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
         const assetEntry = getAssetEntry(chainEntry, depositAssetSel.value);
         selectedChainLabel.textContent = chainEntry.label;
         selectedAssetLabel.textContent = assetEntry.symbol;
+        const activePayTo = chainEntry.payTo || depositAddress;
+        depositAddressEl.textContent = activePayTo;
+        if (depositAddressLabel) {
+          depositAddressLabel.textContent = chainEntry.chain === "solana"
+            ? "BaseGuard Solana Treasury Address (SPL USDC & Native SOL)"
+            : "Unified Multi-Chain Deposit Address (payTo · All 7 EVM Chains)";
+        }
+        metamaskPayBtn.style.display = chainEntry.chain === "solana" ? "none" : "";
 
         if (assetEntry.asset === "native") {
           nativeAmountWrap.style.display = "block";
-          nativeAmountLabel.textContent = "Native " + assetEntry.symbol + " Amount to Send (1-Click Wallet Pay)";
+          nativeAmountLabel.textContent = "Native " + assetEntry.symbol + " Amount to Send";
           nativeAmountInput.value = estimateNativeCoinAmount(assetEntry.symbol, currentPlanPrice);
-          contractFieldLabel.textContent = chainEntry.label + " Native " + assetEntry.symbol + " Transfer (No ERC-20 Contract)";
-          contractCodeEl.textContent = "Native " + assetEntry.symbol + " transfer directly to payTo above";
+          contractFieldLabel.textContent = chainEntry.label + " Native " + assetEntry.symbol + " Transfer";
+          contractCodeEl.textContent = "Send native " + assetEntry.symbol + " directly to " + activePayTo;
           copyUsdcBtn.style.display = "none";
         } else {
           nativeAmountWrap.style.display = "none";
-          contractFieldLabel.textContent = chainEntry.label + " " + assetEntry.symbol + " Token Contract (" + assetEntry.decimals + " decimals)";
+          contractFieldLabel.textContent = chainEntry.label + " " + assetEntry.symbol + " " + (chainEntry.chain === "solana" ? "SPL Mint" : "Token Contract") + " (" + assetEntry.decimals + " decimals)";
           contractCodeEl.textContent = assetEntry.contractAddress || "";
           copyUsdcBtn.style.display = "";
         }
@@ -1588,7 +1617,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
         }
       }
 
-      copyAddressBtn.addEventListener("click", function () { copyText(depositAddress, copyAddressBtn); });
+      copyAddressBtn.addEventListener("click", function () { copyText(depositAddressEl.textContent.trim(), copyAddressBtn); });
       copyUsdcBtn.addEventListener("click", function () { copyText(contractCodeEl.textContent.trim(), copyUsdcBtn); });
 
       for (const card of planCards) {
@@ -1605,17 +1634,22 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
         });
       }
 
-      function buildSignMessage(txHash) {
-        return "BaseGuard Credit Topup: " + txHash.trim().toLowerCase() + ":new";
+      function buildSignMessage(txHash, chain) {
+        const clean = txHash.trim();
+        return "BaseGuard Credit Topup: " + (chain === "solana" ? clean : clean.toLowerCase()) + ":new";
       }
 
       function updateMessagePreview() {
         const tx = txHashInput.value.trim();
-        msgPreview.textContent = /^0x[a-fA-F0-9]{64}$/.test(tx)
-          ? buildSignMessage(tx)
+        const ch = claimChainSel.value;
+        const validEvm = /^0x[a-fA-F0-9]{64}$/.test(tx);
+        const validSol = ch === "solana" && /^[1-9A-HJ-NP-Za-km-z]{64,96}$/.test(tx);
+        msgPreview.textContent = (validEvm || validSol)
+          ? buildSignMessage(tx, ch)
           : "BaseGuard Credit Topup: <lowercase_txhash>:new";
       }
       txHashInput.addEventListener("input", updateMessagePreview);
+      claimChainSel.addEventListener("change", updateMessagePreview);
 
       function showError(msg) {
         topupResult.className = "result-box result-err show";
@@ -1759,7 +1793,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
           updateMessagePreview();
 
           metamaskPayBtn.textContent = "Sign Ownership Message...";
-          const message = buildSignMessage(txHash);
+          const message = buildSignMessage(txHash, chainEntry.chain);
           const signature = await window.ethereum.request({
             method: "personal_sign",
             params: [message, account],
@@ -1778,30 +1812,47 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
 
       walletSignBtn.addEventListener("click", async function () {
         const txHash = txHashInput.value.trim();
-        if (!/^0x[a-fA-F0-9]{64}$/.test(txHash)) {
-          showError("Enter a valid 0x-prefixed 64-hex EVM deposit transaction hash first.");
-          return;
-        }
-        if (!window.ethereum || typeof window.ethereum.request !== "function") {
-          showError("No browser wallet (window.ethereum) detected. Use a Web3 browser wallet or submit a manual EIP-191 signature below.");
-          return;
-        }
         const chain = claimChainSel.value;
         const asset = claimAssetSel.value;
+        const isSol = chain === "solana";
+        if (isSol ? !/^[1-9A-HJ-NP-Za-km-z]{64,96}$/.test(txHash) : !/^0x[a-fA-F0-9]{64}$/.test(txHash)) {
+          showError(isSol
+            ? "Enter a valid base58 Solana deposit transaction signature first."
+            : "Enter a valid 0x-prefixed 64-hex EVM deposit transaction hash first.");
+          return;
+        }
         walletSignBtn.disabled = true;
         walletSignBtn.textContent = "Waiting for Wallet...";
         try {
-          const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
-          const account = Array.isArray(accounts) && accounts[0] ? accounts[0] : null;
-          if (!account) {
-            showError("No wallet account selected.");
-            return;
+          const message = buildSignMessage(txHash, chain);
+          let signature = "";
+          if (isSol) {
+            const solProvider = window.solana || (window.phantom && window.phantom.solana);
+            if (!solProvider || typeof solProvider.signMessage !== "function") {
+              showError("No Solana wallet (Phantom / Solflare) detected. Submit a manual Ed25519 signature below.");
+              return;
+            }
+            if (typeof solProvider.connect === "function") await solProvider.connect();
+            const encoded = new TextEncoder().encode(message);
+            const signed = await solProvider.signMessage(encoded, "utf8");
+            const rawSig = signed && signed.signature ? signed.signature : signed;
+            signature = "0x" + Array.from(new Uint8Array(rawSig)).map(function (b) { return b.toString(16).padStart(2, "0"); }).join("");
+          } else {
+            if (!window.ethereum || typeof window.ethereum.request !== "function") {
+              showError("No browser wallet (window.ethereum) detected. Use a Web3 browser wallet or submit a manual EIP-191 signature below.");
+              return;
+            }
+            const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
+            const account = Array.isArray(accounts) && accounts[0] ? accounts[0] : null;
+            if (!account) {
+              showError("No wallet account selected.");
+              return;
+            }
+            signature = await window.ethereum.request({
+              method: "personal_sign",
+              params: [message, account],
+            });
           }
-          const message = buildSignMessage(txHash);
-          const signature = await window.ethereum.request({
-            method: "personal_sign",
-            params: [message, account],
-          });
           walletSignBtn.textContent = "Verifying On-Chain...";
           await submitTopup(txHash, signature, message, chain, asset, 1);
         } catch (err) {
@@ -1817,17 +1868,22 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
         const sig = manualSigInput.value.trim();
         const chain = claimChainSel.value;
         const asset = claimAssetSel.value;
-        if (!/^0x[a-fA-F0-9]{64}$/.test(txHash)) {
-          showError("Enter a valid 0x-prefixed 64-hex EVM deposit transaction hash.");
+        const isSol = chain === "solana";
+        if (isSol ? !/^[1-9A-HJ-NP-Za-km-z]{64,96}$/.test(txHash) : !/^0x[a-fA-F0-9]{64}$/.test(txHash)) {
+          showError(isSol
+            ? "Enter a valid base58 Solana deposit transaction signature."
+            : "Enter a valid 0x-prefixed 64-hex EVM deposit transaction hash.");
           return;
         }
-        if (!/^0x[a-fA-F0-9]{130}$/.test(sig)) {
-          showError("Enter a valid 65-byte 0x-prefixed EIP-191 signature.");
+        if (isSol ? sig.length < 32 : !/^0x[a-fA-F0-9]{130}$/.test(sig)) {
+          showError(isSol
+            ? "Enter a valid Solana Ed25519 signature (hex, base64, or base58)."
+            : "Enter a valid 65-byte 0x-prefixed EIP-191 signature.");
           return;
         }
         manualSubmitBtn.disabled = true;
         try {
-          await submitTopup(txHash, sig, buildSignMessage(txHash), chain, asset, 1);
+          await submitTopup(txHash, sig, buildSignMessage(txHash, chain), chain, asset, 1);
         } finally {
           manualSubmitBtn.disabled = false;
         }
@@ -1869,9 +1925,9 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
   `;
 
   return renderAppShell({
-    title: "BaseGuard Multi-Chain Prepaid Credits — 7 EVM Chains & Instant API Key",
+    title: "BaseGuard Multi-Chain Prepaid Credits — 7 EVM Chains + Solana & Instant API Key",
     description:
-      "Self-serve multi-chain prepaid API key checkout across 7 EVM mainnets (Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche) accepting USDC, USDT, ETH, BNB, POL, and AVAX starting at $1.",
+      "Self-serve multi-chain prepaid API key checkout across 7 EVM mainnets + Solana (22 deposit rails: USDC, USDT, ETH, BNB, POL, AVAX, SOL) starting at $1.",
     canonicalUrl: `${config.publicBaseUrl}/credits`,
     config,
     activeNav: "credits",

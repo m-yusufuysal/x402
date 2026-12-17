@@ -5,8 +5,12 @@ import { verifyTypedData, type Hex } from "viem";
 import { paymentMiddleware } from "x402-express";
 import { createAttestationSigner } from "./attestation.js";
 import {
+  DEFAULT_SOLANA_TREASURY,
   getAcceptedMultiChainDepositMatrix,
+  getAcceptedSolanaDepositEntry,
   verifyMultiChainEvmDepositTx,
+  verifySolanaDepositTx,
+  verifySolanaPayerOwnershipSignature,
   type SupportedDepositAsset,
 } from "./multichain-deposit.js";
 import {
@@ -3338,18 +3342,22 @@ ${entries}
     return null;
   };
 
+  const solanaPayTo = (config.solanaPayTo || process.env.SOLANA_PAY_TO || DEFAULT_SOLANA_TREASURY).trim();
+
   const buildCreditPlansPayload = () => ({
     schemaVersion: "1.0.0",
     mode: "PREPAID_API_KEY",
-    description: `For Python/JS/curl developers and autonomous agents: send USDC on Base Mainnet to payTo, submit the txHash with a mandatory EIP-191 payer signature to POST /api/v1/credits/topup, and receive an instant bg_live_... API key usable on all ${totalPaidEndpointCount} BaseGuard paid endpoints with automatic Silver (5%), Gold (10%), and Whale (15%) loyalty rebates.`,
+    description: `For Python/JS/curl developers and autonomous agents: send USDC, USDT, or native gas coins (ETH/BNB/POL/AVAX/SOL) across 7 EVM mainnets or Solana to payTo/solanaPayTo, submit the txHash with an ownership signature to POST /api/v1/credits/topup, and receive an instant bg_live_... API key usable on all ${totalPaidEndpointCount} BaseGuard paid endpoints with automatic Silver (5%), Gold (10%), and Whale (15%) loyalty rebates.`,
     paidEndpointCount: totalPaidEndpointCount,
     network: config.networkMeta.caip2,
     asset: "USDC",
     usdcContract: config.networkMeta.usdcAddress,
     payTo: config.payTo,
+    solanaPayTo,
     minimumDepositUsd: 1,
     plans: BASEGUARD_CREDIT_PLANS,
     acceptedDeposits: getAcceptedMultiChainDepositMatrix(),
+    acceptedSolanaDeposits: getAcceptedSolanaDepositEntry(solanaPayTo),
     ...DEFAULT_SPEND_SAFETY_METADATA,
     spendSafety: DEFAULT_SPEND_SAFETY_METADATA,
     loyaltyRebates: {
@@ -3496,27 +3504,38 @@ ${entries}
     const signature = typeof body.signature === "string" ? body.signature.trim() : "";
     const signedMessage = typeof body.message === "string" && body.message.trim() ? body.message.trim() : undefined;
     const rawChain = typeof body.chain === "string" && body.chain.trim() ? body.chain.trim() : "base";
-    const normalizedChain = normalizeEvmChain(rawChain);
-    if (!normalizedChain || normalizedChain === "base-sepolia") {
+    const isSolanaChain = rawChain.toLowerCase() === "solana" || rawChain.toLowerCase() === "sol";
+    const normalizedChain = isSolanaChain ? null : normalizeEvmChain(rawChain);
+    if (!isSolanaChain && (!normalizedChain || normalizedChain === "base-sepolia")) {
       res.status(400).json({
         error: "UNSUPPORTED_DEPOSIT_CHAIN",
-        message: "Supported deposit chains: base, ethereum, bsc, arbitrum, polygon, optimism, avalanche.",
+        message: "Supported deposit chains: base, ethereum, bsc, arbitrum, polygon, optimism, avalanche, solana.",
       });
       return;
     }
+    const effectiveChain = isSolanaChain ? "solana" : normalizedChain!;
     const rawAsset = typeof body.asset === "string" && body.asset.trim() ? body.asset.trim().toLowerCase() : "usdc";
-    if (rawAsset !== "usdc" && rawAsset !== "usdt" && rawAsset !== "native") {
+    if (isSolanaChain) {
+      if (rawAsset !== "usdc" && rawAsset !== "native" && rawAsset !== "sol") {
+        res.status(400).json({
+          error: "UNSUPPORTED_DEPOSIT_ASSET",
+          message: "Supported Solana deposit assets: usdc, native (SOL).",
+        });
+        return;
+      }
+    } else if (rawAsset !== "usdc" && rawAsset !== "usdt" && rawAsset !== "native") {
       res.status(400).json({
         error: "UNSUPPORTED_DEPOSIT_ASSET",
-        message: "Supported deposit assets: usdc, usdt, native (ETH/BNB/POL/AVAX).",
+        message: "Supported deposit assets: usdc, usdt, native (ETH/BNB/POL/AVAX/SOL).",
       });
       return;
     }
-    const depositAsset = rawAsset as SupportedDepositAsset;
-    const isDefaultBaseUsdc = normalizedChain === "base" && depositAsset === "usdc";
+    const depositAsset: SupportedDepositAsset =
+      isSolanaChain && rawAsset === "sol" ? "native" : (rawAsset as SupportedDepositAsset);
+    const isDefaultBaseUsdc = effectiveChain === "base" && depositAsset === "usdc";
     const lockKey = isDefaultBaseUsdc
       ? txHash
-      : `${normalizedChain}:${depositAsset}:${txHash.toLowerCase()}`;
+      : `${effectiveChain}:${depositAsset}:${isSolanaChain ? txHash : txHash.toLowerCase()}`;
 
     if (!txHash) {
       res.status(400).json({
@@ -3528,8 +3547,9 @@ ${entries}
     if (!signature) {
       res.status(400).json({
         error: "SIGNATURE_REQUIRED",
-        message:
-          'Mandatory EIP-191 payer signature missing. Sign "BaseGuard Credit Topup: <lowercase_txHash>:new" (or ":<sha256_existingApiKey>") with the on-chain payer wallet.',
+        message: isSolanaChain
+          ? 'Mandatory Solana Ed25519 payer signature missing. Sign "BaseGuard Credit Topup: <txSignature>:new" (or ":<sha256_existingApiKey>") with the on-chain Solana payer wallet.'
+          : 'Mandatory EIP-191 payer signature missing. Sign "BaseGuard Credit Topup: <lowercase_txHash>:new" (or ":<sha256_existingApiKey>") with the on-chain payer wallet.',
       });
       return;
     }
@@ -3578,10 +3598,31 @@ ${entries}
         verifiedPayer = verification.payer;
         verifiedMicroUsd = verification.depositedMicroUsd;
         verifiedBlockNumber = verification.blockNumber;
+      } else if (isSolanaChain) {
+        const solVer = await verifySolanaDepositTx({
+          txHash,
+          asset: depositAsset === "usdc" ? "usdc" : "native",
+          expectedPayTo: solanaPayTo,
+          fetchImpl: options.outboundFetch,
+        });
+        if (!solVer.ok) {
+          res.status(402).json({
+            error: solVer.code,
+            message: solVer.error,
+            payTo: solanaPayTo,
+            chain: "solana",
+            asset: depositAsset,
+          });
+          return;
+        }
+        verifiedPayer = solVer.payer;
+        verifiedMicroUsd = solVer.amountMicroUsd;
+        verifiedBlockNumber = solVer.blockNumber;
+        verifiedSymbol = solVer.symbol;
       } else {
         const mcVer = await verifyMultiChainEvmDepositTx({
           txHash,
-          chain: normalizedChain,
+          chain: effectiveChain,
           asset: depositAsset,
           expectedPayTo: config.payTo,
           fetchImpl: options.outboundFetch,
@@ -3591,7 +3632,7 @@ ${entries}
             error: mcVer.code,
             message: mcVer.error,
             payTo: config.payTo,
-            chain: normalizedChain,
+            chain: effectiveChain,
             asset: depositAsset,
           });
           return;
@@ -3602,13 +3643,21 @@ ${entries}
         verifiedSymbol = mcVer.symbol;
       }
 
-      const sigCheck = await verifyPayerOwnershipSignature({
-        payer: verifiedPayer,
-        txHash,
-        signature,
-        existingApiKey,
-        message: signedMessage,
-      });
+      const sigCheck = isSolanaChain
+        ? verifySolanaPayerOwnershipSignature({
+            payer: verifiedPayer,
+            txHash,
+            signature,
+            existingApiKey,
+            message: signedMessage,
+          })
+        : await verifyPayerOwnershipSignature({
+            payer: verifiedPayer,
+            txHash,
+            signature,
+            existingApiKey,
+            message: signedMessage,
+          });
       if (!sigCheck.ok) {
         res.status(403).json({
           error: sigCheck.code,
@@ -3629,7 +3678,7 @@ ${entries}
         apiKey: issued.apiKey,
         isNewKey: issued.isNewKey,
         signatureVerified: true,
-        depositChain: normalizedChain,
+        depositChain: effectiveChain,
         depositAsset,
         depositSymbol: verifiedSymbol,
         depositedUsd: (verifiedMicroUsd / 1_000_000).toFixed(6),
@@ -4341,9 +4390,9 @@ ${entries}
           inputSchema: {
             bodyType: "json",
             bodyFields: {
-              tokenAddress: { type: "string", required: true, description: "Base 0x token or Solana SPL mint" },
+              tokenAddress: { type: "string", required: true, description: "EVM 0x token or Solana SPL mint" },
               tradeSizeUsd: { type: "number", required: false, description: "Order size USD (default 1000)" },
-              chain: { type: "string", required: false, description: "base | solana (default base)" },
+              chain: { type: "string", required: false, description: "base | ethereum | bsc | arbitrum | polygon | optimism | avalanche | base-sepolia | solana (default base)" },
               side: { type: "string", required: false, description: "buy | sell (default buy)" },
               maxSlippageBps: { type: "number", required: false, description: "Max slippage bps (default 100)" },
             },
@@ -4363,8 +4412,8 @@ ${entries}
           inputSchema: {
             bodyType: "json",
             bodyFields: {
-              wallet: { type: "string", required: true, description: "Base 0x EVM or Solana base58 wallet" },
-              chain: { type: "string", required: false, description: "base | solana (default base)" },
+              wallet: { type: "string", required: true, description: "EVM 0x or Solana base58 wallet" },
+              chain: { type: "string", required: false, description: "base | ethereum | bsc | arbitrum | polygon | optimism | avalanche | base-sepolia | solana (default base)" },
             },
           },
           resource: `${config.publicBaseUrl}${SMART_MONEY_PNL_PATH}` as `${string}://${string}`,
@@ -4403,7 +4452,7 @@ ${entries}
             bodyFields: {
               wallet: { type: "string", required: true, description: "Wallet address to certify" },
               counterpartyContract: { type: "string", required: false, description: "Optional counterparty contract" },
-              chain: { type: "string", required: false, description: "base | solana (default base)" },
+              chain: { type: "string", required: false, description: "base | ethereum | bsc | arbitrum | polygon | optimism | avalanche | base-sepolia | solana (default base)" },
               purpose: { type: "string", required: false, description: "Optional compliance purpose label" },
             },
           },

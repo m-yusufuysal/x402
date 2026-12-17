@@ -1,7 +1,7 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "xyz.baseguard/x402-token-risk-oracle",
-  "description": "59 x402 Base USDC APIs & 42 MCP tools: token security, wallet risk & market-risk alerts.",
+  "description": "59 x402 APIs & 42 MCP tools across 7 EVM chains & Solana: token risk, wallet & market alerts.",
   "version": "2.5.1",
   "websiteUrl": "https://baseguard.xyz",
   "repository": {

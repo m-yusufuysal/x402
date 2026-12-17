@@ -1,3 +1,4 @@
+import { createHash, createPublicKey, verify as cryptoVerify } from "node:crypto";
 import type { Address } from "viem";
 import {
   EVM_CHAIN_CONFIGS,
@@ -6,6 +7,17 @@ import {
   normalizeEvmChain,
   type SupportedEvmChain,
 } from "./evm-chains.js";
+
+export const DEFAULT_SOLANA_TREASURY = "Dh8LkoTfsFDvZBHhknzSDEWmPNddzXrnFmLmvpJeidKz";
+export const SOLANA_USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+export const SOLANA_CAIP2 = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+const DEFAULT_SOLANA_RPC_POOL = [
+  "https://api.mainnet-beta.solana.com",
+  "https://solana-rpc.publicnode.com",
+] as const;
+const BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+const BASE58_MAP = new Map(BASE58_ALPHABET.split("").map((ch, idx) => [ch, idx]));
+const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 
 export const ERC20_TRANSFER_TOPIC =
   "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef" as const;
@@ -216,6 +228,69 @@ export function getAcceptedMultiChainDepositMatrix(): AcceptedMultiChainDepositE
       assets,
     };
   });
+}
+
+export interface AcceptedSolanaDepositEntry {
+  chain: "solana";
+  chainId: null;
+  caip2: string;
+  displayName: "Solana";
+  payTo: string;
+  assets: Array<{
+    asset: "usdc" | "native";
+    symbol: "USDC" | "SOL";
+    contractAddress: string | null;
+    decimals: number;
+  }>;
+}
+
+export function getAcceptedSolanaDepositEntry(
+  payTo: string = process.env.SOLANA_PAY_TO || DEFAULT_SOLANA_TREASURY
+): AcceptedSolanaDepositEntry {
+  return {
+    chain: "solana",
+    chainId: null,
+    caip2: SOLANA_CAIP2,
+    displayName: "Solana",
+    payTo: payTo.trim() || DEFAULT_SOLANA_TREASURY,
+    assets: [
+      {
+        asset: "usdc",
+        symbol: "USDC",
+        contractAddress: SOLANA_USDC_MINT,
+        decimals: 6,
+      },
+      {
+        asset: "native",
+        symbol: "SOL",
+        contractAddress: null,
+        decimals: 9,
+      },
+    ],
+  };
+}
+
+export function decodeBase58(input: string): Uint8Array | null {
+  const s = input.trim();
+  if (!s) return null;
+  let num = 0n;
+  for (const ch of s) {
+    const digit = BASE58_MAP.get(ch);
+    if (digit === undefined) return null;
+    num = num * 58n + BigInt(digit);
+  }
+  const bytes: number[] = [];
+  while (num > 0n) {
+    bytes.push(Number(num & 0xffn));
+    num >>= 8n;
+  }
+  bytes.reverse();
+  let leadingZeros = 0;
+  for (const ch of s) {
+    if (ch === "1") leadingZeros += 1;
+    else break;
+  }
+  return Uint8Array.from([...new Array(leadingZeros).fill(0), ...bytes]);
 }
 
 export type MultiChainDepositErrorCode =
@@ -783,4 +858,415 @@ export async function verifyMultiChainEvmDepositTx(
     blockTimestamp,
     paymentIdentity,
   };
+}
+
+export interface SolanaDepositVerified {
+  ok: true;
+  txHash: string;
+  chain: "solana";
+  asset: "usdc" | "native";
+  symbol: "USDC" | "SOL";
+  payer: string;
+  amountMicroUsd: number;
+  amountUsd: number;
+  nativeAmountFormatted?: string;
+  spotPriceUsd?: number;
+  blockNumber: number;
+  blockTimestamp: number;
+  paymentIdentity: string;
+}
+
+export interface VerifySolanaDepositInput {
+  txHash: string;
+  asset?: "usdc" | "native" | (string & {});
+  expectedPayTo?: string;
+  minMicroUsd?: number;
+  maxAgeSeconds?: number;
+  rpcUrlOverride?: string;
+  fetchImpl?: typeof fetch;
+  nativePriceLookup?: (symbol: string) => Promise<number>;
+}
+
+const SOLANA_SIG_RE = /^[1-9A-HJ-NP-Za-km-z]{64,96}$/;
+const SOLANA_ADDR_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+function formatLamportsToSolString(lamports: bigint): string {
+  const LAMPORTS_PER_SOL = 10n ** 9n;
+  const whole = lamports / LAMPORTS_PER_SOL;
+  const frac = lamports % LAMPORTS_PER_SOL;
+  if (frac === 0n) return whole.toString();
+  const fracStr = frac.toString().padStart(9, "0").replace(/0+$/, "");
+  return `${whole.toString()}.${fracStr}`;
+}
+
+export async function verifySolanaDepositTx(
+  input: VerifySolanaDepositInput
+): Promise<SolanaDepositVerified | MultiChainDepositFailed> {
+  const txHash = typeof input.txHash === "string" ? input.txHash.trim() : "";
+  if (!SOLANA_SIG_RE.test(txHash)) {
+    return {
+      ok: false,
+      code: "INVALID_TX_HASH",
+      error: "Invalid Solana transaction signature format (expected base58 signature).",
+    };
+  }
+
+  const rawAsset = typeof input.asset === "string" && input.asset.trim() ? input.asset.trim().toLowerCase() : "usdc";
+  if (rawAsset !== "usdc" && rawAsset !== "native" && rawAsset !== "sol") {
+    return {
+      ok: false,
+      code: "UNSUPPORTED_ASSET",
+      error: `Asset "${input.asset}" is not supported on Solana; use "usdc" or "native" (SOL).`,
+    };
+  }
+  const asset: "usdc" | "native" = rawAsset === "usdc" ? "usdc" : "native";
+
+  const expectedPayTo = (input.expectedPayTo || process.env.SOLANA_PAY_TO || DEFAULT_SOLANA_TREASURY).trim();
+  if (!SOLANA_ADDR_RE.test(expectedPayTo)) {
+    return {
+      ok: false,
+      code: "INVALID_PAY_TO",
+      error: `Invalid Solana treasury payTo address "${expectedPayTo}".`,
+    };
+  }
+
+  const fetchFn = input.fetchImpl ?? fetch;
+  const minMicroUsd = input.minMicroUsd ?? DEFAULT_MIN_TOPUP_MICRO_USD;
+  const maxAgeSeconds = input.maxAgeSeconds ?? DEFAULT_MAX_DEPOSIT_AGE_SECONDS;
+  const paymentIdentity = `solana:${asset}:${txHash}`;
+
+  const rpcUrls: string[] = [];
+  if (input.rpcUrlOverride?.trim()) rpcUrls.push(input.rpcUrlOverride.trim());
+  if (process.env.SOLANA_RPC_URL?.trim()) rpcUrls.push(process.env.SOLANA_RPC_URL.trim());
+  for (const fallback of DEFAULT_SOLANA_RPC_POOL) {
+    if (!rpcUrls.includes(fallback)) rpcUrls.push(fallback);
+  }
+
+  interface SolTokenBalanceEntry {
+    accountIndex?: number;
+    mint?: string;
+    owner?: string;
+    uiTokenAmount?: { amount?: string; decimals?: number };
+  }
+  interface SolTxResult {
+    slot?: number;
+    blockTime?: number | null;
+    meta?: {
+      err?: unknown;
+      preBalances?: number[];
+      postBalances?: number[];
+      preTokenBalances?: SolTokenBalanceEntry[];
+      postTokenBalances?: SolTokenBalanceEntry[];
+    } | null;
+    transaction?: {
+      message?: {
+        accountKeys?: Array<string | { pubkey?: string; signer?: boolean }>;
+      };
+    };
+  }
+
+  let txResult: SolTxResult | null = null;
+  let sawNull = false;
+  let rpcResponded = false;
+
+  for (const url of rpcUrls) {
+    try {
+      const res = await fetchFn(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "getTransaction",
+          params: [txHash, { encoding: "jsonParsed", commitment: "confirmed", maxSupportedTransactionVersion: 0 }],
+        }),
+        signal: AbortSignal.timeout(6_000),
+      });
+      if (!res.ok) continue;
+      const json = (await res.json()) as { result?: SolTxResult | null; error?: unknown };
+      if (json.error || !("result" in json)) continue;
+      rpcResponded = true;
+      if (json.result == null) {
+        sawNull = true;
+        continue;
+      }
+      txResult = json.result;
+      break;
+    } catch {
+      // Try next RPC
+    }
+  }
+
+  if (!txResult) {
+    if (!rpcResponded && !sawNull) {
+      return {
+        ok: false,
+        code: "RPC_UNAVAILABLE",
+        error: "Solana RPC temporarily unavailable while checking deposit transaction; retry shortly.",
+      };
+    }
+    return {
+      ok: false,
+      code: "TX_NOT_FOUND",
+      error: "Transaction not yet confirmed on Solana Mainnet.",
+    };
+  }
+
+  if (!txResult.meta || txResult.meta.err !== null) {
+    return {
+      ok: false,
+      code: "TX_REVERTED",
+      error: "Solana deposit transaction failed on-chain (meta.err != null).",
+    };
+  }
+
+  const blockTimestamp = typeof txResult.blockTime === "number" ? txResult.blockTime : NaN;
+  if (!Number.isFinite(blockTimestamp) || blockTimestamp <= 0) {
+    return {
+      ok: false,
+      code: "BLOCK_TIMESTAMP_UNAVAILABLE",
+      error: "Block timestamp missing on Solana RPC; retry shortly.",
+    };
+  }
+  const ageSec = Math.floor(Date.now() / 1000) - blockTimestamp;
+  if (ageSec > maxAgeSeconds) {
+    return {
+      ok: false,
+      code: "TX_TOO_OLD",
+      error: `Solana deposit transaction is older than the ${Math.round(maxAgeSeconds / 3600)}-hour redemption window.`,
+    };
+  }
+
+  const rawKeys = txResult.transaction?.message?.accountKeys ?? [];
+  const accountKeys = rawKeys.map((k) => (typeof k === "string" ? k : String(k?.pubkey || ""))).filter(Boolean);
+  const feePayer = accountKeys[0] || "";
+  if (!SOLANA_ADDR_RE.test(feePayer)) {
+    return {
+      ok: false,
+      code: "TX_NOT_FOUND",
+      error: "Solana fee-payer account missing from transaction.",
+    };
+  }
+
+  const slotNumber = typeof txResult.slot === "number" && Number.isFinite(txResult.slot) ? txResult.slot : 0;
+
+  if (asset === "usdc") {
+    const preMap = new Map<number, bigint>();
+    for (const entry of txResult.meta.preTokenBalances ?? []) {
+      if (entry.mint === SOLANA_USDC_MINT && entry.owner === expectedPayTo && typeof entry.accountIndex === "number") {
+        try {
+          preMap.set(entry.accountIndex, BigInt(entry.uiTokenAmount?.amount || "0"));
+        } catch {
+          // ignore malformed
+        }
+      }
+    }
+    let receivedRawUnits = 0n;
+    let sawUsdcMovementElsewhere = false;
+    for (const entry of txResult.meta.postTokenBalances ?? []) {
+      if (entry.mint !== SOLANA_USDC_MINT || typeof entry.accountIndex !== "number") continue;
+      if (entry.owner !== expectedPayTo) {
+        sawUsdcMovementElsewhere = true;
+        continue;
+      }
+      try {
+        const postAmt = BigInt(entry.uiTokenAmount?.amount || "0");
+        const preAmt = preMap.get(entry.accountIndex) ?? 0n;
+        if (postAmt > preAmt) {
+          receivedRawUnits += postAmt - preAmt;
+        }
+      } catch {
+        // ignore malformed
+      }
+    }
+
+    if (receivedRawUnits <= 0n) {
+      if (sawUsdcMovementElsewhere) {
+        return {
+          ok: false,
+          code: "WRONG_RECIPIENT",
+          error: `Solana USDC transfer was not credited to ${expectedPayTo}.`,
+        };
+      }
+      return {
+        ok: false,
+        code: "INSUFFICIENT_DEPOSIT",
+        error: `No Solana USDC transfer >= $${(minMicroUsd / 1_000_000).toFixed(2)} found to ${expectedPayTo}.`,
+      };
+    }
+
+    const amountMicroUsd = Number(receivedRawUnits); // Solana USDC is 6 decimals
+    if (!Number.isFinite(amountMicroUsd) || amountMicroUsd < minMicroUsd) {
+      return {
+        ok: false,
+        code: "INSUFFICIENT_DEPOSIT",
+        error: `Solana USDC deposit of $${((amountMicroUsd || 0) / 1_000_000).toFixed(2)} is below the $${(minMicroUsd / 1_000_000).toFixed(2)} minimum.`,
+      };
+    }
+
+    return {
+      ok: true,
+      txHash,
+      chain: "solana",
+      asset: "usdc",
+      symbol: "USDC",
+      payer: feePayer,
+      amountMicroUsd,
+      amountUsd: Number((amountMicroUsd / 1_000_000).toFixed(6)),
+      blockNumber: slotNumber,
+      blockTimestamp,
+      paymentIdentity,
+    };
+  }
+
+  // Native SOL transfer verification (lamports balance delta to expectedPayTo)
+  const recipientIdx = accountKeys.indexOf(expectedPayTo);
+  if (recipientIdx < 0) {
+    return {
+      ok: false,
+      code: "WRONG_RECIPIENT",
+      error: `Native SOL transfer was not addressed to treasury ${expectedPayTo}.`,
+    };
+  }
+
+  const preBal = BigInt(txResult.meta.preBalances?.[recipientIdx] ?? 0);
+  const postBal = BigInt(txResult.meta.postBalances?.[recipientIdx] ?? 0);
+  const lamportsDelta = postBal - preBal;
+  if (lamportsDelta <= 0n) {
+    return {
+      ok: false,
+      code: "INSUFFICIENT_DEPOSIT",
+      error: `No positive native SOL credit to ${expectedPayTo} in this transaction.`,
+    };
+  }
+
+  let spotPriceUsd: number | null = null;
+  if (input.nativePriceLookup) {
+    try {
+      const p = await input.nativePriceLookup("SOL");
+      if (typeof p === "number" && Number.isFinite(p) && p > 0) spotPriceUsd = p;
+    } catch {
+      spotPriceUsd = null;
+    }
+  } else {
+    spotPriceUsd = await fetchDefiLlamaSpotPriceUsd(fetchFn, "coingecko:solana");
+  }
+
+  if (spotPriceUsd === null || !Number.isFinite(spotPriceUsd) || spotPriceUsd <= 0) {
+    return {
+      ok: false,
+      code: "PRICE_UNAVAILABLE",
+      error: "Live USD spot price for SOL is temporarily unavailable; cannot verify deposit value.",
+    };
+  }
+
+  const priceScaled = BigInt(Math.round(spotPriceUsd * 1e8));
+  const microUsdBigInt = (lamportsDelta * priceScaled) / 10n ** 11n; // 9 (lamports) + 8 (price) - 6 (microUSD) = 11
+  const amountMicroUsd = Number(microUsdBigInt);
+  if (!Number.isFinite(amountMicroUsd) || amountMicroUsd < minMicroUsd) {
+    return {
+      ok: false,
+      code: "INSUFFICIENT_DEPOSIT",
+      error: `Native SOL deposit worth $${((amountMicroUsd || 0) / 1_000_000).toFixed(2)} is below the $${(minMicroUsd / 1_000_000).toFixed(2)} minimum.`,
+    };
+  }
+
+  return {
+    ok: true,
+    txHash,
+    chain: "solana",
+    asset: "native",
+    symbol: "SOL",
+    payer: feePayer,
+    amountMicroUsd,
+    amountUsd: Number((amountMicroUsd / 1_000_000).toFixed(6)),
+    nativeAmountFormatted: formatLamportsToSolString(lamportsDelta),
+    spotPriceUsd,
+    blockNumber: slotNumber,
+    blockTimestamp,
+    paymentIdentity,
+  };
+}
+
+function decodeSolanaEd25519Signature(sig: string): Buffer | null {
+  const s = sig.trim();
+  if (!s) return null;
+  if (/^(0x)?[0-9a-fA-F]{128}$/.test(s)) {
+    return Buffer.from(s.replace(/^0x/i, ""), "hex");
+  }
+  const b58 = decodeBase58(s);
+  if (b58 && b58.length === 64) {
+    return Buffer.from(b58);
+  }
+  try {
+    const b64 = Buffer.from(s, "base64");
+    if (b64.length === 64) return b64;
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export function verifySolanaPayerOwnershipSignature(input: {
+  payer: string;
+  txHash: string;
+  signature: string;
+  existingApiKey?: string;
+  message?: string;
+}): { ok: true } | { ok: false; code: "SIGNATURE_REQUIRED" | "INVALID_SIGNATURE"; message: string } {
+  const sigTrimmed = input.signature?.trim() || "";
+  if (!sigTrimmed) {
+    return {
+      ok: false,
+      code: "SIGNATURE_REQUIRED",
+      message: "Ed25519 signature from the Solana fee-payer wallet is required.",
+    };
+  }
+
+  const target = input.existingApiKey
+    ? createHash("sha256").update(input.existingApiKey).digest("hex")
+    : "new";
+  const canonicalExact = `BaseGuard Credit Topup: ${input.txHash.trim()}:${target}`;
+  const canonicalLower = `BaseGuard Credit Topup: ${input.txHash.trim().toLowerCase()}:${target}`;
+
+  if (input.message && input.message.trim() !== canonicalExact && input.message.trim() !== canonicalLower) {
+    return {
+      ok: false,
+      code: "INVALID_SIGNATURE",
+      message: `Signed message mismatch. Sign exact message "${canonicalExact}" with the Solana paying wallet.`,
+    };
+  }
+
+  const pubBytes = decodeBase58(input.payer);
+  const sigBytes = decodeSolanaEd25519Signature(sigTrimmed);
+  if (!pubBytes || pubBytes.length !== 32 || !sigBytes || sigBytes.length !== 64) {
+    return {
+      ok: false,
+      code: "INVALID_SIGNATURE",
+      message: "Invalid Solana Ed25519 payer public key or 64-byte signature.",
+    };
+  }
+
+  try {
+    const spki = Buffer.concat([ED25519_SPKI_PREFIX, Buffer.from(pubBytes)]);
+    const keyObj = createPublicKey({ key: spki, format: "der", type: "spki" });
+    const msgToVerify = input.message?.trim() || canonicalExact;
+    const valid =
+      cryptoVerify(null, Buffer.from(msgToVerify, "utf8"), keyObj, sigBytes) ||
+      cryptoVerify(null, Buffer.from(canonicalLower, "utf8"), keyObj, sigBytes);
+    if (!valid) {
+      return {
+        ok: false,
+        code: "INVALID_SIGNATURE",
+        message: "Solana Ed25519 signature does not match the on-chain fee-payer wallet.",
+      };
+    }
+    return { ok: true };
+  } catch {
+    return {
+      ok: false,
+      code: "INVALID_SIGNATURE",
+      message: "Failed to verify Solana Ed25519 signature.",
+    };
+  }
 }
