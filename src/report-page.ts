@@ -1,4 +1,5 @@
 import { renderCreemCheckoutButtonsHtml, isCreemCheckoutEnabled } from "./card-checkout.js";
+import { EVM_CHAIN_CONFIGS, SUPPORTED_EVM_MAINNETS } from "./evm-chains.js";
 import { renderShell } from "./web.js";
 
 export const REPORT_TIERS = {
@@ -18,13 +19,19 @@ export function renderReportHtml(config: { payTo: string; publicBaseUrl: string;
   const cardNote = isCreemCheckoutEnabled()
     ? "Pay by card below, or pay in USDC on Base with your wallet."
     : "Card checkout is not open yet; pay in USDC on Base with your wallet.";
+  const chainOptionsHtml = SUPPORTED_EVM_MAINNETS.map((chain) => {
+    const label = EVM_CHAIN_CONFIGS[chain].displayName;
+    const selected = chain === "base" ? " selected" : "";
+    return `<option value="${chain}"${selected}>${label}</option>`;
+  }).join("");
   const bodyHtml = `
     <section class="hero">
       <span class="tag tag-gold">Token Risk Report</span>
-      <h1>Check any Base token contract <em>before you trust it</em></h1>
+      <h1>Check any EVM token contract <em>before you trust it</em></h1>
       <p class="lead">Start with the free preview, then get the full report. Informational security data only — no custody, no trade execution, no profit guarantee, no personalized investment advice.</p>
       <div class="trust-badges">
         <span class="trust-badge"><b>Free</b> preview</span>
+        <span class="trust-badge"><b>7 EVM</b> mainnets</span>
         <span class="trust-badge"><b>USDC</b> on Base</span>
         <span class="trust-badge"><b>Ed25519</b> signed report</span>
         <span class="trust-badge"><b>Instant</b> delivery</span>
@@ -33,8 +40,10 @@ export function renderReportHtml(config: { payTo: string; publicBaseUrl: string;
     <section class="card card-featured">
       <span class="cat-tag">Free preview</span>
       <h3>Headline risk check</h3>
-      <p class="muted">Enter a Base token contract address to see the headline findings at no cost.</p>
+      <p class="muted">Select a target EVM chain and enter a token contract address to see the headline findings at no cost.</p>
       <div class="scanner">
+        <label class="sr-only" for="chain">Target Chain</label>
+        <select id="chain" aria-label="Target Chain">${chainOptionsHtml}</select>
         <input type="text" id="addr" placeholder="Token contract address 0x..." autocomplete="off" inputmode="text" spellcheck="false">
         <button id="previewBtn">Run free preview</button>
       </div>
@@ -58,11 +67,48 @@ export function renderReportHtml(config: { payTo: string; publicBaseUrl: string;
       </section>
     </div>
     <p class="muted">${cardNote} Payment goes to <code>${config.payTo}</code> on Base. After paying, your wallet signs a short message binding the payment to your report; the report is delivered in this page.</p>
+    <p class="muted">Need to pay with USDT, ETH, BNB, POL, or AVAX on another chain? Top up a $1+ prepaid key at <a href="/credits?src=report-multichain">/credits?src=report-multichain</a>.</p>
     <pre id="out" hidden></pre>
     <style>
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+      .scanner select {
+        padding: 12px 34px 12px 14px;
+        border-radius: 7px;
+        border: 1px solid var(--sbux-green);
+        background-color: #020604;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%2300ff9d' d='M1.4 0L6 4.6 10.6 0 12 1.4 6 7.4 0 1.4z'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 12px center;
+        color: var(--matrix-glow);
+        font-family: var(--font-mono);
+        font-size: 0.86rem;
+        appearance: none;
+        -webkit-appearance: none;
+        cursor: pointer;
+        min-width: 175px;
+      }
+      .scanner select:focus {
+        outline: none;
+        border-color: var(--matrix-glow);
+        box-shadow: 0 0 0 2px rgba(0, 255, 157, 0.16);
+      }
+      .scanner select option {
+        background: #020604;
+        color: var(--oat-cream);
+      }
       @media (max-width: 640px) {
         .scanner { flex-direction: column; }
-        .scanner input[type="text"], .scanner button, .card button { width: 100%; min-width: 0; }
+        .scanner select, .scanner input[type="text"], .scanner button, .card button { width: 100%; min-width: 0; }
         .brand-mark, .brand-mark img { width: 56px; height: 56px; }
         .page-wrap { padding: 0 16px 64px; }
       }
@@ -80,13 +126,14 @@ export function renderReportHtml(config: { payTo: string; publicBaseUrl: string;
 <script>
 const PAY_TO=${JSON.stringify(config.payTo)},USDC=${JSON.stringify(USDC_BASE)};
 const $=id=>document.getElementById(id);
+function selectedChain(){const el=$("chain");return el&&el.value?el.value:"base"}
 function show(el,obj){el.hidden=false;el.textContent=typeof obj==="string"?obj:JSON.stringify(obj,null,2)}
-$("previewBtn").onclick=async()=>{const a=$("addr").value.trim();show($("previewOut"),"Running preview...");
- try{const r=await fetch("/api/v1/report/preview",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({address:a})});
+$("previewBtn").onclick=async()=>{const a=$("addr").value.trim(),chain=selectedChain();show($("previewOut"),"Running preview...");
+ try{const r=await fetch("/api/v1/report/preview",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({address:a,chain})});
  show($("previewOut"),await r.json())}catch(e){show($("previewOut"),String(e))}};
 function transferData(to,amountMicro){const sel="a9059cbb";const t=to.toLowerCase().replace("0x","").padStart(64,"0");const v=BigInt(amountMicro).toString(16).padStart(64,"0");return "0x"+sel+t+v}
 async function pay(tier,price){
- const a=$("addr").value.trim();
+ const a=$("addr").value.trim(),chain=selectedChain();
  if(!/^0x[a-fA-F0-9]{40}$/.test(a)){show($("out"),"Enter the token contract address first (free preview box).");return}
  if(!window.ethereum){show($("out"),"No wallet found. Install MetaMask or another EVM wallet, or email support@baseguard.xyz.");return}
  try{
@@ -100,7 +147,7 @@ async function pay(tier,price){
   const message="BaseGuard Report "+tier+" "+a.toLowerCase()+": "+txHash.toLowerCase();
   const signature=await window.ethereum.request({method:"personal_sign",params:[message,from]});
   show($("out"),"Payment confirmed. Generating your report...");
-  const r=await fetch("/api/v1/report/purchase",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({tier,address:a,txHash,signature})});
+  const r=await fetch("/api/v1/report/purchase",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({tier,address:a,chain,txHash,signature})});
   const data=await r.json();show($("out"),data);
   if(r.ok){const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});const l=document.createElement("a");l.href=URL.createObjectURL(blob);l.download="baseguard-report-"+tier+".json";l.textContent="Download report JSON";$("out").after(l)}
  }catch(e){show($("out"),"Payment not completed: "+(e&&e.message?e.message:String(e))+"\\nIf USDC was sent, email support@baseguard.xyz with the tx hash.")}

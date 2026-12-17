@@ -5,6 +5,11 @@ import { verifyTypedData, type Hex } from "viem";
 import { paymentMiddleware } from "x402-express";
 import { createAttestationSigner } from "./attestation.js";
 import {
+  getAcceptedMultiChainDepositMatrix,
+  verifyMultiChainEvmDepositTx,
+  type SupportedDepositAsset,
+} from "./multichain-deposit.js";
+import {
   AlertSubscriptionStore,
   renderVerifyReceiptPageHtml,
   verifyReceiptInput,
@@ -2957,12 +2962,13 @@ ${entries}
   app.post("/api/v1/report/preview", async (req: Request, res: Response) => {
     const address = typeof req.body?.address === "string" ? req.body.address.trim() : "";
     if (!/^0x[a-fA-F0-9]{40}$/.test(address)) {
-      res.status(400).json({ error: "INVALID_ADDRESS", message: "Provide a Base token contract address (0x...)." });
+      res.status(400).json({ error: "INVALID_ADDRESS", message: "Provide an EVM token contract address (0x...)." });
       return;
     }
+    const targetChain = normalizeEvmChain(req.body?.chain) ?? config.network;
     try {
       const result = await auditContractRisk({
-        address, network: config.network, paymentNetwork: config.network,
+        address, network: targetChain, paymentNetwork: config.network,
         includeBytecodeMetrics: false, priceUsd: "$0", payer: null, inspector, cache,
       });
       res.json({
@@ -3021,8 +3027,9 @@ ${entries}
         res.status(409).json({ error: "TX_ALREADY_REDEEMED", message: "This payment has already been redeemed." });
         return;
       }
+      const targetChain = normalizeEvmChain(req.body?.chain) ?? config.network;
       const auditParams = {
-        address, network: config.network, paymentNetwork: config.network,
+        address, network: targetChain, paymentNetwork: config.network,
         includeBytecodeMetrics: true, priceUsd: `$${tier.priceUsd}`,
         payer: verification.payer, inspector, cache,
       };
@@ -3333,6 +3340,7 @@ ${entries}
     payTo: config.payTo,
     minimumDepositUsd: 1,
     plans: BASEGUARD_CREDIT_PLANS,
+    acceptedDeposits: getAcceptedMultiChainDepositMatrix(),
     ...DEFAULT_SPEND_SAFETY_METADATA,
     spendSafety: DEFAULT_SPEND_SAFETY_METADATA,
     loyaltyRebates: {
@@ -3468,6 +3476,8 @@ ${entries}
       existingApiKey?: unknown;
       signature?: unknown;
       message?: unknown;
+      chain?: unknown;
+      asset?: unknown;
     };
     const txHash = typeof body.txHash === "string" ? body.txHash.trim() : "";
     const existingApiKey =
@@ -3476,11 +3486,33 @@ ${entries}
         : undefined;
     const signature = typeof body.signature === "string" ? body.signature.trim() : "";
     const signedMessage = typeof body.message === "string" && body.message.trim() ? body.message.trim() : undefined;
+    const rawChain = typeof body.chain === "string" && body.chain.trim() ? body.chain.trim() : "base";
+    const normalizedChain = normalizeEvmChain(rawChain);
+    if (!normalizedChain || normalizedChain === "base-sepolia") {
+      res.status(400).json({
+        error: "UNSUPPORTED_DEPOSIT_CHAIN",
+        message: "Supported deposit chains: base, ethereum, bsc, arbitrum, polygon, optimism, avalanche.",
+      });
+      return;
+    }
+    const rawAsset = typeof body.asset === "string" && body.asset.trim() ? body.asset.trim().toLowerCase() : "usdc";
+    if (rawAsset !== "usdc" && rawAsset !== "usdt" && rawAsset !== "native") {
+      res.status(400).json({
+        error: "UNSUPPORTED_DEPOSIT_ASSET",
+        message: "Supported deposit assets: usdc, usdt, native (ETH/BNB/POL/AVAX).",
+      });
+      return;
+    }
+    const depositAsset = rawAsset as SupportedDepositAsset;
+    const isDefaultBaseUsdc = normalizedChain === "base" && depositAsset === "usdc";
+    const lockKey = isDefaultBaseUsdc
+      ? txHash
+      : `${normalizedChain}:${depositAsset}:${txHash.toLowerCase()}`;
 
     if (!txHash) {
       res.status(400).json({
         error: "MISSING_TX_HASH",
-        message: "Provide Base Mainnet USDC transfer txHash in body.txHash.",
+        message: "Provide on-chain deposit transfer txHash in body.txHash.",
       });
       return;
     }
@@ -3488,12 +3520,12 @@ ${entries}
       res.status(400).json({
         error: "SIGNATURE_REQUIRED",
         message:
-          'Mandatory EIP-191 payer signature missing. Sign "BaseGuard Credit Topup: <lowercase_txHash>:new" (or ":<sha256_existingApiKey>") with the on-chain USDC payer wallet.',
+          'Mandatory EIP-191 payer signature missing. Sign "BaseGuard Credit Topup: <lowercase_txHash>:new" (or ":<sha256_existingApiKey>") with the on-chain payer wallet.',
       });
       return;
     }
 
-    const txLock = sharedRedeemedTxStore.tryAcquireTxLock(txHash);
+    const txLock = sharedRedeemedTxStore.tryAcquireTxLock(lockKey);
     if (!txLock.ok) {
       res.status(409).json({
         error: txLock.reason === "IN_PROGRESS" ? "TX_ALREADY_IN_PROGRESS" : "TX_ALREADY_REDEEMED",
@@ -3506,7 +3538,7 @@ ${entries}
     }
 
     try {
-      if (creditStore.isTxRedeemed(txHash)) {
+      if (creditStore.isTxRedeemed(lockKey)) {
         res.status(409).json({
           error: "TX_ALREADY_REDEEMED",
           message: "This transaction hash has already been credited.",
@@ -3514,23 +3546,55 @@ ${entries}
         return;
       }
 
-      const verification = await verifyBaseUsdcDepositTx({
-        txHash,
-        payTo: config.payTo,
-        fetchImpl: options.outboundFetch,
-      });
-      if (!verification.ok) {
-        res.status(402).json({
-          error: verification.code,
-          message: verification.message,
+      let verifiedPayer: string;
+      let verifiedMicroUsd: number;
+      let verifiedBlockNumber: number | null;
+      let verifiedSymbol = "USDC";
+
+      if (isDefaultBaseUsdc) {
+        const verification = await verifyBaseUsdcDepositTx({
+          txHash,
           payTo: config.payTo,
-          network: config.networkMeta.caip2,
+          fetchImpl: options.outboundFetch,
         });
-        return;
+        if (!verification.ok) {
+          res.status(402).json({
+            error: verification.code,
+            message: verification.message,
+            payTo: config.payTo,
+            network: config.networkMeta.caip2,
+          });
+          return;
+        }
+        verifiedPayer = verification.payer;
+        verifiedMicroUsd = verification.depositedMicroUsd;
+        verifiedBlockNumber = verification.blockNumber;
+      } else {
+        const mcVer = await verifyMultiChainEvmDepositTx({
+          txHash,
+          chain: normalizedChain,
+          asset: depositAsset,
+          expectedPayTo: config.payTo,
+          fetchImpl: options.outboundFetch,
+        });
+        if (!mcVer.ok) {
+          res.status(402).json({
+            error: mcVer.code,
+            message: mcVer.error,
+            payTo: config.payTo,
+            chain: normalizedChain,
+            asset: depositAsset,
+          });
+          return;
+        }
+        verifiedPayer = mcVer.payer;
+        verifiedMicroUsd = mcVer.amountMicroUsd;
+        verifiedBlockNumber = mcVer.blockNumber;
+        verifiedSymbol = mcVer.symbol;
       }
 
       const sigCheck = await verifyPayerOwnershipSignature({
-        payer: verification.payer,
+        payer: verifiedPayer,
         txHash,
         signature,
         existingApiKey,
@@ -3540,14 +3604,14 @@ ${entries}
         res.status(403).json({
           error: sigCheck.code,
           message: sigCheck.message,
-          expectedPayer: verification.payer,
+          expectedPayer: verifiedPayer,
         });
         return;
       }
 
       const issued = creditStore.redeemDeposit({
-        txHash,
-        depositedMicroUsd: verification.depositedMicroUsd,
+        txHash: lockKey,
+        depositedMicroUsd: verifiedMicroUsd,
         existingApiKey,
       });
       funnelTracker.track("credits_topup_success", extractAttributionSource(req));
@@ -3556,16 +3620,19 @@ ${entries}
         apiKey: issued.apiKey,
         isNewKey: issued.isNewKey,
         signatureVerified: true,
-        depositedUsd: (verification.depositedMicroUsd / 1_000_000).toFixed(6),
+        depositChain: normalizedChain,
+        depositAsset,
+        depositSymbol: verifiedSymbol,
+        depositedUsd: (verifiedMicroUsd / 1_000_000).toFixed(6),
         bonusPercent: issued.bonusPercent,
         creditedUsd: (issued.creditedMicroUsd / 1_000_000).toFixed(6),
         balanceUsd: (issued.balanceMicroUsd / 1_000_000).toFixed(6),
-        payer: verification.payer,
-        blockNumber: verification.blockNumber,
+        payer: verifiedPayer,
+        blockNumber: verifiedBlockNumber,
         usage: `Pass header "X-API-Key: ${issued.apiKey}" on any POST /api/v1/* endpoint.`,
       });
     } finally {
-      sharedRedeemedTxStore.releaseTxLock(txHash);
+      sharedRedeemedTxStore.releaseTxLock(lockKey);
     }
   });
 
