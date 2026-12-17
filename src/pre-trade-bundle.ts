@@ -1,6 +1,11 @@
 import { z } from "zod";
 import type { OracleCache } from "./cache.js";
 import type { SupportedBaseNetwork } from "./config.js";
+import {
+  SUPPORTED_EVM_CHAINS,
+  normalizeEvmChain,
+  type SupportedEvmChain,
+} from "./evm-chains.js";
 import { auditContractRisk, type ChainInspector } from "./oracle.js";
 import { runDexLiquidityQuote, runLiveTokenPrice, runWhaleFlowSignal } from "./suite-services.js";
 import { runSolanaTokenAudit } from "./v110-services.js";
@@ -12,9 +17,23 @@ export const PRE_TRADE_BUNDLE_ATOMIC_USDC = 6_000;
 const EVM_ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
 const SOLANA_MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
+export const PRE_TRADE_BUNDLE_CHAINS = [...SUPPORTED_EVM_CHAINS, "solana"] as const;
+export type PreTradeBundleChain = SupportedEvmChain | "solana";
+
+const PreTradeChainSchema = z.preprocess((raw) => {
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  if (typeof raw === "string") {
+    const lower = raw.trim().toLowerCase();
+    if (lower === "solana" || lower === "sol") return "solana";
+    const evm = normalizeEvmChain(lower);
+    if (evm) return evm;
+  }
+  return raw;
+}, z.enum(PRE_TRADE_BUNDLE_CHAINS));
+
 export const PreTradeBundleRequestSchema = z.object({
   address: z.string().trim().min(20).max(64),
-  chain: z.enum(["base", "base-sepolia", "solana"]).optional(),
+  chain: PreTradeChainSchema.optional(),
   symbol: z.string().trim().min(1).max(20).optional(),
   tradeSizeUsd: z.number().min(1).max(10_000_000).optional().default(1000),
 });
@@ -26,7 +45,7 @@ export interface PreTradeBundleResult {
   tier: "pre-trade-bundle";
   target: {
     address: string;
-    chain: "base" | "base-sepolia" | "solana";
+    chain: PreTradeBundleChain;
     symbol: string | null;
   };
   verdict: PreTradeVerdict;
@@ -53,7 +72,7 @@ export interface PreTradeBundleResult {
 
 export async function runPreTradeBundle(params: {
   address: string;
-  chain?: "base" | "base-sepolia" | "solana";
+  chain?: PreTradeBundleChain;
   symbol?: string;
   tradeSizeUsd?: number;
   defaultBaseNetwork: SupportedBaseNetwork;
@@ -69,7 +88,7 @@ export async function runPreTradeBundle(params: {
   const address = params.address.trim();
   const tradeSizeUsd = params.tradeSizeUsd ?? 1000;
 
-  let resolvedChain: "base" | "base-sepolia" | "solana";
+  let resolvedChain: PreTradeBundleChain;
   if (params.chain) {
     resolvedChain = params.chain;
   } else if (EVM_ADDRESS_RE.test(address)) {
@@ -230,11 +249,12 @@ export async function runPreTradeBundle(params: {
       }
     }
   } else {
-    const baseNet: SupportedBaseNetwork = resolvedChain;
+    const evmNet: SupportedEvmChain = resolvedChain;
+    const effectiveRpcUrl = evmNet === params.defaultBaseNetwork ? params.rpcUrl : undefined;
     const [auditSettled, priceSettled, liqSettled, whaleSettled] = await Promise.allSettled([
       auditContractRisk({
         address,
-        network: baseNet,
+        network: evmNet,
         paymentNetwork: params.paymentNetwork,
         paymentRail: params.paymentRail,
         includeBytecodeMetrics: false,
@@ -245,18 +265,18 @@ export async function runPreTradeBundle(params: {
       }),
       runLiveTokenPrice({
         address,
-        network: baseNet,
+        network: evmNet,
         paymentNetwork: params.paymentNetwork,
         priceUsd: PRE_TRADE_BUNDLE_PRICE_USD,
         payer: params.payer,
         paymentRail: params.paymentRail,
-        rpcUrl: params.rpcUrl,
+        rpcUrl: effectiveRpcUrl,
         fetchImpl: params.fetchImpl,
       }),
       runDexLiquidityQuote({
         tokenAddress: address,
         tradeSizeUsd,
-        network: baseNet,
+        network: evmNet,
         paymentNetwork: params.paymentNetwork,
         priceUsd: PRE_TRADE_BUNDLE_PRICE_USD,
         payer: params.payer,
@@ -265,7 +285,7 @@ export async function runPreTradeBundle(params: {
       }),
       runWhaleFlowSignal({
         tokenAddress: address,
-        network: baseNet,
+        network: evmNet,
         paymentNetwork: params.paymentNetwork,
         priceUsd: PRE_TRADE_BUNDLE_PRICE_USD,
         payer: params.payer,

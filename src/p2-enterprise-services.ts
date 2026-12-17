@@ -4,6 +4,26 @@ import { z } from "zod";
 import type { AttestationSigner, Ed25519Attestation } from "./attestation.js";
 import { runCexArbScanner } from "./cex-trading-services.js";
 import type { SupportedBaseNetwork } from "./config.js";
+import {
+  EVM_CHAIN_CONFIGS,
+  SUPPORTED_EVM_CHAINS,
+  normalizeEvmChain,
+  type SupportedEvmChain,
+} from "./evm-chains.js";
+
+const P2_SUPPORTED_CHAINS = [...SUPPORTED_EVM_CHAINS, "solana"] as const;
+export type P2Chain = SupportedEvmChain | "solana";
+
+const P2ChainSchema = z.preprocess((raw) => {
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  if (typeof raw === "string") {
+    const lower = raw.trim().toLowerCase();
+    if (lower === "solana" || lower === "sol") return "solana";
+    const evm = normalizeEvmChain(lower);
+    if (evm) return evm;
+  }
+  return raw;
+}, z.enum(P2_SUPPORTED_CHAINS));
 import { auditContractRisk, type ChainInspector } from "./oracle.js";
 import { UpstreamDataUnavailableError } from "./suite-services.js";
 
@@ -64,7 +84,7 @@ export const MevSlippageSimulatorRequestSchema = z
   .object({
     tokenAddress: z.string().trim().min(20).max(64),
     tradeSizeUsd: z.number().min(10).max(10_000_000).optional().default(1000),
-    chain: z.enum(["base", "solana"]).optional().default("base"),
+    chain: P2ChainSchema.optional().default("base"),
     side: z.enum(["buy", "sell"]).optional().default("buy"),
     maxSlippageBps: z.number().min(1).max(5000).optional().default(100),
   })
@@ -91,7 +111,7 @@ export type MevSlippageSimulatorInput = z.infer<typeof MevSlippageSimulatorReque
 export const SmartMoneyPnlRequestSchema = z
   .object({
     wallet: z.string().trim().min(20).max(64),
-    chain: z.enum(["base", "solana"]).optional().default("base"),
+    chain: P2ChainSchema.optional().default("base"),
   })
   .superRefine((val, ctx) => {
     if (val.chain === "solana") {
@@ -124,7 +144,7 @@ export const SignedComplianceCertificateRequestSchema = z
   .object({
     wallet: z.string().trim().min(20).max(64),
     counterpartyContract: z.string().trim().min(20).max(64).optional(),
-    chain: z.enum(["base", "solana"]).optional().default("base"),
+    chain: P2ChainSchema.optional().default("base"),
     purpose: z.string().trim().max(200).optional().default("PRE_SETTLEMENT_COMPLIANCE"),
   })
   .superRefine((val, ctx) => {
@@ -185,7 +205,7 @@ export interface MevSlippageSimulatorResult {
   schemaVersion: "1.0.0";
   service: "mev-slippage-simulator";
   tokenAddress: string;
-  chain: "base" | "solana";
+  chain: P2Chain;
   side: "buy" | "sell";
   tradeSizeUsd: number;
   maxSlippageBps: number;
@@ -219,8 +239,8 @@ export interface SmartMoneyPnlResult {
   schemaVersion: "1.0.0";
   service: "smart-money-pnl";
   wallet: string;
-  chain: "base" | "solana";
-  nativeSymbol: "ETH" | "SOL";
+  chain: P2Chain;
+  nativeSymbol: "ETH" | "BNB" | "POL" | "AVAX" | "SOL";
   nativeBalance: number;
   txCount: number;
   isContract: boolean;
@@ -284,7 +304,7 @@ export interface SignedComplianceCertificateCore {
   validUntil: string;
   wallet: string;
   counterpartyContract: string | null;
-  chain: "base" | "solana";
+  chain: P2Chain;
   purpose: string;
   verdict: ComplianceCertificateVerdict;
   riskScore: number;
@@ -509,7 +529,7 @@ export async function runMevSlippageSimulator(
   const bypassCache = options?.bypassCache ?? Boolean(options?.fetchImpl);
 
   const normalizedAddr =
-    input.chain === "base" ? input.tokenAddress.toLowerCase() : input.tokenAddress;
+    input.chain !== "solana" ? input.tokenAddress.toLowerCase() : input.tokenAddress;
   const cacheKey = `mev-pool:${input.chain}:${normalizedAddr}`;
 
   const { data: pool, cacheHit, staleServed, dataAgeMs } = await p2SwrFetch<PoolSnapshot>(
@@ -557,9 +577,11 @@ export async function runMevSlippageSimulator(
       }
 
       const pairs = Array.isArray(json?.pairs) ? json.pairs : [];
+      const expectedSlug =
+        input.chain === "solana" ? "solana" : EVM_CHAIN_CONFIGS[input.chain].dexScreenerSlug;
       const matchingPairs = pairs.filter((p) => {
         const cid = String(p.chainId || "").toLowerCase();
-        return !cid || cid === input.chain;
+        return !cid || cid === expectedSlug;
       });
       const candidates = matchingPairs.filter(
         (p) => toFiniteNumber(p.liquidity?.usd) > 0
@@ -736,21 +758,27 @@ export async function runSmartMoneyPnl(
     options?.solanaRpcUrl || process.env.SOLANA_RPC_URL || DEFAULT_SOLANA_RPC_URL;
 
   const normalizedWallet =
-    input.chain === "base" ? getAddress(input.wallet.toLowerCase()) : input.wallet;
+    input.chain !== "solana" ? getAddress(input.wallet.toLowerCase()) : input.wallet;
   const cacheKey = `smart-money:${input.chain}:${normalizedWallet.toLowerCase()}`;
+  const evmRpcUrl =
+    input.chain === "solana"
+      ? baseRpcUrl
+      : input.chain === "base"
+        ? baseRpcUrl
+        : EVM_CHAIN_CONFIGS[input.chain].rpcUrls[0];
 
   const { data: telemetry, cacheHit, staleServed, dataAgeMs } = await p2SwrFetch<WalletTelemetry>(
     cacheKey,
     async () => {
       try {
-        if (input.chain === "base") {
+        if (input.chain !== "solana") {
           const [balHex, nonceHex, codeHex] = await Promise.all([
-            rpcPost<string>(fetchFn, baseRpcUrl, "eth_getBalance", [normalizedWallet, "latest"]),
-            rpcPost<string>(fetchFn, baseRpcUrl, "eth_getTransactionCount", [
+            rpcPost<string>(fetchFn, evmRpcUrl, "eth_getBalance", [normalizedWallet, "latest"]),
+            rpcPost<string>(fetchFn, evmRpcUrl, "eth_getTransactionCount", [
               normalizedWallet,
               "latest",
             ]),
-            rpcPost<string>(fetchFn, baseRpcUrl, "eth_getCode", [normalizedWallet, "latest"]),
+            rpcPost<string>(fetchFn, evmRpcUrl, "eth_getCode", [normalizedWallet, "latest"]),
           ]);
           const nativeBalance = Number((Number(safeHexToBigInt(balHex)) / 1e18).toFixed(6));
           const txCount = Number(safeHexToBigInt(nonceHex));
@@ -778,7 +806,7 @@ export async function runSmartMoneyPnl(
       } catch {
         throw new UpstreamDataUnavailableError(
           "smart-money-pnl",
-          `${input.chain === "base" ? "Base" : "Solana"} RPC telemetry temporarily unavailable`,
+          `${input.chain === "solana" ? "Solana" : EVM_CHAIN_CONFIGS[input.chain].displayName} RPC telemetry temporarily unavailable`,
           15
         );
       }
@@ -796,9 +824,9 @@ export async function runSmartMoneyPnl(
   if (txCount === 0) riskFlags.push("DORMANT_ZERO_ACTIVITY");
   else if (txCount < 5) riskFlags.push("FRESH_WALLET_LOW_HISTORY");
 
-  const whaleThreshold = input.chain === "base" ? 1.5 : 25;
-  const activeThreshold = input.chain === "base" ? 0.15 : 3;
-  const dustThreshold = input.chain === "base" ? 0.005 : 0.05;
+  const whaleThreshold = input.chain !== "solana" ? 1.5 : 25;
+  const activeThreshold = input.chain !== "solana" ? 0.15 : 3;
+  const dustThreshold = input.chain !== "solana" ? 0.005 : 0.05;
   if (nativeBalance < dustThreshold) riskFlags.push("DUST_NATIVE_BALANCE");
 
   let archetype: WalletArchetype;
@@ -870,7 +898,7 @@ export async function runSmartMoneyPnl(
     service: "smart-money-pnl",
     wallet: normalizedWallet,
     chain: input.chain,
-    nativeSymbol: input.chain === "base" ? "ETH" : "SOL",
+    nativeSymbol: input.chain === "solana" ? "SOL" : EVM_CHAIN_CONFIGS[input.chain].nativeSymbol,
     nativeBalance,
     txCount,
     isContract,
@@ -1227,10 +1255,10 @@ export async function runCryptoCatalystSignal(
 
 async function screenWalletCompliance(
   wallet: string,
-  chain: "base" | "solana",
+  chain: P2Chain,
   fetchFn: typeof fetch
 ): Promise<{ isSanctioned: boolean; riskFlags: string[]; score: number }> {
-  const chainParam = chain === "solana" ? "solana" : "8453";
+  const chainParam = chain === "solana" ? "solana" : String(EVM_CHAIN_CONFIGS[chain].chainId);
   let res: Response;
   try {
     res = await fetchFn(
@@ -1340,7 +1368,7 @@ async function screenWalletCompliance(
 
 async function screenCounterpartyContract(
   contractAddress: string,
-  chain: "base" | "solana",
+  chain: P2Chain,
   options: {
     fetchFn: typeof fetch;
     inspector?: ChainInspector;
@@ -1350,11 +1378,11 @@ async function screenCounterpartyContract(
     useLiveInspector: boolean;
   }
 ): Promise<{ status: "PASS" | "WARN" | "FAIL"; isContract: boolean; riskScore: number; flags: string[] }> {
-  if (chain === "base" && options.useLiveInspector && options.inspector) {
+  if (chain !== "solana" && options.useLiveInspector && options.inspector) {
     try {
       const audit = await auditContractRisk({
         address: contractAddress,
-        network: options.network,
+        network: chain === "base" ? options.network : chain,
         includeBytecodeMetrics: false,
         priceUsd: SIGNED_COMPLIANCE_CERTIFICATE_PRICE_USD,
         payer: null,
@@ -1373,11 +1401,14 @@ async function screenCounterpartyContract(
     }
   }
 
-  if (chain === "base") {
-    const baseRpcUrl = options.baseRpcUrl || process.env.BASE_RPC_URL || DEFAULT_BASE_RPC_URL;
+  if (chain !== "solana") {
+    const evmRpcUrl =
+      chain === "base"
+        ? options.baseRpcUrl || process.env.BASE_RPC_URL || DEFAULT_BASE_RPC_URL
+        : EVM_CHAIN_CONFIGS[chain].rpcUrls[0];
     let codeHex: string;
     try {
-      codeHex = await rpcPost<string>(options.fetchFn, baseRpcUrl, "eth_getCode", [
+      codeHex = await rpcPost<string>(options.fetchFn, evmRpcUrl, "eth_getCode", [
         contractAddress,
         "latest",
       ]);
@@ -1447,9 +1478,9 @@ export async function runSignedComplianceCertificate(
   const fetchFn = ctx.fetchImpl ?? fetch;
 
   const normalizedWallet =
-    input.chain === "base" ? getAddress(input.wallet.toLowerCase()) : input.wallet;
+    input.chain !== "solana" ? getAddress(input.wallet.toLowerCase()) : input.wallet;
   const normalizedCounterparty = input.counterpartyContract
-    ? input.chain === "base"
+    ? input.chain !== "solana"
       ? getAddress(input.counterpartyContract.toLowerCase())
       : input.counterpartyContract
     : null;

@@ -4,6 +4,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { CATALOG_VERSION } from "./catalog.js";
+import { SUPPORTED_EVM_CHAINS } from "./evm-chains.js";
 import {
   ARB_SIMULATE_PATH,
   ARB_SPREAD_SCANNER_PATH,
@@ -301,7 +302,7 @@ export function createMcpOracleServer(options: McpOracleOptions = {}) {
           .regex(/^0x[a-fA-F0-9]{40}$/)
           .describe("Target EVM smart contract or ERC-20 token address on Base"),
         chain: z
-          .enum(["base-sepolia", "base"])
+          .enum(SUPPORTED_EVM_CHAINS)
           .optional()
           .describe("Optional Base network override (defaults to server network)"),
       },
@@ -333,7 +334,7 @@ export function createMcpOracleServer(options: McpOracleOptions = {}) {
           .regex(/^0x[a-fA-F0-9]{40}$/)
           .describe("Target EVM smart contract or ERC-20 token address on Base"),
         chain: z
-          .enum(["base-sepolia", "base"])
+          .enum(SUPPORTED_EVM_CHAINS)
           .optional()
           .describe("Optional Base network override (defaults to server network)"),
       },
@@ -391,7 +392,7 @@ export function createMcpOracleServer(options: McpOracleOptions = {}) {
           .optional()
           .describe("Simulated trade size in USD (default: 1000)"),
         chain: z
-          .enum(["base-sepolia", "base"])
+          .enum(SUPPORTED_EVM_CHAINS)
           .optional()
           .describe("Optional Base network override (defaults to base)"),
       },
@@ -419,7 +420,7 @@ export function createMcpOracleServer(options: McpOracleOptions = {}) {
           .regex(/^0x[a-fA-F0-9]{40}$/)
           .describe("Target Base ERC-20 token contract address"),
         chain: z
-          .enum(["base-sepolia", "base"])
+          .enum(SUPPORTED_EVM_CHAINS)
           .optional()
           .describe("Optional Base network override (defaults to base)"),
       },
@@ -452,7 +453,7 @@ export function createMcpOracleServer(options: McpOracleOptions = {}) {
           .optional()
           .describe("Simulated flashloan/arbitrage trade size in USD (default: 5000)"),
         chain: z
-          .enum(["base-sepolia", "base"])
+          .enum(SUPPORTED_EVM_CHAINS)
           .optional()
           .describe("Optional Base network override (defaults to base)"),
       },
@@ -519,7 +520,7 @@ export function createMcpOracleServer(options: McpOracleOptions = {}) {
           .optional()
           .describe("Optional positional JSON-RPC parameters array (defaults to [])"),
         chain: z
-          .enum(["base-sepolia", "base"])
+          .enum(SUPPORTED_EVM_CHAINS)
           .optional()
           .describe("Optional Base network override (defaults to server network)"),
       },

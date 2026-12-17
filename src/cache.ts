@@ -1,4 +1,5 @@
 import type { DeepOnChainSnapshot, OnChainSnapshot } from "./oracle.js";
+import type { SupportedEvmChain } from "./evm-chains.js";
 import type { RiskVerdict } from "./schemas.js";
 
 interface CacheEntry<T> {
@@ -82,7 +83,7 @@ export class OracleCache {
 
 export interface RecentFeedItem {
   address: string;
-  chain: "base" | "base-sepolia";
+  chain: SupportedEvmChain;
   symbol: string | null;
   verdict: RiskVerdict;
   riskScore: number;

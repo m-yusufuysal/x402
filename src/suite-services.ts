@@ -14,9 +14,13 @@ import {
   http,
   parseAbi,
 } from "viem";
-import { base, baseSepolia } from "viem/chains";
 import { namehash, normalize } from "viem/ens";
-import { BASE_NETWORKS, type SupportedBaseNetwork } from "./config.js";
+import type { SupportedBaseNetwork } from "./config.js";
+import {
+  EVM_CHAIN_CONFIGS,
+  getRpcPoolForChain,
+  type SupportedEvmChain,
+} from "./evm-chains.js";
 import type { RiskVerdict } from "./schemas.js";
 import { fetchWalletComplianceIntel } from "./threat-intel.js";
 
@@ -65,20 +69,12 @@ const DANGEROUS_SELECTORS: Record<string, string> = {
   "09c5eabe": "execute(bytes,bytes[],uint256)",
 };
 
-function makeClient(network: SupportedBaseNetwork, rpcUrl?: string) {
-  const urls =
-    network === "base"
-      ? [
-          ...(rpcUrl ? [rpcUrl] : []),
-          "https://mainnet.base.org",
-          "https://base-rpc.publicnode.com",
-          "https://base.llamarpc.com",
-        ]
-      : [...(rpcUrl ? [rpcUrl] : []), "https://sepolia.base.org", "https://base-sepolia-rpc.publicnode.com"];
-  const unique = Array.from(new Set(urls));
+function makeClient(network: SupportedEvmChain, rpcUrl?: string) {
+  const cfg = EVM_CHAIN_CONFIGS[network];
+  const unique = getRpcPoolForChain(network, rpcUrl);
   const transports = unique.map((u) => http(u, { timeout: 4_500, retryCount: 1 }));
   return createPublicClient({
-    chain: network === "base" ? base : baseSepolia,
+    chain: cfg.viemChain,
     transport: transports.length > 1 ? fallback(transports, { rank: false }) : transports[0],
   });
 }
@@ -471,7 +467,7 @@ export async function runTxFirewall(params: {
   to: string;
   data: string;
   valueWei?: string;
-  network: SupportedBaseNetwork;
+  network: SupportedEvmChain;
   paymentNetwork: SupportedBaseNetwork;
   priceUsd: string;
   payer: string | null;
@@ -510,7 +506,7 @@ export async function runTxFirewall(params: {
     }
   }
 
-  const netMeta = BASE_NETWORKS[params.network];
+  const netMeta = EVM_CHAIN_CONFIGS[params.network];
   const client = makeClient(params.network, params.rpcUrl);
 
   const [toIntel, spenderIntel, simOutcome] = await Promise.all([
@@ -1037,7 +1033,7 @@ export async function runCleanExtract(params: {
 // ============================================================================
 export async function runWalletAlphaProfile(params: {
   address: string;
-  network: SupportedBaseNetwork;
+  network: SupportedEvmChain;
   paymentNetwork: SupportedBaseNetwork;
   priceUsd: string;
   payer: string | null;
@@ -1046,7 +1042,7 @@ export async function runWalletAlphaProfile(params: {
 }) {
   const startedAt = Date.now();
   const checksummed = getAddress(params.address);
-  const netMeta = BASE_NETWORKS[params.network];
+  const netMeta = EVM_CHAIN_CONFIGS[params.network];
   const client = makeClient(params.network, params.rpcUrl);
 
   const [ethBal, nonce, code, usdcBal, compliance] = await Promise.all([
@@ -1133,7 +1129,7 @@ const EIP1967_IMPL_SLOT =
 
 export async function runQuickVet(params: {
   address: string;
-  network: SupportedBaseNetwork;
+  network: SupportedEvmChain;
   paymentNetwork: SupportedBaseNetwork;
   priceUsd: string;
   payer: string | null;
@@ -1142,7 +1138,7 @@ export async function runQuickVet(params: {
 }) {
   const startedAt = Date.now();
   const checksummed = getAddress(params.address);
-  const netMeta = BASE_NETWORKS[params.network];
+  const netMeta = EVM_CHAIN_CONFIGS[params.network];
   const client = makeClient(params.network, params.rpcUrl);
 
   const [bytecode, implSlotRaw] = await Promise.all([
@@ -1236,7 +1232,7 @@ export async function runQuickVet(params: {
 // 7. POST /api/v1/base-gas-oracle ($0.002 USDC) — Live Base EIP-1559 Gas Oracle
 // ============================================================================
 export async function runBaseGasOracle(params: {
-  network: SupportedBaseNetwork;
+  network: SupportedEvmChain;
   paymentNetwork: SupportedBaseNetwork;
   priceUsd: string;
   payer: string | null;
@@ -1269,7 +1265,7 @@ export async function runBaseGasOracle(params: {
       },
     };
   }
-  const netMeta = BASE_NETWORKS[params.network];
+  const netMeta = EVM_CHAIN_CONFIGS[params.network];
   const client = makeClient(params.network, params.rpcUrl);
 
   const [block, gasPriceWei, fees] = await Promise.all([
@@ -1839,7 +1835,7 @@ const ERC20_META_ABI = parseAbi([
 
 export async function runLiveTokenPrice(params: {
   address: string;
-  network: SupportedBaseNetwork;
+  network: SupportedEvmChain;
   paymentNetwork: SupportedBaseNetwork;
   priceUsd: string;
   payer: string | null;
@@ -1875,7 +1871,7 @@ export async function runLiveTokenPrice(params: {
       },
     };
   }
-  const netMeta = BASE_NETWORKS[params.network];
+  const netMeta = EVM_CHAIN_CONFIGS[params.network];
 
   let priceUsd: number | null = null;
   let priceChange24hPct: number | null = null;
@@ -1914,8 +1910,8 @@ export async function runLiveTokenPrice(params: {
           (!p.baseToken?.address || p.baseToken.address.toLowerCase() === checksummed.toLowerCase()) &&
           (p.liquidity?.usd === undefined || Number(p.liquidity.usd) >= 1000)
       );
-      const baseOnly = exactBaseAll.filter((p) => p.chainId?.toLowerCase() === "base");
-      const activePairs = baseOnly.length > 0 ? baseOnly : exactBaseAll;
+      const chainOnly = exactBaseAll.filter((p) => p.chainId?.toLowerCase() === netMeta.dexScreenerSlug);
+      const activePairs = chainOnly.length > 0 ? chainOnly : exactBaseAll;
       activePairs.sort((a, b) => Number(b.liquidity?.usd ?? 0) - Number(a.liquidity?.usd ?? 0));
       for (const p of activePairs) {
         totalLiquidityUsd += Number(p.liquidity?.usd ?? 0);
@@ -1950,7 +1946,7 @@ export async function runLiveTokenPrice(params: {
     const backupTimer = setTimeout(() => backupController.abort(), 3_500);
     try {
       const backupRes = await fetcher(
-        `https://api.geckoterminal.com/api/v2/networks/base/tokens/${checksummed.toLowerCase()}`,
+        `https://api.geckoterminal.com/api/v2/networks/${netMeta.geckoTerminalSlug}/tokens/${checksummed.toLowerCase()}`,
         {
           signal: backupController.signal,
           headers: { Accept: "application/json" },
@@ -2035,7 +2031,23 @@ export async function runLiveTokenPrice(params: {
     const llamaTimer = setTimeout(() => llamaController.abort(), 3_500);
     try {
       const lower = checksummed.toLowerCase();
-      const chains = ["base", "ethereum", "arbitrum", "optimism", "polygon", "bsc", "avax", "linea", "blast", "scroll", "mantle", "sonic"];
+      const chains = Array.from(
+        new Set([
+          netMeta.defiLlamaSlug,
+          "base",
+          "ethereum",
+          "arbitrum",
+          "optimism",
+          "polygon",
+          "bsc",
+          "avax",
+          "linea",
+          "blast",
+          "scroll",
+          "mantle",
+          "sonic",
+        ])
+      );
       const query = chains.map((c) => `${c}:${lower}`).join(",");
       const llamaRes = await fetcher(`https://coins.llama.fi/prices/current/${query}`, {
         signal: llamaController.signal,
@@ -2347,7 +2359,8 @@ interface InternalMarketPair {
 
 async function fetchBaseMarketPairs(
   checksummed: Address,
-  fetcher: typeof fetch
+  fetcher: typeof fetch,
+  chain: SupportedEvmChain = "base"
 ): Promise<{
   pairs: InternalMarketPair[];
   symbol: string;
@@ -2356,9 +2369,10 @@ async function fetchBaseMarketPairs(
   totalLiquidityUsd: number;
   volume24hUsd: number;
 }> {
+  const chainCfg = EVM_CHAIN_CONFIGS[chain];
   const pairs: InternalMarketPair[] = [];
   let symbol = "TOKEN";
-  let name = "Base Token";
+  let name = `${chainCfg.displayName} Token`;
   let priceUsd: number | null = null;
   let totalLiquidityUsd = 0;
   let volume24hUsd = 0;
@@ -2390,7 +2404,9 @@ async function fetchBaseMarketPairs(
           };
         }>;
       };
-      const basePairs = (data.pairs ?? []).filter((p) => p.chainId?.toLowerCase() === "base");
+      const basePairs = (data.pairs ?? []).filter(
+        (p) => p.chainId?.toLowerCase() === chainCfg.dexScreenerSlug
+      );
       basePairs.sort((a, b) => Number(b.liquidity?.usd ?? 0) - Number(a.liquidity?.usd ?? 0));
       for (const p of basePairs) {
         const liq = Number(p.liquidity?.usd ?? 0);
@@ -2436,13 +2452,13 @@ async function fetchBaseMarketPairs(
     clearTimeout(primaryTimer);
   }
 
-  // Source 2: Secondary Base token market feed fallback
+  // Source 2: Secondary EVM token market feed fallback
   if (pairs.length === 0) {
     const backupController = new AbortController();
     const backupTimer = setTimeout(() => backupController.abort(), 3_500);
     try {
       const backupRes = await fetcher(
-        `https://api.geckoterminal.com/api/v2/networks/base/tokens/${checksummed.toLowerCase()}`,
+        `https://api.geckoterminal.com/api/v2/networks/${chainCfg.geckoTerminalSlug}/tokens/${checksummed.toLowerCase()}`,
         {
           signal: backupController.signal,
           headers: { Accept: "application/json" },
@@ -2694,7 +2710,7 @@ export async function runBasenameResolve(params: {
 export async function runDexLiquidityQuote(params: {
   tokenAddress: string;
   tradeSizeUsd: number;
-  network: SupportedBaseNetwork;
+  network: SupportedEvmChain;
   paymentNetwork: SupportedBaseNetwork;
   priceUsd: string;
   payer: string | null;
@@ -2704,7 +2720,7 @@ export async function runDexLiquidityQuote(params: {
   const startedAt = Date.now();
   const fetcher = params.fetchImpl ?? fetch;
   const checksummed = getAddress(params.tokenAddress);
-  const netMeta = BASE_NETWORKS[params.network];
+  const netMeta = EVM_CHAIN_CONFIGS[params.network];
   const cacheKey = `dexquote:${params.network}:${checksummed.toLowerCase()}:${params.tradeSizeUsd}`;
 
   const cached = hotCacheGet<{ corePayload: any; payloadHash: string }>(cacheKey);
@@ -2738,7 +2754,7 @@ export async function runDexLiquidityQuote(params: {
     };
   }
 
-  const marketData = await fetchBaseMarketPairs(checksummed, fetcher);
+  const marketData = await fetchBaseMarketPairs(checksummed, fetcher, params.network);
   if (marketData.pairs.length === 0 || marketData.totalLiquidityUsd <= 0 || marketData.priceUsd === null) {
     throw new UpstreamDataUnavailableError(
       "dex-liquidity-quote",
@@ -2827,7 +2843,7 @@ export async function runDexLiquidityQuote(params: {
 // ============================================================================
 export async function runWhaleFlowSignal(params: {
   tokenAddress: string;
-  network: SupportedBaseNetwork;
+  network: SupportedEvmChain;
   paymentNetwork: SupportedBaseNetwork;
   priceUsd: string;
   payer: string | null;
@@ -2837,7 +2853,7 @@ export async function runWhaleFlowSignal(params: {
   const startedAt = Date.now();
   const fetcher = params.fetchImpl ?? fetch;
   const checksummed = getAddress(params.tokenAddress);
-  const netMeta = BASE_NETWORKS[params.network];
+  const netMeta = EVM_CHAIN_CONFIGS[params.network];
   const cacheKey = `whaleflow:${params.network}:${checksummed.toLowerCase()}`;
 
   const cached = hotCacheGet<{ corePayload: any; payloadHash: string }>(cacheKey);
@@ -2871,7 +2887,7 @@ export async function runWhaleFlowSignal(params: {
     };
   }
 
-  const marketData = await fetchBaseMarketPairs(checksummed, fetcher);
+  const marketData = await fetchBaseMarketPairs(checksummed, fetcher, params.network);
   if (marketData.pairs.length === 0 || marketData.priceUsd === null) {
     throw new UpstreamDataUnavailableError(
       "whale-flow-signal",
@@ -3041,7 +3057,7 @@ const ARB_ESTIMATED_GAS_USD = 0.02;
 export async function runArbSpreadScanner(params: {
   tokenAddress: string;
   tradeSizeUsd: number;
-  network: SupportedBaseNetwork;
+  network: SupportedEvmChain;
   paymentNetwork: SupportedBaseNetwork;
   priceUsd: string;
   arbExecutorAddress: string | null;
@@ -3053,7 +3069,7 @@ export async function runArbSpreadScanner(params: {
   const startedAt = Date.now();
   const fetcher = params.fetchImpl ?? fetch;
   const checksummed = getAddress(params.tokenAddress);
-  const netMeta = BASE_NETWORKS[params.network];
+  const netMeta = EVM_CHAIN_CONFIGS[params.network];
   const cacheKey = `arbspread:${params.network}:${checksummed.toLowerCase()}:${params.tradeSizeUsd}:${params.arbExecutorAddress ?? "none"}:${params.arbProtocolFeeBps}`;
 
   const cached = hotCacheGet<{ corePayload: any; payloadHash: string }>(cacheKey);
@@ -3087,7 +3103,7 @@ export async function runArbSpreadScanner(params: {
     };
   }
 
-  const marketData = await fetchBaseMarketPairs(checksummed, fetcher);
+  const marketData = await fetchBaseMarketPairs(checksummed, fetcher, params.network);
   const checksummedLower = checksummed.toLowerCase();
   const validPools = marketData.pairs.filter(
     (p) =>
@@ -3371,7 +3387,7 @@ export async function runBaseRpcRead(params: {
     | "eth_feeHistory"
     | "eth_getLogs";
   rpcParams: unknown[];
-  network: SupportedBaseNetwork;
+  network: SupportedEvmChain;
   paymentNetwork: SupportedBaseNetwork;
   priceUsd: string;
   payer: string | null;
@@ -3380,7 +3396,7 @@ export async function runBaseRpcRead(params: {
   fetchImpl?: typeof fetch;
 }) {
   const startedAt = Date.now();
-  const netMeta = BASE_NETWORKS[params.network];
+  const netMeta = EVM_CHAIN_CONFIGS[params.network];
 
   if (params.method === "eth_getLogs") {
     const filter =
@@ -3398,23 +3414,7 @@ export async function runBaseRpcRead(params: {
     }
   }
 
-  const urls =
-    params.network === "base"
-      ? Array.from(
-          new Set([
-            ...(params.rpcUrl ? [params.rpcUrl] : []),
-            "https://mainnet.base.org",
-            "https://base-rpc.publicnode.com",
-            "https://base.llamarpc.com",
-          ])
-        )
-      : Array.from(
-          new Set([
-            ...(params.rpcUrl ? [params.rpcUrl] : []),
-            "https://sepolia.base.org",
-            "https://base-sepolia-rpc.publicnode.com",
-          ])
-        );
+  const urls = getRpcPoolForChain(params.network, params.rpcUrl);
 
   const fetcher = params.fetchImpl ?? fetch;
   let rpcResult: unknown = null;
@@ -3669,7 +3669,7 @@ export async function runArbSimulate(params: {
   maxBlock: number;
   recipient?: string;
   from?: string;
-  network: SupportedBaseNetwork;
+  network: SupportedEvmChain;
   paymentNetwork: SupportedBaseNetwork;
   priceUsd: string;
   arbExecutorAddress: string | null;
@@ -3679,7 +3679,7 @@ export async function runArbSimulate(params: {
   rpcUrl?: string;
 }) {
   const startedAt = Date.now();
-  const netMeta = BASE_NETWORKS[params.network];
+  const netMeta = EVM_CHAIN_CONFIGS[params.network];
   const executorAddress = params.arbExecutorAddress
     ? getAddress(params.arbExecutorAddress)
     : "0x0896cde48eC73D5d452d0F4946bE4FF0Af8bc937";

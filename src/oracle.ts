@@ -11,9 +11,14 @@ import {
   parseAbi,
   toBytes,
 } from "viem";
-import { base, baseSepolia } from "viem/chains";
 import type { OracleCache } from "./cache.js";
-import { BASE_NETWORKS, type SupportedBaseNetwork } from "./config.js";
+import type { SupportedBaseNetwork } from "./config.js";
+import {
+  EVM_CHAIN_CONFIGS,
+  getRpcPoolForChain,
+  type SupportedEvmChain,
+} from "./evm-chains.js";
+export { getRpcPoolForChain };
 import type {
   BatchRiskAuditResult,
   BuySellSimulation,
@@ -199,10 +204,10 @@ export interface DeepOnChainSnapshot {
 }
 
 export interface ChainInspector {
-  inspect(address: Address, network: SupportedBaseNetwork): Promise<OnChainSnapshot>;
+  inspect(address: Address, network: SupportedEvmChain): Promise<OnChainSnapshot>;
   inspectDeep?(
     address: Address,
-    network: SupportedBaseNetwork,
+    network: SupportedEvmChain,
     baseSnapshot: OnChainSnapshot
   ): Promise<DeepOnChainSnapshot>;
 }
@@ -282,33 +287,21 @@ export function scanBytecodeOpcodes(bytecodeHex: Hex): {
   return { hasSelfDestruct, hasDelegateCall, hasCallbackHook, detectedSelectors };
 }
 
-const DEFAULT_FALLBACK_RPCS: Record<SupportedBaseNetwork, string[]> = {
-  base: [
-    "https://mainnet.base.org",
-    "https://base-rpc.publicnode.com",
-    "https://base.llamarpc.com",
-  ],
-  "base-sepolia": [
-    "https://sepolia.base.org",
-    "https://base-sepolia-rpc.publicnode.com",
-  ],
-};
-
-function createBasePublicClient(
-  network: SupportedBaseNetwork,
+function createEvmPublicClient(
+  network: SupportedEvmChain,
   customRpcUrl?: string,
   extraFallbacks: string[] = []
 ) {
-  const meta = BASE_NETWORKS[network];
-  const isCustomOverride = Boolean(customRpcUrl && customRpcUrl !== meta.defaultRpcUrl);
-  const candidateUrls = isCustomOverride
-    ? [customRpcUrl!, ...extraFallbacks]
-    : [meta.defaultRpcUrl, ...extraFallbacks, ...DEFAULT_FALLBACK_RPCS[network]];
-  const uniqueUrls = Array.from(new Set(candidateUrls.filter(Boolean)));
+  const cfg = EVM_CHAIN_CONFIGS[network];
+  const defaultPrimary = cfg.rpcUrls[0];
+  const isCustomOverride = Boolean(customRpcUrl && customRpcUrl !== defaultPrimary);
+  const uniqueUrls = isCustomOverride
+    ? Array.from(new Set([customRpcUrl!, ...extraFallbacks].filter(Boolean)))
+    : getRpcPoolForChain(network, customRpcUrl, extraFallbacks);
   const transports = uniqueUrls.map((url) => http(url, { timeout: 4_500, retryCount: 1 }));
 
   return createPublicClient({
-    chain: network === "base" ? base : baseSepolia,
+    chain: cfg.viemChain,
     transport: transports.length > 1 ? fallback(transports, { rank: false }) : transports[0],
   });
 }
@@ -536,15 +529,15 @@ export async function simulateBuySell(params: {
 }
 
 export function createViemChainInspector(
-  rpcOverrides?: Partial<Record<SupportedBaseNetwork, string>>,
-  fallbackRpcOverrides?: Partial<Record<SupportedBaseNetwork, string[]>>
+  rpcOverrides?: Partial<Record<SupportedEvmChain, string>>,
+  fallbackRpcOverrides?: Partial<Record<SupportedEvmChain, string[]>>
 ): ChainInspector {
-  const clients = new Map<SupportedBaseNetwork, ReturnType<typeof createBasePublicClient>>();
+  const clients = new Map<SupportedEvmChain, ReturnType<typeof createEvmPublicClient>>();
 
-  function getClient(network: SupportedBaseNetwork) {
+  function getClient(network: SupportedEvmChain) {
     let client = clients.get(network);
     if (!client) {
-      client = createBasePublicClient(
+      client = createEvmPublicClient(
         network,
         rpcOverrides?.[network],
         fallbackRpcOverrides?.[network] ?? []
@@ -563,7 +556,7 @@ export function createViemChainInspector(
   }
 
   return {
-    async inspect(address: Address, network: SupportedBaseNetwork): Promise<OnChainSnapshot> {
+    async inspect(address: Address, network: SupportedEvmChain): Promise<OnChainSnapshot> {
       const client = getClient(network);
 
       try {
@@ -664,7 +657,7 @@ export function createViemChainInspector(
 
     async inspectDeep(
       address: Address,
-      network: SupportedBaseNetwork,
+      network: SupportedEvmChain,
       baseSnapshot: OnChainSnapshot
     ): Promise<DeepOnChainSnapshot> {
       const client = getClient(network);
@@ -678,15 +671,15 @@ export function createViemChainInspector(
         };
       }
 
-      const netMeta = BASE_NETWORKS[network];
+      const netMeta = EVM_CHAIN_CONFIGS[network];
       const quotes: Array<{ symbol: "WETH" | "USDC"; address: Address }> = [
-        { symbol: "WETH", address: BASE_WETH_ADDRESS },
+        { symbol: "WETH", address: netMeta.wrappedNativeAddress },
         { symbol: "USDC", address: netMeta.usdcAddress },
       ];
 
-      // 1. Check Uniswap V2 & Aerodrome V2 pools on Base Mainnet (on testnet, gracefully returns empty)
+      // 1. Check Uniswap V2 & Aerodrome V2 pools on Base Mainnet (on other EVM chains, DexScreener/GoPlus/Honeypot.is provide pool telemetry)
       const poolChecks: Array<Promise<LiquidityPoolSignal | null>> = [];
-      for (const quote of quotes) {
+      for (const quote of network === "base" ? quotes : []) {
         if (quote.address.toLowerCase() === address.toLowerCase()) continue;
 
         // Uniswap V2
@@ -1152,7 +1145,7 @@ function enrichFindingEvidence(findings: RiskFinding[], checkedAt: string): Risk
 
 export async function auditContractRisk(params: {
   address: string;
-  network: SupportedBaseNetwork;
+  network: SupportedEvmChain;
   paymentNetwork?: SupportedBaseNetwork;
   paymentRail?: "x402-usdc" | "eth-tx" | "weth-tx";
   includeBytecodeMetrics: boolean;
@@ -1163,7 +1156,7 @@ export async function auditContractRisk(params: {
 }): Promise<TokenRiskAuditResult> {
   const startedAt = Date.now();
   const checksummed = getAddress(params.address);
-  const netMeta = BASE_NETWORKS[params.network];
+  const netMeta = EVM_CHAIN_CONFIGS[params.network];
   const cacheKey = `${params.network}:${checksummed.toLowerCase()}`;
   const cachedSnapshot = params.cache?.snapshots.get(cacheKey);
   const cacheHit = Boolean(cachedSnapshot);
@@ -1570,7 +1563,7 @@ function calcSupplyPercent(partRaw: string | null, totalRaw: string | null): num
 
 export async function auditDeepHoneypotRisk(params: {
   address: string;
-  network: SupportedBaseNetwork;
+  network: SupportedEvmChain;
   paymentNetwork?: SupportedBaseNetwork;
   paymentRail?: "x402-usdc" | "eth-tx" | "weth-tx";
   includeBytecodeMetrics: boolean;
@@ -1583,6 +1576,7 @@ export async function auditDeepHoneypotRisk(params: {
 }): Promise<DeepHoneypotAuditResult> {
   const startedAt = Date.now();
   const checksummed = getAddress(params.address);
+  const chainCfg = EVM_CHAIN_CONFIGS[params.network];
   const cacheKey = `${params.network}:${checksummed.toLowerCase()}`;
   const baseAudit = await auditContractRisk(params);
 
@@ -1610,9 +1604,9 @@ export async function auditDeepHoneypotRisk(params: {
       }
       return fresh;
     })(),
-    // Query named third-party evidence sources on Base Mainnet (GoPlus, Honeypot.is, DexScreener, Blockscout)
-    params.network === "base"
-      ? fetchConsensusLayersIntel(checksummed, 8453)
+    // Query named third-party evidence sources on EVM mainnets (GoPlus, Honeypot.is, DexScreener)
+    !chainCfg.isTestnet
+      ? fetchConsensusLayersIntel(checksummed, chainCfg.chainId)
       : Promise.resolve(undefined as ConsensusLayersIntel | undefined),
   ]);
 
@@ -2187,7 +2181,7 @@ export async function auditDeepHoneypotRisk(params: {
 
 export async function auditBatchContractRisk(params: {
   addresses: string[];
-  network: SupportedBaseNetwork;
+  network: SupportedEvmChain;
   paymentNetwork?: SupportedBaseNetwork;
   paymentRail?: "x402-usdc" | "eth-tx" | "weth-tx";
   includeBytecodeMetrics: boolean;
@@ -2289,7 +2283,7 @@ export async function auditBatchContractRisk(params: {
 
 export async function auditWalletCompliance(params: {
   address: string;
-  network: SupportedBaseNetwork;
+  network: SupportedEvmChain;
   paymentNetwork?: SupportedBaseNetwork;
   paymentRail?: "x402-usdc" | "eth-tx" | "weth-tx";
   priceUsd: string;
@@ -2297,7 +2291,7 @@ export async function auditWalletCompliance(params: {
 }): Promise<WalletComplianceResult> {
   const startedAt = Date.now();
   const checksummed = getAddress(params.address);
-  const netMeta = BASE_NETWORKS[params.network];
+  const netMeta = EVM_CHAIN_CONFIGS[params.network];
   const intel = await fetchWalletComplianceIntel(checksummed, netMeta.chainId);
 
   const findings: RiskFinding[] = [];

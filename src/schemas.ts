@@ -1,5 +1,10 @@
 import { z } from "zod";
 import type { PaymentMiddlewareConfig } from "x402/types";
+import {
+  SUPPORTED_EVM_CHAINS,
+  SupportedEvmChainSchema,
+  type SupportedEvmChain,
+} from "./evm-chains.js";
 import type { ConsensusLayerId, ConsensusLayersIntel, WalletComplianceIntel } from "./threat-intel.js";
 import type { AiInterpretation } from "./ai-interpretation.js";
 import type { DeployerHistory } from "./deployer-archive.js";
@@ -37,7 +42,7 @@ export const TokenRiskAuditRequestSchema = z.preprocess(
   withAliasField("address", ["tokenAddress", "walletAddress", "token", "contractAddress"]),
   z.object({
     address: EvmAddressSchema,
-    chain: z.enum(["base-sepolia", "base"]).optional(),
+    chain: SupportedEvmChainSchema.optional(),
     includeBytecodeMetrics: z.boolean().optional().default(true),
   })
 );
@@ -51,7 +56,7 @@ export const BatchRiskAuditRequestSchema = z.preprocess(
       .array(EvmAddressSchema)
       .min(1, "Provide at least 1 EVM address")
       .max(10, "Maximum 10 EVM addresses per batch request"),
-    chain: z.enum(["base-sepolia", "base"]).optional(),
+    chain: SupportedEvmChainSchema.optional(),
     includeBytecodeMetrics: z.boolean().optional().default(true),
   })
 );
@@ -71,7 +76,7 @@ export const TxFirewallRequestSchema = z.object({
     .trim()
     .regex(/^\d+$/, "valueWei must be a non-negative integer string")
     .optional(),
-  chain: z.enum(["base-sepolia", "base"]).optional(),
+  chain: SupportedEvmChainSchema.optional(),
 });
 
 export type TxFirewallRequest = z.infer<typeof TxFirewallRequestSchema>;
@@ -98,7 +103,7 @@ export const CleanExtractRequestSchema = z.object({
 export type CleanExtractRequest = z.infer<typeof CleanExtractRequestSchema>;
 
 export const BaseGasOracleRequestSchema = z.object({
-  chain: z.enum(["base-sepolia", "base"]).optional(),
+  chain: SupportedEvmChainSchema.optional(),
 });
 
 export type BaseGasOracleRequest = z.infer<typeof BaseGasOracleRequestSchema>;
@@ -140,7 +145,7 @@ export const DexLiquidityQuoteRequestSchema = z.preprocess(
   z.object({
     tokenAddress: EvmAddressSchema,
     tradeSizeUsd: z.number().min(1).max(10_000_000).optional().default(1000),
-    chain: z.enum(["base-sepolia", "base"]).optional().default("base"),
+    chain: SupportedEvmChainSchema.optional().default("base"),
   })
 );
 
@@ -150,7 +155,7 @@ export const WhaleFlowSignalRequestSchema = z.preprocess(
   withAliasField("tokenAddress", ["address", "token", "contractAddress"]),
   z.object({
     tokenAddress: EvmAddressSchema,
-    chain: z.enum(["base-sepolia", "base"]).optional().default("base"),
+    chain: SupportedEvmChainSchema.optional().default("base"),
   })
 );
 
@@ -161,7 +166,7 @@ export const ArbSpreadScannerRequestSchema = z.preprocess(
   z.object({
     tokenAddress: EvmAddressSchema,
     tradeSizeUsd: z.number().min(100).max(1_000_000).optional().default(5000),
-    chain: z.enum(["base-sepolia", "base"]).optional().default("base"),
+    chain: SupportedEvmChainSchema.optional().default("base"),
   })
 );
 
@@ -189,7 +194,7 @@ const ALLOWED_RPC_READ_METHODS = [
 export const BaseRpcReadRequestSchema = z.object({
   method: z.enum(ALLOWED_RPC_READ_METHODS),
   params: z.array(z.unknown()).max(8).optional().default([]),
-  chain: z.enum(["base-sepolia", "base"]).optional().default("base"),
+  chain: SupportedEvmChainSchema.optional().default("base"),
 });
 
 export type BaseRpcReadRequest = z.infer<typeof BaseRpcReadRequestSchema>;
@@ -221,7 +226,7 @@ export const ArbSimulateRequestSchema = z.object({
   maxBlock: z.number().int().min(0).optional().default(0),
   recipient: EvmAddressSchema.optional(),
   from: EvmAddressSchema.optional(),
-  chain: z.enum(["base-sepolia", "base"]).optional().default("base"),
+  chain: SupportedEvmChainSchema.optional().default("base"),
 });
 
 export type ArbSimulateRequest = z.infer<typeof ArbSimulateRequestSchema>;
@@ -334,7 +339,7 @@ export interface TokenRiskAuditResult {
   deterministic: true;
   target: {
     address: string;
-    chain: "base-sepolia" | "base";
+    chain: SupportedEvmChain;
     chainId: number;
     accountType: "SMART_CONTRACT" | "EOA";
   };
@@ -400,7 +405,7 @@ export interface WalletComplianceResult {
   tier: "wallet-compliance";
   target: {
     address: string;
-    chain: "base-sepolia" | "base";
+    chain: SupportedEvmChain;
     chainId: number;
   };
   compliance: {
@@ -426,7 +431,7 @@ export interface BatchRiskAuditResult {
   schemaVersion: "1.0.0";
   deterministic: true;
   tier: "batch-audit";
-  chain: "base-sepolia" | "base";
+  chain: SupportedEvmChain;
   summary: {
     totalAudited: number;
     safeCount: number;
@@ -532,7 +537,7 @@ export const BATCH_ENDPOINT_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["i
     chain: {
       type: "string",
       required: false,
-      enum: ["base-sepolia", "base"],
+      enum: [...SUPPORTED_EVM_CHAINS],
       description: "Target Base network to inspect. Defaults to the server's active X402_NETWORK.",
     },
     includeBytecodeMetrics: {
@@ -555,7 +560,7 @@ export const PAID_ENDPOINT_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["in
     chain: {
       type: "string",
       required: false,
-      enum: ["base-sepolia", "base"],
+      enum: [...SUPPORTED_EVM_CHAINS],
       description: "Target Base network to inspect. Defaults to the server's active X402_NETWORK.",
     },
     includeBytecodeMetrics: {
@@ -594,7 +599,7 @@ export const TX_FIREWALL_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["inpu
     chain: {
       type: "string",
       required: false,
-      enum: ["base-sepolia", "base"],
+      enum: [...SUPPORTED_EVM_CHAINS],
       description: "Target Base network (default: base).",
     },
   },
@@ -660,7 +665,7 @@ export const BASE_GAS_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["inputSc
     chain: {
       type: "string",
       required: false,
-      enum: ["base-sepolia", "base"],
+      enum: [...SUPPORTED_EVM_CHAINS],
       description: "Target Base network (default: base).",
     },
   },
@@ -726,7 +731,7 @@ export const DEX_LIQUIDITY_QUOTE_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConf
     chain: {
       type: "string",
       required: false,
-      enum: ["base-sepolia", "base"],
+      enum: [...SUPPORTED_EVM_CHAINS],
       description: "Target Base network (default: base).",
     },
   },
@@ -744,7 +749,7 @@ export const WHALE_FLOW_SIGNAL_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig
     chain: {
       type: "string",
       required: false,
-      enum: ["base-sepolia", "base"],
+      enum: [...SUPPORTED_EVM_CHAINS],
       description: "Target Base network (default: base).",
     },
   },
@@ -768,7 +773,7 @@ export const ARB_SPREAD_SCANNER_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfi
     chain: {
       type: "string",
       required: false,
-      enum: ["base-sepolia", "base"],
+      enum: [...SUPPORTED_EVM_CHAINS],
       description: "Target Base network (default: base).",
     },
   },
@@ -825,7 +830,7 @@ export const BASE_RPC_READ_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["in
     chain: {
       type: "string",
       required: false,
-      enum: ["base-sepolia", "base"],
+      enum: [...SUPPORTED_EVM_CHAINS],
       description: "Target Base network (default: base).",
     },
   },
@@ -933,7 +938,7 @@ export const ARB_SIMULATE_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["inp
     chain: {
       type: "string",
       required: false,
-      enum: ["base-sepolia", "base"],
+      enum: [...SUPPORTED_EVM_CHAINS],
       description: "Target Base network (default: base).",
     },
   },
@@ -1007,7 +1012,7 @@ export const PAID_ENDPOINT_OUTPUT_SCHEMA: Record<string, unknown> = {
       type: "object",
       properties: {
         address: { type: "string" },
-        chain: { type: "string", enum: ["base-sepolia", "base"] },
+        chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS] },
         chainId: { type: "number" },
         accountType: { type: "string", enum: ["SMART_CONTRACT", "EOA"] },
       },
@@ -1144,7 +1149,7 @@ export const BATCH_ENDPOINT_OUTPUT_SCHEMA: Record<string, unknown> = {
     schemaVersion: { type: "string", enum: ["1.0.0"] },
     deterministic: { type: "boolean", const: true },
     tier: { type: "string", enum: ["batch-audit"] },
-    chain: { type: "string", enum: ["base-sepolia", "base"] },
+    chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS] },
     summary: {
       type: "object",
       properties: {

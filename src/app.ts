@@ -35,6 +35,11 @@ import {
   CATALOG_REMOTE_MCP_TOOL_COUNT,
   CATALOG_VERSION,
 } from "./catalog.js";
+import {
+  EVM_CHAIN_CONFIGS,
+  SUPPORTED_EVM_CHAINS,
+  normalizeEvmChain,
+} from "./evm-chains.js";
 import { RAVEN_LOGO_PNG } from "./logo-data.js";
 import {
   BASEGUARD_CREDIT_PLANS,
@@ -1873,7 +1878,7 @@ ${entries}
                 required: ["address"],
                 properties: {
                   address: { type: "string", description: "0x-prefixed 40-hex Base ERC-20 token contract address" },
-                  chain: { type: "string", enum: ["base", "base-sepolia"], default: "base", description: "Target Base network: 'base' (mainnet, default) or 'base-sepolia' (testnet)" },
+                  chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS], default: "base", description: "Target EVM chain: base (default), ethereum, bsc, arbitrum, polygon, optimism, avalanche, or base-sepolia" },
                 },
                 examples: [{ address: config.networkMeta.usdcAddress, chain: config.network }],
               },
@@ -1886,7 +1891,7 @@ ${entries}
                 required: ["address"],
                 properties: {
                   address: { type: "string", description: "Base ERC-20 contract address" },
-                  chain: { type: "string", enum: ["base", "base-sepolia"], description: "Target Base network" },
+                  chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS], description: "Target EVM chain (base, ethereum, bsc, arbitrum, polygon, optimism, avalanche, base-sepolia)" },
                 },
                 examples: [{ address: config.networkMeta.usdcAddress, chain: config.network }],
               },
@@ -1919,7 +1924,7 @@ ${entries}
                 required: ["address"],
                 properties: {
                   address: { type: "string", description: "Base EVM wallet address" },
-                  chain: { type: "string", enum: ["base", "base-sepolia"] },
+                  chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS] },
                 },
                 examples: [{ address: config.payTo, chain: config.network }],
               },
@@ -1935,7 +1940,7 @@ ${entries}
                   to: { type: "string", description: "Target contract address" },
                   data: { type: "string", description: "0x-prefixed hex calldata" },
                   valueWei: { type: "string", description: "Optional wei value" },
-                  chain: { type: "string", enum: ["base", "base-sepolia"] },
+                  chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS] },
                 },
                 examples: [
                   {
@@ -1992,7 +1997,7 @@ ${entries}
                 required: ["address"],
                 properties: {
                   address: { type: "string", description: "Base EVM wallet address" },
-                  chain: { type: "string", enum: ["base", "base-sepolia"] },
+                  chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS] },
                 },
                 examples: [{ address: config.payTo, chain: config.network }],
               },
@@ -2005,7 +2010,7 @@ ${entries}
                 required: ["address"],
                 properties: {
                   address: { type: "string", description: "Base ERC-20 token contract address" },
-                  chain: { type: "string", enum: ["base", "base-sepolia"] },
+                  chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS] },
                 },
                 examples: [{ address: config.networkMeta.usdcAddress, chain: config.network }],
               },
@@ -2016,7 +2021,7 @@ ${entries}
               inputSchema: {
                 type: "object",
                 properties: {
-                  chain: { type: "string", enum: ["base", "base-sepolia"], default: "base", description: "Target Base network: 'base' (mainnet, default) or 'base-sepolia' (testnet)" },
+                  chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS], default: "base", description: "Target EVM chain: base (default), ethereum, bsc, arbitrum, polygon, optimism, avalanche, or base-sepolia" },
                 },
                 examples: [{ chain: config.network }],
               },
@@ -2041,7 +2046,7 @@ ${entries}
                 required: ["address"],
                 properties: {
                   address: { type: "string", description: "Base ERC-20 token contract address" },
-                  chain: { type: "string", enum: ["base", "base-sepolia"] },
+                  chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS] },
                 },
                 examples: [{ address: config.networkMeta.usdcAddress, chain: config.network }],
               },
@@ -2079,7 +2084,7 @@ ${entries}
                 properties: {
                   tokenAddress: { type: "string", description: "Base ERC-20 token contract address" },
                   tradeSizeUsd: { type: "number", minimum: 1, maximum: 10000000, default: 1000 },
-                  chain: { type: "string", enum: ["base", "base-sepolia"] },
+                  chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS] },
                 },
                 examples: [{ tokenAddress: "0x4200000000000000000000000000000000000006", tradeSizeUsd: 1000 }],
               },
@@ -2092,7 +2097,7 @@ ${entries}
                 required: ["tokenAddress"],
                 properties: {
                   tokenAddress: { type: "string", description: "0x-prefixed 40-hex Base ERC-20 token contract address to analyze" },
-                  chain: { type: "string", enum: ["base", "base-sepolia"], default: "base", description: "Target Base network: 'base' (mainnet, default) or 'base-sepolia' (testnet)" },
+                  chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS], default: "base", description: "Target EVM chain: base (default), ethereum, bsc, arbitrum, polygon, optimism, avalanche, or base-sepolia" },
                 },
                 examples: [{ tokenAddress: "0x4200000000000000000000000000000000000006" }],
               },
@@ -2106,7 +2111,7 @@ ${entries}
                 properties: {
                   tokenAddress: { type: "string", description: "Base ERC-20 token contract address" },
                   tradeSizeUsd: { type: "number", minimum: 100, maximum: 1000000, default: 5000 },
-                  chain: { type: "string", enum: ["base", "base-sepolia"] },
+                  chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS] },
                 },
                 examples: [{ tokenAddress: "0x4200000000000000000000000000000000000006", tradeSizeUsd: 5000 }],
               },
@@ -2137,7 +2142,7 @@ ${entries}
                     enum: ["eth_blockNumber", "eth_getBalance", "eth_getCode", "eth_getTransactionCount", "eth_gasPrice", "eth_call", "eth_feeHistory", "eth_getLogs"],
                   },
                   params: { type: "array", description: "JSON-RPC method params" },
-                  chain: { type: "string", enum: ["base", "base-sepolia"] },
+                  chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS] },
                 },
                 examples: [{ method: "eth_blockNumber", params: [] }],
               },
@@ -2175,7 +2180,7 @@ ${entries}
                   maxBlock: { type: "number" },
                   recipient: { type: "string" },
                   from: { type: "string" },
-                  chain: { type: "string", enum: ["base", "base-sepolia"] },
+                  chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS] },
                 },
                 examples: [
                   {
@@ -2196,7 +2201,7 @@ ${entries}
                 required: ["address"],
                 properties: {
                   address: { type: "string", description: "Base 0x ERC-20 token address or Solana SPL mint address" },
-                  chain: { type: "string", enum: ["base", "base-sepolia", "solana"] },
+                  chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS, "solana"] },
                   symbol: { type: "string", description: "Optional token ticker symbol" },
                   tradeSizeUsd: { type: "number", minimum: 1, maximum: 10000000, default: 1000 },
                 },
@@ -2260,7 +2265,7 @@ ${entries}
                 properties: {
                   tokenAddress: { type: "string", description: "Base 0x token address or Solana SPL mint" },
                   tradeSizeUsd: { type: "number", default: 1000, minimum: 10, maximum: 10000000 },
-                  chain: { type: "string", enum: ["base", "solana"], default: "base" },
+                  chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS, "solana"], default: "base" },
                   side: { type: "string", enum: ["buy", "sell"], default: "buy" },
                   maxSlippageBps: { type: "number", default: 100, minimum: 1, maximum: 5000 },
                 },
@@ -2275,7 +2280,7 @@ ${entries}
                 required: ["wallet"],
                 properties: {
                   wallet: { type: "string", description: "Base 0x EVM wallet or Solana base58 wallet address" },
-                  chain: { type: "string", enum: ["base", "solana"], default: "base" },
+                  chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS, "solana"], default: "base" },
                 },
                 examples: [{ wallet: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", chain: "base" }],
               },
@@ -2301,7 +2306,7 @@ ${entries}
                 properties: {
                   wallet: { type: "string", description: "Wallet address to certify (Base 0x or Solana base58)" },
                   counterpartyContract: { type: "string", description: "Optional counterparty contract address" },
-                  chain: { type: "string", enum: ["base", "solana"], default: "base" },
+                  chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS, "solana"], default: "base" },
                   purpose: { type: "string", description: "Optional settlement or audit purpose label" },
                 },
                 examples: [{ wallet: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", chain: "base", purpose: "TREASURY_SETTLEMENT" }],
@@ -3233,12 +3238,15 @@ ${entries}
       return;
     }
 
+    const previewChain = normalizeEvmChain(req.query.chain) ?? config.network;
+    const previewMeta = EVM_CHAIN_CONFIGS[previewChain];
+
     res.json({
       mode: "FREE_PREVIEW",
       target: {
         address: parsed.data,
-        network: config.network,
-        chainId: config.networkMeta.chainId,
+        network: previewChain,
+        chainId: previewMeta.chainId,
         validEvmFormat: true,
       },
       preview: {
@@ -3258,7 +3266,7 @@ ${entries}
         protocol: "x402",
         requestBody: {
           address: parsed.data,
-          chain: config.network,
+          chain: previewChain,
         },
         valueProposition:
           "Deterministic 0-100 risk score, live bytecode & EIP-1967 proxy inspection, and SHA-256 attestation in <500ms.",
@@ -4197,7 +4205,7 @@ ${entries}
             bodyType: "json",
             bodyFields: {
               address: { type: "string", required: true, description: "Base 0x ERC-20 address or Solana SPL mint" },
-              chain: { type: "string", required: false, description: "base | base-sepolia | solana" },
+              chain: { type: "string", required: false, description: "base | ethereum | bsc | arbitrum | polygon | optimism | avalanche | base-sepolia | solana" },
               symbol: { type: "string", required: false, description: "Optional token symbol" },
               tradeSizeUsd: { type: "number", required: false, description: "Trade size in USD (default 1000)" },
             },
@@ -5569,17 +5577,18 @@ ${entries}
         return;
       }
       const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const targetChain = parsed.data.chain ?? config.network;
       const result = await runTxFirewall({
         from: parsed.data.from,
         to: parsed.data.to,
         data: parsed.data.data,
         valueWei: parsed.data.valueWei,
-        network: parsed.data.chain ?? config.network,
+        network: targetChain,
         paymentNetwork: config.network,
         priceUsd: "$0.02",
         payer,
         paymentRail,
-        rpcUrl: config.rpcUrl,
+        rpcUrl: targetChain === config.network ? config.rpcUrl : undefined,
       });
       res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
       res.status(200).json(result);
@@ -5738,14 +5747,15 @@ ${entries}
         return;
       }
       const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const targetChain = parsed.data.chain ?? config.network;
       const result = await runWalletAlphaProfile({
         address: parsed.data.address,
-        network: parsed.data.chain ?? config.network,
+        network: targetChain,
         paymentNetwork: config.network,
         priceUsd: "$0.03",
         payer,
         paymentRail,
-        rpcUrl: config.rpcUrl,
+        rpcUrl: targetChain === config.network ? config.rpcUrl : undefined,
       });
       res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
       res.status(200).json(result);
@@ -5769,14 +5779,15 @@ ${entries}
         return;
       }
       const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const targetChain = parsed.data.chain ?? config.network;
       const result = await runQuickVet({
         address: parsed.data.address,
-        network: parsed.data.chain ?? config.network,
+        network: targetChain,
         paymentNetwork: config.network,
         priceUsd: "$0.003",
         payer,
         paymentRail,
-        rpcUrl: config.rpcUrl,
+        rpcUrl: targetChain === config.network ? config.rpcUrl : undefined,
       });
       res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
       res.status(200).json(result);
@@ -5800,13 +5811,14 @@ ${entries}
         return;
       }
       const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const targetChain = parsed.data.chain ?? config.network;
       const result = await runBaseGasOracle({
-        network: parsed.data.chain ?? config.network,
+        network: targetChain,
         paymentNetwork: config.network,
         priceUsd: "$0.002",
         payer,
         paymentRail,
-        rpcUrl: config.rpcUrl,
+        rpcUrl: targetChain === config.network ? config.rpcUrl : undefined,
       });
       res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
       res.status(200).json(result);

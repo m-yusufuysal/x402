@@ -7,6 +7,7 @@ import {
   CATALOG_VERSION,
 } from "./catalog.js";
 import type { AppConfig } from "./config.js";
+import { SUPPORTED_EVM_CHAINS } from "./evm-chains.js";
 import { GEO_GUIDES } from "./guides.js";
 import {
   LLM_CHAT_DESCRIPTION,
@@ -1480,7 +1481,7 @@ export function buildOpenApiSpec(config: AppConfig) {
                   required: ["address"],
                   properties: {
                     address: { type: "string", example: config.networkMeta.usdcAddress },
-                    chain: { type: "string", enum: ["base", "base-sepolia"] },
+                    chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS] },
                     includeBytecodeMetrics: { type: "boolean", default: true },
                   },
                 },
@@ -1518,7 +1519,7 @@ export function buildOpenApiSpec(config: AppConfig) {
                   required: ["address"],
                   properties: {
                     address: { type: "string", example: config.networkMeta.usdcAddress },
-                    chain: { type: "string", enum: ["base", "base-sepolia"] },
+                    chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS] },
                     includeBytecodeMetrics: { type: "boolean", default: true },
                   },
                 },
@@ -1560,7 +1561,7 @@ export function buildOpenApiSpec(config: AppConfig) {
                       maxItems: 10,
                       items: { type: "string" },
                     },
-                    chain: { type: "string", enum: ["base", "base-sepolia"] },
+                    chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS] },
                     includeBytecodeMetrics: { type: "boolean", default: true },
                   },
                 },
@@ -1597,7 +1598,7 @@ export function buildOpenApiSpec(config: AppConfig) {
                   required: ["address"],
                   properties: {
                     address: { type: "string", example: config.networkMeta.usdcAddress },
-                    chain: { type: "string", enum: ["base", "base-sepolia"] },
+                    chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS] },
                   },
                 },
               },
@@ -1654,7 +1655,7 @@ export function buildOpenApiSpec(config: AppConfig) {
                     to: { type: "string" },
                     data: { type: "string" },
                     valueWei: { type: "string" },
-                    chain: { type: "string", enum: ["base", "base-sepolia"] },
+                    chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS] },
                   },
                 },
               },
@@ -1902,7 +1903,7 @@ export function buildOpenApiSpec(config: AppConfig) {
                   required: ["address"],
                   properties: {
                     address: { type: "string" },
-                    chain: { type: "string", enum: ["base", "base-sepolia"] },
+                    chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS] },
                   },
                 },
               },
@@ -1956,7 +1957,7 @@ export function buildOpenApiSpec(config: AppConfig) {
                   required: ["address"],
                   properties: {
                     address: { type: "string", example: config.networkMeta.usdcAddress },
-                    chain: { type: "string", enum: ["base", "base-sepolia"] },
+                    chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS] },
                   },
                 },
               },
@@ -2009,7 +2010,7 @@ export function buildOpenApiSpec(config: AppConfig) {
                 schema: {
                   type: "object",
                   properties: {
-                    chain: { type: "string", enum: ["base", "base-sepolia"] },
+                    chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS] },
                   },
                 },
               },
@@ -2120,7 +2121,7 @@ export function buildOpenApiSpec(config: AppConfig) {
                   required: ["address"],
                   properties: {
                     address: { type: "string", example: config.networkMeta.usdcAddress },
-                    chain: { type: "string", enum: ["base", "base-sepolia"] },
+                    chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS] },
                   },
                 },
               },
@@ -2285,7 +2286,7 @@ export function buildOpenApiSpec(config: AppConfig) {
                   properties: {
                     tokenAddress: { type: "string", example: "0x4200000000000000000000000000000000000006" },
                     tradeSizeUsd: { type: "number", minimum: 1, maximum: 10000000, default: 1000 },
-                    chain: { type: "string", enum: ["base", "base-sepolia"], default: "base" },
+                    chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS], default: "base" },
                   },
                 },
               },
@@ -2348,7 +2349,7 @@ export function buildOpenApiSpec(config: AppConfig) {
                   required: ["tokenAddress"],
                   properties: {
                     tokenAddress: { type: "string", example: "0x4200000000000000000000000000000000000006" },
-                    chain: { type: "string", enum: ["base", "base-sepolia"], default: "base" },
+                    chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS], default: "base" },
                   },
                 },
               },
@@ -2411,7 +2412,7 @@ export function buildOpenApiSpec(config: AppConfig) {
                   properties: {
                     tokenAddress: { type: "string", example: "0x4200000000000000000000000000000000000006" },
                     tradeSizeUsd: { type: "number", minimum: 100, maximum: 1000000, default: 5000, example: 5000 },
-                    chain: { type: "string", enum: ["base", "base-sepolia"], default: "base" },
+                    chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS], default: "base" },
                   },
                 },
               },

@@ -15,6 +15,15 @@
  *  - L6_THREAT_CONSENSUS: GoPlus token/address security flags
  */
 
+import { EVM_CHAIN_CONFIGS } from "./evm-chains.js";
+
+function dexScreenerSlugForChainId(chainId: number): string {
+  for (const cfg of Object.values(EVM_CHAIN_CONFIGS)) {
+    if (cfg.chainId === chainId) return cfg.dexScreenerSlug;
+  }
+  return "base";
+}
+
 export type ConsensusLayerId =
   | "L1_BYTECODE_VM"
   | "L2_PROXY_IMPL"
@@ -237,8 +246,9 @@ export async function fetchConsensusLayersIntel(
 
   let liquidityTelemetry: ConsensusLayersIntel["liquidityTelemetry"] = null;
   if (mktRaw && Array.isArray(mktRaw.pairs)) {
+    const expectedSlug = dexScreenerSlugForChainId(chainId);
     const basePairs = mktRaw.pairs.filter(
-      (p) => !p.chainId || p.chainId.toLowerCase() === "base"
+      (p) => !p.chainId || p.chainId.toLowerCase() === expectedSlug
     );
     layersSucceededSet.add("L4_MEV_LIQUIDITY");
     let totalLiquidityUsd = 0;
