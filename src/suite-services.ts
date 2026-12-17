@@ -509,6 +509,27 @@ export async function runTxFirewall(params: {
 
   const netMeta = EVM_CHAIN_CONFIGS[params.network];
   const client = makeClient(params.network, params.rpcUrl);
+  const trustedSpenderLabel = extractedSpender
+    ? (() => {
+        const lowerSpender = extractedSpender.toLowerCase();
+        const dexMatch = netMeta.v2Dexes.find((d) => d.router.toLowerCase() === lowerSpender);
+        if (dexMatch) return `${dexMatch.dex} (${netMeta.displayName})`;
+        if (lowerSpender === "0x000000000022d473030f116ddee9f6b43ac78ba3") return "Uniswap Permit2";
+        if (lowerSpender === "0x111111125421ca6dc452d289314280a0f8842a65") return "1inch Aggregation Router v6";
+        return null;
+      })()
+    : null;
+  const revertSavedGasUsdByChain: Record<string, number> = {
+    ethereum: 3.5,
+    bsc: 0.12,
+    avalanche: 0.08,
+    polygon: 0.03,
+    base: 0.35,
+    "base-sepolia": 0.35,
+    arbitrum: 0.25,
+    optimism: 0.25,
+  };
+  const revertSavedGasUsd = revertSavedGasUsdByChain[params.network] ?? 0.35;
 
   const [toIntel, spenderIntel, simOutcome] = await Promise.all([
     fetchWalletComplianceIntel(toAddr, netMeta.chainId),
@@ -548,8 +569,15 @@ export async function runTxFirewall(params: {
     reasons.push("setApprovalForAll(spender, true) grants full NFT/asset sweep authority.");
   }
   if (isUnlimitedApproval) {
-    score += 25;
-    reasons.push("Unlimited ERC-20 MAX_UINT256 approval requested; prefer exact swap amount.");
+    if (trustedSpenderLabel) {
+      score += 15;
+      reasons.push(
+        `Unlimited ERC-20 MAX_UINT256 approval to canonical router ${trustedSpenderLabel}; exact swap amount still recommended.`
+      );
+    } else {
+      score += 25;
+      reasons.push("Unlimited ERC-20 MAX_UINT256 approval requested; prefer exact swap amount.");
+    }
   }
   if (simOutcome.status === "WILL_REVERT") {
     score += 40;
@@ -567,13 +595,14 @@ export async function runTxFirewall(params: {
       selector: selectorHex ? `0x${selectorHex}` : null,
       signature: decodedFunction,
       extractedSpender,
+      trustedRouterMatch: trustedSpenderLabel,
       isUnlimitedApproval,
       isSetApprovalForAllTrue,
     },
     simulation: simOutcome,
     gasShield: {
       revertProbability: simOutcome.status === "WILL_REVERT" ? 0.99 : score >= 70 ? 0.8 : 0.05,
-      estimatedSavedGasUsd: simOutcome.status === "WILL_REVERT" ? 0.35 : 0.05,
+      estimatedSavedGasUsd: simOutcome.status === "WILL_REVERT" ? revertSavedGasUsd : 0.05,
       blockFailedExecution: simOutcome.status === "WILL_REVERT" || recommendedAction === "BLOCK",
     },
     reasons,
@@ -3251,25 +3280,43 @@ export async function runArbSpreadScanner(params: {
     Math.round((grossSpreadBps - estimatedDexFeesBps - estimatedSlippageBps) * 100) / 100;
   const estimatedGrossProfitUsd =
     Math.round(((grossSpreadBps / 10_000) * params.tradeSizeUsd) * 100) / 100;
+  const estimatedGasUsdByChain: Record<string, number> = {
+    ethereum: 3.5,
+    bsc: 0.12,
+    avalanche: 0.08,
+    polygon: 0.03,
+    base: ARB_ESTIMATED_GAS_USD,
+    "base-sepolia": ARB_ESTIMATED_GAS_USD,
+    arbitrum: 0.02,
+    optimism: 0.02,
+  };
+  const estimatedGasUsd = estimatedGasUsdByChain[params.network] ?? ARB_ESTIMATED_GAS_USD;
   const estimatedNetProfitUsd =
-    Math.round((((estimatedNetSpreadBps / 10_000) * params.tradeSizeUsd) - ARB_ESTIMATED_GAS_USD) * 100) / 100;
+    Math.round((((estimatedNetSpreadBps / 10_000) * params.tradeSizeUsd) - estimatedGasUsd) * 100) / 100;
   const actionable = validPools.length >= 2 && estimatedNetProfitUsd > 0.05;
 
+  const isBaseChain = params.network === "base" || params.network === "base-sepolia";
+  const chainRouters: Record<string, string> = isBaseChain
+    ? { ...ARB_WHITELISTED_ROUTERS }
+    : Object.fromEntries(netMeta.v2Dexes.map((d) => [d.dex, d.router]));
+
   const executionBlueprint = {
-    executorContract: params.arbExecutorAddress,
-    status: params.arbExecutorAddress ? ("LIVE" as const) : ("DEPLOY_READY" as const),
-    flashloanProvider: "Morpho Blue (0% fee)" as const,
-    morphoAddress: MORPHO_BLUE_BASE,
+    executorContract: isBaseChain ? params.arbExecutorAddress : null,
+    status: isBaseChain && params.arbExecutorAddress ? ("LIVE" as const) : ("DEPLOY_READY" as const),
+    flashloanProvider: isBaseChain ? ("Morpho Blue (0% fee)" as const) : ("Aave V3 / Chain-Native" as const),
+    morphoAddress: isBaseChain ? MORPHO_BLUE_BASE : null,
+    estimatedGasUsd,
     protocolFeeBps: params.arbProtocolFeeBps,
     callerShareBps: 10_000 - params.arbProtocolFeeBps,
     entrypoint: ARB_ENTRYPOINT,
-    whitelistedRouters: { ...ARB_WHITELISTED_ROUTERS },
-    verifiedSources: params.arbExecutorAddress
-      ? {
-          sourcify: `https://repo.sourcify.dev/8453/${params.arbExecutorAddress}`,
-          blockscout: `https://base.blockscout.com/address/${params.arbExecutorAddress}`,
-        }
-      : null,
+    whitelistedRouters: chainRouters,
+    verifiedSources:
+      isBaseChain && params.arbExecutorAddress
+        ? {
+            sourcify: `https://repo.sourcify.dev/8453/${params.arbExecutorAddress}`,
+            blockscout: `https://base.blockscout.com/address/${params.arbExecutorAddress}`,
+          }
+        : null,
     simulateEndpoint: "/api/v1/arb-simulate",
   };
 
