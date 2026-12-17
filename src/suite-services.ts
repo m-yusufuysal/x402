@@ -1320,15 +1320,66 @@ export async function runBaseGasOracle(params: {
   const maxPriorityFeePerGasWei = fees?.maxPriorityFeePerGas ?? 1_000_000n;
   const toGwei = (wei: bigint) => Number((Number(wei) / 1e9).toFixed(6));
 
-  const ethUsdRef = 2500;
-  const estTransferUsd = Number((((Number(maxFeePerGasWei) * 65_000) / 1e18) * ethUsdRef).toFixed(6));
-  const estSwapUsd = Number((((Number(maxFeePerGasWei) * 185_000) / 1e18) * ethUsdRef).toFixed(6));
+  const fallbackNativeUsdBySymbol: Record<string, number> = {
+    ETH: 2500,
+    BNB: 600,
+    POL: 0.35,
+    AVAX: 22,
+  };
+  const llamaNativeIdBySymbol: Record<string, string> = {
+    ETH: "coingecko:ethereum",
+    BNB: "coingecko:binancecoin",
+    POL: "coingecko:matic-network",
+    AVAX: "coingecko:avalanche-2",
+  };
+  let nativeUsdRef = fallbackNativeUsdBySymbol[netMeta.nativeSymbol] ?? 2500;
+  try {
+    const llamaId = llamaNativeIdBySymbol[netMeta.nativeSymbol];
+    if (llamaId) {
+      const pRes = await fetch(`https://coins.llama.fi/prices/current/${encodeURIComponent(llamaId)}`, {
+        signal: AbortSignal.timeout(2_000),
+      });
+      if (pRes.ok) {
+        const pJson = (await pRes.json()) as { coins?: Record<string, { price?: number }> };
+        const livePx = pJson.coins?.[llamaId]?.price;
+        if (typeof livePx === "number" && Number.isFinite(livePx) && livePx > 0) {
+          nativeUsdRef = livePx;
+        }
+      }
+    }
+  } catch {
+    // Use per-symbol reference fallback when DefiLlama is unreachable
+  }
+
+  const estTransferUsd = Number((((Number(maxFeePerGasWei) * 65_000) / 1e18) * nativeUsdRef).toFixed(6));
+  const estSwapUsd = Number((((Number(maxFeePerGasWei) * 185_000) / 1e18) * nativeUsdRef).toFixed(6));
+
+  const baseFeeGwei = toGwei(baseFeeWei);
+  const isL2Chain =
+    params.network === "base" ||
+    params.network === "base-sepolia" ||
+    params.network === "arbitrum" ||
+    params.network === "optimism";
+  const congestionLevel = isL2Chain
+    ? baseFeeGwei > 0.5
+      ? "HIGH"
+      : baseFeeGwei > 0.05
+        ? "MODERATE"
+        : "LOW"
+    : baseFeeGwei > 40
+      ? "HIGH"
+      : baseFeeGwei > 12
+        ? "MODERATE"
+        : "LOW";
 
   const corePayload = {
     tier: "base-gas-oracle" as const,
     network: {
       chain: params.network,
       chainId: netMeta.chainId,
+      displayName: netMeta.displayName,
+      nativeSymbol: netMeta.nativeSymbol,
+      nativePriceUsd: Number(nativeUsdRef.toFixed(4)),
       latestBlockNumber: block ? Number(block.number) : null,
       blockTimestamp: block ? Number(block.timestamp) : null,
     },
@@ -1336,12 +1387,12 @@ export async function runBaseGasOracle(params: {
       gasPriceWei: gasPriceWei.toString(),
       gasPriceGwei: toGwei(gasPriceWei),
       baseFeePerGasWei: baseFeeWei.toString(),
-      baseFeePerGasGwei: toGwei(baseFeeWei),
+      baseFeePerGasGwei: baseFeeGwei,
       recommendedMaxFeePerGasWei: maxFeePerGasWei.toString(),
       recommendedMaxFeePerGasGwei: toGwei(maxFeePerGasWei),
       recommendedPriorityFeeWei: maxPriorityFeePerGasWei.toString(),
       recommendedPriorityFeeGwei: toGwei(maxPriorityFeePerGasWei),
-      congestionLevel: toGwei(baseFeeWei) > 0.5 ? "HIGH" : toGwei(baseFeeWei) > 0.05 ? "MODERATE" : "LOW",
+      congestionLevel,
     },
     estimatedTxCostUsd: {
       erc20Transfer65kGas: estTransferUsd,
@@ -1359,7 +1410,7 @@ export async function runBaseGasOracle(params: {
     ownerJustification: {
       costUsd: params.priceUsd,
       protectedAgainst: ["overpaying-base-gas", "stuck-underpriced-tx"],
-      humanReadableReason: `Paid ${params.priceUsd} for live Base EIP-1559 gas quote (baseFee: ${toGwei(baseFeeWei)} gwei, congestion: ${corePayload.gas.congestionLevel}).`,
+      humanReadableReason: `Paid ${params.priceUsd} for live ${netMeta.displayName} EIP-1559 gas quote (baseFee: ${baseFeeGwei} gwei, congestion: ${corePayload.gas.congestionLevel}, ${netMeta.nativeSymbol}: $${Number(nativeUsdRef.toFixed(2))}).`,
       attestationRef: payloadHash,
     },
     billing: {

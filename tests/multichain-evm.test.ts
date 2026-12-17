@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
+import { CANONICAL_EVM_TOKENS, checkLookalike } from "../src/detective.js";
 import {
   EVM_CHAIN_ALIASES,
   EVM_CHAIN_CONFIGS,
@@ -280,6 +281,86 @@ describe("Multi-Chain EVM Support (7 Mainnets + Base Sepolia + Solana)", () => {
     const chainEnum = auditTool?.inputSchema?.properties?.chain?.enum ?? [];
     for (const mainnet of SUPPORTED_EVM_MAINNETS) {
       expect(chainEnum, `audit_token_risk chain.enum must include "${mainnet}"`).toContain(mainnet);
+    }
+  });
+
+  it("5. provides valid V2 DEX factory/router configs & per-chain canonical lookalike protection across all 7 EVM mainnets", () => {
+    for (const mainnet of SUPPORTED_EVM_MAINNETS) {
+      const cfg = EVM_CHAIN_CONFIGS[mainnet];
+      expect(cfg.v2Dexes.length, `${mainnet} must have >=1 V2 DEX for buy/sell simulation`).toBeGreaterThanOrEqual(1);
+      for (const dex of cfg.v2Dexes) {
+        expect(dex.factory).toMatch(/^0x[a-fA-F0-9]{40}$/);
+        expect(dex.router).toMatch(/^0x[a-fA-F0-9]{40}$/);
+      }
+
+      const canonicalUsdc = checkLookalike("USDC", cfg.usdcAddress, mainnet);
+      expect(canonicalUsdc.status, `${mainnet} canonical USDC must match`).toBe("CANONICAL_MATCH");
+
+      const fakeUsdc = checkLookalike("USDC", SAMPLE_CONTRACT, mainnet);
+      expect(fakeUsdc.status, `${mainnet} fake USDC must flag LOOKALIKE_SYMBOL`).toBe("LOOKALIKE_SYMBOL");
+      expect(fakeUsdc.canonicalAddress?.toLowerCase()).toBe(cfg.usdcAddress.toLowerCase());
+
+      expect(CANONICAL_EVM_TOKENS[mainnet]?.length ?? 0).toBeGreaterThanOrEqual(5);
+    }
+  });
+
+  it("6. POST /api/v1/base-gas-oracle uses chain-specific nativeSymbol (BNB/POL/AVAX) and realistic USD pricing", async () => {
+    const originalFetch = globalThis.fetch.bind(globalThis);
+    const mockFetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.startsWith(baseUrl)) return originalFetch(input, init);
+      if (url.startsWith("https://coins.llama.fi/prices/current/")) {
+        return new Response(
+          JSON.stringify({
+            coins: {
+              "coingecko:binancecoin": { price: 600 },
+              "coingecko:matic-network": { price: 0.4 },
+              "coingecko:avalanche-2": { price: 25 },
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : {};
+      const method = body.method as string;
+      if (method === "eth_getBlockByNumber") {
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: body.id ?? 1, result: { number: "0x100", timestamp: "0x67000000", baseFeePerGas: "0x3b9aca00" } }), // 1 gwei
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (method === "eth_gasPrice" || method === "eth_maxPriorityFeePerGas") {
+        return new Response(
+          JSON.stringify({ jsonrpc: "2.0", id: body.id ?? 1, result: "0x3b9aca00" }), // 1 gwei
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id ?? 1, result: "0x1" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
+    try {
+      const polyRes = await fetch(`${baseUrl}/api/v1/base-gas-oracle`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-API-Key": apiKey },
+        body: JSON.stringify({ chain: "polygon" }),
+      });
+      expect(polyRes.status).toBe(200);
+      const polyJson = (await polyRes.json()) as {
+        network: { chain: string; nativeSymbol: string; nativePriceUsd: number };
+        gas: { congestionLevel: string };
+        estimatedTxCostUsd: { dexSwap185kGas: number };
+      };
+      expect(polyJson.network.chain).toBe("polygon");
+      expect(polyJson.network.nativeSymbol).toBe("POL");
+      expect(polyJson.network.nativePriceUsd).toBe(0.4);
+      expect(polyJson.gas.congestionLevel).toBe("LOW");
+      // 185,000 gas * ~1-2 gwei * $0.40 POL is < $0.001 (NOT ~$0.50 from old $2500 ETH hardcode)
+      expect(polyJson.estimatedTxCostUsd.dexSwap185kGas).toBeLessThan(0.01);
+    } finally {
+      mockFetch.mockRestore();
     }
   });
 });

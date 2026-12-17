@@ -104,6 +104,11 @@ const AERODROME_ROUTER_ABI = parseAbi([
   "function swapExactTokensForETHSupportingFeeOnTransferTokens(uint256 amountIn, uint256 amountOutMin, (address from, address to, bool stable, address factory)[] routes, address to, uint256 deadline)",
 ]);
 
+const TRADERJOE_V1_ROUTER_ABI = parseAbi([
+  "function swapExactAVAXForTokensSupportingFeeOnTransferTokens(uint256 amountOutMin, address[] path, address to, uint256 deadline) payable",
+  "function swapExactTokensForAVAXSupportingFeeOnTransferTokens(uint256 amountIn, uint256 amountOutMin, address[] path, address to, uint256 deadline)",
+]);
+
 const ERC20_APPROVE_ABI = parseAbi([
   "function approve(address spender, uint256 amount) returns (bool)",
 ]);
@@ -332,11 +337,17 @@ interface SimulateCallResult {
 }
 
 async function ethSimulateV1(
-  calls: Array<Record<string, unknown>>
+  calls: Array<Record<string, unknown>>,
+  network: SupportedEvmChain = "base"
 ): Promise<SimulateCallResult[] | null> {
   const overrides: Record<string, { balance: string }> = {};
-  overrides[SIMULATOR_ACCOUNT] = { balance: "0xde0b6b3a7640000" }; // 1 ETH
-  for (const url of SIMULATE_RPC_URLS) {
+  overrides[SIMULATOR_ACCOUNT] = { balance: "0xde0b6b3a7640000" }; // 1 native coin (ETH/BNB/POL/AVAX)
+  const rpcUrls = getRpcPoolForChain(
+    network,
+    undefined,
+    network === "base" ? ["https://base.drpc.org"] : []
+  );
+  for (const url of rpcUrls) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8_000);
     try {
@@ -396,7 +407,10 @@ function transferAmountTo(
 export async function simulateBuySell(params: {
   tokenAddress: Address;
   pool: LiquidityPoolSignal;
+  network?: SupportedEvmChain;
 }): Promise<BuySellSimulation> {
+  const network: SupportedEvmChain = params.network ?? "base";
+  const netMeta = EVM_CHAIN_CONFIGS[network];
   const base: BuySellSimulation = {
     status: "UNAVAILABLE",
     dex: params.pool.dex,
@@ -407,48 +421,65 @@ export async function simulateBuySell(params: {
     effectiveSellTaxPercent: null,
     detail: "",
   };
-  const isAerodrome = params.pool.dex === "aerodrome-v2";
-  const router = isAerodrome ? AERODROME_V2_BASE_ROUTER : UNISWAP_V2_BASE_ROUTER;
+  const dexSpec = netMeta.v2Dexes.find((d) => d.dex === params.pool.dex);
+  const style = dexSpec?.style ?? (params.pool.dex === "aerodrome-v2" ? "aerodrome-v2" : "uniswap-v2");
+  const router =
+    dexSpec?.router ??
+    (style === "aerodrome-v2" ? AERODROME_V2_BASE_ROUTER : UNISWAP_V2_BASE_ROUTER);
+  const factory =
+    dexSpec?.factory ??
+    (style === "aerodrome-v2" ? AERODROME_V2_BASE_FACTORY : UNISWAP_V2_BASE_FACTORY);
+  const wrappedNative = netMeta.wrappedNativeAddress;
   const deadline = BigInt(Math.floor(Date.now() / 1000) + 3600);
-  const buyData = isAerodrome
-    ? encodeFunctionData({
-        abi: AERODROME_ROUTER_ABI,
-        functionName: "swapExactETHForTokensSupportingFeeOnTransferTokens",
-        args: [
-          0n,
-          [
-            {
-              from: BASE_WETH_ADDRESS,
-              to: params.tokenAddress,
-              stable: false,
-              factory: AERODROME_V2_BASE_FACTORY,
-            },
+  const buyData =
+    style === "aerodrome-v2"
+      ? encodeFunctionData({
+          abi: AERODROME_ROUTER_ABI,
+          functionName: "swapExactETHForTokensSupportingFeeOnTransferTokens",
+          args: [
+            0n,
+            [
+              {
+                from: wrappedNative,
+                to: params.tokenAddress,
+                stable: false,
+                factory,
+              },
+            ],
+            SIMULATOR_ACCOUNT,
+            deadline,
           ],
-          SIMULATOR_ACCOUNT,
-          deadline,
-        ],
-      })
-    : encodeFunctionData({
-        abi: UNISWAP_V2_ROUTER_ABI,
-        functionName: "swapExactETHForTokensSupportingFeeOnTransferTokens",
-        args: [0n, [BASE_WETH_ADDRESS, params.tokenAddress], SIMULATOR_ACCOUNT, deadline],
-      });
+        })
+      : style === "traderjoe-v1"
+        ? encodeFunctionData({
+            abi: TRADERJOE_V1_ROUTER_ABI,
+            functionName: "swapExactAVAXForTokensSupportingFeeOnTransferTokens",
+            args: [0n, [wrappedNative, params.tokenAddress], SIMULATOR_ACCOUNT, deadline],
+          })
+        : encodeFunctionData({
+            abi: UNISWAP_V2_ROUTER_ABI,
+            functionName: "swapExactETHForTokensSupportingFeeOnTransferTokens",
+            args: [0n, [wrappedNative, params.tokenAddress], SIMULATOR_ACCOUNT, deadline],
+          });
   const buyCall = {
     from: SIMULATOR_ACCOUNT,
     to: router,
-    value: "0x38d7ea4c68000", // 0.001 ETH
+    value: "0x38d7ea4c68000", // 0.001 native coin
     data: buyData,
   };
 
-  const phase1 = await ethSimulateV1([buyCall]);
+  const phase1 = await ethSimulateV1([buyCall], network);
   if (!phase1 || phase1.length < 1) {
-    return { ...base, detail: "eth_simulateV1 unavailable on all Base RPC fallbacks; buy/sell not measured." };
+    return {
+      ...base,
+      detail: `eth_simulateV1 unavailable on ${netMeta.displayName} RPC fallbacks; buy/sell not measured.`,
+    };
   }
   if (phase1[0].status !== "0x1") {
     return {
       ...base,
       status: "BUY_REVERTED",
-      detail: `Simulated 0.001 ETH buy through ${params.pool.dex} router reverted${phase1[0].error?.message ? `: ${phase1[0].error.message.slice(0, 160)}` : ""}.`,
+      detail: `Simulated 0.001 ${netMeta.nativeSymbol} buy through ${params.pool.dex} router on ${netMeta.displayName} reverted${phase1[0].error?.message ? `: ${phase1[0].error.message.slice(0, 160)}` : ""}.`,
     };
   }
   const received = transferAmountTo(phase1[0].logs, params.tokenAddress, SIMULATOR_ACCOUNT);
@@ -469,33 +500,40 @@ export async function simulateBuySell(params: {
       args: [router, received],
     }),
   };
-  const sellData = isAerodrome
-    ? encodeFunctionData({
-        abi: AERODROME_ROUTER_ABI,
-        functionName: "swapExactTokensForETHSupportingFeeOnTransferTokens",
-        args: [
-          received,
-          0n,
-          [
-            {
-              from: params.tokenAddress,
-              to: BASE_WETH_ADDRESS,
-              stable: false,
-              factory: AERODROME_V2_BASE_FACTORY,
-            },
+  const sellData =
+    style === "aerodrome-v2"
+      ? encodeFunctionData({
+          abi: AERODROME_ROUTER_ABI,
+          functionName: "swapExactTokensForETHSupportingFeeOnTransferTokens",
+          args: [
+            received,
+            0n,
+            [
+              {
+                from: params.tokenAddress,
+                to: wrappedNative,
+                stable: false,
+                factory,
+              },
+            ],
+            SIMULATOR_ACCOUNT,
+            deadline,
           ],
-          SIMULATOR_ACCOUNT,
-          deadline,
-        ],
-      })
-    : encodeFunctionData({
-        abi: UNISWAP_V2_ROUTER_ABI,
-        functionName: "swapExactTokensForETHSupportingFeeOnTransferTokens",
-        args: [received, 0n, [params.tokenAddress, BASE_WETH_ADDRESS], SIMULATOR_ACCOUNT, deadline],
-      });
+        })
+      : style === "traderjoe-v1"
+        ? encodeFunctionData({
+            abi: TRADERJOE_V1_ROUTER_ABI,
+            functionName: "swapExactTokensForAVAXSupportingFeeOnTransferTokens",
+            args: [received, 0n, [params.tokenAddress, wrappedNative], SIMULATOR_ACCOUNT, deadline],
+          })
+        : encodeFunctionData({
+            abi: UNISWAP_V2_ROUTER_ABI,
+            functionName: "swapExactTokensForETHSupportingFeeOnTransferTokens",
+            args: [received, 0n, [params.tokenAddress, wrappedNative], SIMULATOR_ACCOUNT, deadline],
+          });
   const sellCall = { from: SIMULATOR_ACCOUNT, to: router, data: sellData };
 
-  const phase2 = await ethSimulateV1([buyCall, approveCall, sellCall]);
+  const phase2 = await ethSimulateV1([buyCall, approveCall, sellCall], network);
   if (!phase2 || phase2.length < 3) {
     return {
       ...base,
@@ -672,95 +710,63 @@ export function createViemChainInspector(
       }
 
       const netMeta = EVM_CHAIN_CONFIGS[network];
-      const quotes: Array<{ symbol: "WETH" | "USDC"; address: Address }> = [
-        { symbol: "WETH", address: netMeta.wrappedNativeAddress },
+      const quotes: Array<{ symbol: LiquidityPoolSignal["quoteSymbol"]; address: Address }> = [
+        { symbol: netMeta.wrappedNativeSymbol, address: netMeta.wrappedNativeAddress },
         { symbol: "USDC", address: netMeta.usdcAddress },
       ];
 
-      // 1. Check Uniswap V2 & Aerodrome V2 pools on Base Mainnet (on other EVM chains, DexScreener/GoPlus/Honeypot.is provide pool telemetry)
+      // 1. Check canonical V2 DEX pools across all 7 EVM mainnets
       const poolChecks: Array<Promise<LiquidityPoolSignal | null>> = [];
-      for (const quote of network === "base" ? quotes : []) {
+      for (const quote of netMeta.v2Dexes.length > 0 ? quotes : []) {
         if (quote.address.toLowerCase() === address.toLowerCase()) continue;
 
-        // Uniswap V2
-        poolChecks.push(
-          (async () => {
-            const pairAddr = await safeRead(() =>
-              client.readContract({
-                address: UNISWAP_V2_BASE_FACTORY,
-                abi: UNISWAP_V2_FACTORY_ABI,
-                functionName: "getPair",
-                args: [address, quote.address],
-              })
-            );
-            if (!pairAddr || pairAddr.toLowerCase() === ZERO_ADDRESS) return null;
-            const [token0, reserves] = await Promise.all([
-              safeRead(() =>
-                client.readContract({ address: pairAddr, abi: V2_PAIR_ABI, functionName: "token0" })
-              ),
-              safeRead(() =>
-                client.readContract({
-                  address: pairAddr,
-                  abi: V2_PAIR_ABI,
-                  functionName: "getReserves",
-                })
-              ),
-            ]);
-            if (!token0 || !reserves) return null;
-            const isToken0 = token0.toLowerCase() === address.toLowerCase();
-            const tokenReserve = isToken0 ? reserves[0] : reserves[1];
-            const quoteReserve = isToken0 ? reserves[1] : reserves[0];
-            return {
-              dex: "uniswap-v2" as const,
-              pairAddress: getAddress(pairAddr),
-              quoteSymbol: quote.symbol,
-              quoteAddress: quote.address,
-              tokenReserveRaw: tokenReserve.toString(),
-              quoteReserveRaw: quoteReserve.toString(),
-              hasLiquidity: tokenReserve > 0n && quoteReserve > 0n,
-            };
-          })()
-        );
-
-        // Aerodrome V2 (volatile pool)
-        poolChecks.push(
-          (async () => {
-            const pairAddr = await safeRead(() =>
-              client.readContract({
-                address: AERODROME_V2_BASE_FACTORY,
-                abi: AERODROME_FACTORY_ABI,
-                functionName: "getPool",
-                args: [address, quote.address, false],
-              })
-            );
-            if (!pairAddr || pairAddr.toLowerCase() === ZERO_ADDRESS) return null;
-            const [token0, reserves] = await Promise.all([
-              safeRead(() =>
-                client.readContract({ address: pairAddr, abi: V2_PAIR_ABI, functionName: "token0" })
-              ),
-              safeRead(() =>
-                client.readContract({
-                  address: pairAddr,
-                  abi: V2_PAIR_ABI,
-                  functionName: "getReserves",
-                })
-              ),
-            ]);
-            if (!token0 || !reserves) return null;
-            const isToken0 = token0.toLowerCase() === address.toLowerCase();
-            const tokenReserve = isToken0 ? reserves[0] : reserves[1];
-            const quoteReserve = isToken0 ? reserves[1] : reserves[0];
-            return {
-              dex: "aerodrome-v2" as const,
-              pairAddress: getAddress(pairAddr),
-              quoteSymbol: quote.symbol,
-              quoteAddress: quote.address,
-              tokenReserveRaw: tokenReserve.toString(),
-              quoteReserveRaw: quoteReserve.toString(),
-              hasLiquidity: tokenReserve > 0n && quoteReserve > 0n,
-            };
-          })()
-        );
+        for (const dexSpec of netMeta.v2Dexes) {
+          poolChecks.push(
+            (async () => {
+              const pairAddr = await safeRead(() =>
+                dexSpec.style === "aerodrome-v2"
+                  ? client.readContract({
+                      address: dexSpec.factory,
+                      abi: AERODROME_FACTORY_ABI,
+                      functionName: "getPool",
+                      args: [address, quote.address, false],
+                    })
+                  : client.readContract({
+                      address: dexSpec.factory,
+                      abi: UNISWAP_V2_FACTORY_ABI,
+                      functionName: "getPair",
+                      args: [address, quote.address],
+                    })
+              );
+              if (!pairAddr || pairAddr.toLowerCase() === ZERO_ADDRESS) return null;
+              const [token0, reserves] = await Promise.all([
+                safeRead(() =>
+                  client.readContract({ address: pairAddr, abi: V2_PAIR_ABI, functionName: "token0" })
+                ),
+                safeRead(() =>
+                  client.readContract({
+                    address: pairAddr,
+                    abi: V2_PAIR_ABI,
+                    functionName: "getReserves",
+                  })
+                ),
+              ]);
+              if (!token0 || !reserves) return null;
+              const isToken0 = token0.toLowerCase() === address.toLowerCase();
+              const tokenReserve = isToken0 ? reserves[0] : reserves[1];
+              const quoteReserve = isToken0 ? reserves[1] : reserves[0];
+              return {
+                dex: dexSpec.dex,
+                pairAddress: getAddress(pairAddr),
+                quoteSymbol: quote.symbol,
+                quoteAddress: quote.address,
+                tokenReserveRaw: tokenReserve.toString(),
+                quoteReserveRaw: quoteReserve.toString(),
+                hasLiquidity: tokenReserve > 0n && quoteReserve > 0n,
+              };
+            })()
+          );
+        }
       }
 
       // 2. Owner & Burned supply concentration
@@ -831,11 +837,11 @@ export function createViemChainInspector(
         }
       }
 
-      // 4. Real buy->sell simulation on the deepest WETH-quoted V2 pool.
+      // 4. Real buy->sell simulation on the deepest wrapped-native-quoted V2 pool across all 7 EVM mainnets.
       const wethPool =
-        liquidityPools.find((p) => p.hasLiquidity && p.quoteSymbol === "WETH") ?? null;
+        liquidityPools.find((p) => p.hasLiquidity && p.quoteSymbol === netMeta.wrappedNativeSymbol) ?? null;
       const buySellSimulation: BuySellSimulation = wethPool
-        ? await simulateBuySell({ tokenAddress: address, pool: wethPool })
+        ? await simulateBuySell({ tokenAddress: address, pool: wethPool, network })
         : {
             status: "NO_ACTIVE_POOL",
             dex: null,
@@ -844,8 +850,7 @@ export function createViemChainInspector(
             tokensReceivedRaw: null,
             tokensDeliveredToPairRaw: null,
             effectiveSellTaxPercent: null,
-            detail:
-              "No active WETH-quoted Uniswap V2 / Aerodrome classic pool; buy/sell simulation not measured (may trade on V3/CLMM or be illiquid).",
+            detail: `No active ${netMeta.wrappedNativeSymbol}-quoted V2 classic pool on ${netMeta.displayName}; buy/sell simulation not measured (may trade on V3/CLMM or be illiquid).`,
           };
 
       return {
@@ -1331,7 +1336,8 @@ export async function auditContractRisk(params: {
   }
 
   const checkedAt = new Date().toISOString();
-  const lookalikeCheck = checkLookalike(snapshot.symbol, checksummed);
+  const chainDisplayName = EVM_CHAIN_CONFIGS[params.network].displayName;
+  const lookalikeCheck = checkLookalike(snapshot.symbol, checksummed, params.network);
   if (lookalikeCheck.status === "LOOKALIKE_SYMBOL") {
     riskScore += 45;
     findings.push({
@@ -1339,10 +1345,10 @@ export async function auditContractRisk(params: {
       severity: "CRITICAL",
       category: "LOOKALIKE",
       title: `Symbol ${snapshot.symbol} impersonates canonical ${lookalikeCheck.canonicalName} at a different address`,
-      detail: `This contract uses the symbol ${snapshot.symbol}, whose canonical Base deployment is ${lookalikeCheck.canonicalAddress}. This address (${checksummed}) is not that contract.`,
+      detail: `This contract uses the symbol ${snapshot.symbol}, whose canonical ${chainDisplayName} deployment is ${lookalikeCheck.canonicalAddress}. This address (${checksummed}) is not that contract.`,
       scoreImpact: 45,
       evidence: [
-        ev("erc20.symbol", snapshot.symbol, "Base RPC symbol() call", checkedAt),
+        ev("erc20.symbol", snapshot.symbol, `${chainDisplayName} RPC symbol() call`, checkedAt),
         ev("canonical.address", lookalikeCheck.canonicalAddress, "BaseGuard canonical-token registry (on-chain symbol verification)", checkedAt),
         ev("target.address", checksummed, "Audit request", checkedAt),
       ],
@@ -1352,8 +1358,8 @@ export async function auditContractRisk(params: {
       id: "CANONICAL_TOKEN_MATCH",
       severity: "INFO",
       category: "LOOKALIKE",
-      title: `Canonical Base deployment of ${snapshot.symbol}`,
-      detail: `Address matches the canonical ${lookalikeCheck.canonicalName} deployment on Base; no lookalike impersonation.`,
+      title: `Canonical ${chainDisplayName} deployment of ${snapshot.symbol}`,
+      detail: `Address matches the canonical ${lookalikeCheck.canonicalName} deployment on ${chainDisplayName}; no lookalike impersonation.`,
       scoreImpact: 0,
       evidence: [
         ev("canonical.address", lookalikeCheck.canonicalAddress, "BaseGuard canonical-token registry (on-chain symbol verification)", checkedAt),
@@ -1900,8 +1906,8 @@ export async function auditDeepHoneypotRisk(params: {
     .slice(0, 5)
     .map((h) => h.address);
   const recentFunders =
-    params.network === "base" && funderTargets.length >= 2
-      ? await fetchRecentFunders(funderTargets)
+    !EVM_CHAIN_CONFIGS[params.network].isTestnet && funderTargets.length >= 2
+      ? await fetchRecentFunders(funderTargets, params.network)
       : null;
   const ownershipGraph = buildOwnershipGraph({
     tokenAddress: checksummed,

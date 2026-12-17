@@ -36,11 +36,13 @@ export function ev(
  * deliberately excluded so a symbol match at a different address is a real
  * impersonation signal, not a bridge false-positive.
  */
-export const CANONICAL_BASE_TOKENS: Array<{
+export interface CanonicalTokenEntry {
   symbol: string;
   name: string;
   address: string;
-}> = [
+}
+
+export const CANONICAL_BASE_TOKENS: CanonicalTokenEntry[] = [
   { symbol: "USDC", name: "USD Coin", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" },
   { symbol: "WETH", name: "Wrapped Ether", address: "0x4200000000000000000000000000000000000006" },
   { symbol: "cbETH", name: "Coinbase Wrapped Staked ETH", address: "0x2Ae3F1Ec7F1F5012CFEab0185bfc7aa3cf0DEc22" },
@@ -49,6 +51,58 @@ export const CANONICAL_BASE_TOKENS: Array<{
   { symbol: "EURC", name: "EURC", address: "0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42" },
   { symbol: "AERO", name: "Aerodrome Finance", address: "0x940181a94A35A4569E4529A3CDfB74e38FD98631" },
 ];
+
+export const CANONICAL_EVM_TOKENS: Readonly<Record<string, readonly CanonicalTokenEntry[]>> = {
+  base: CANONICAL_BASE_TOKENS,
+  ethereum: [
+    { symbol: "USDC", name: "USD Coin", address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" },
+    { symbol: "USDT", name: "Tether USD", address: "0xdAC17F958D2ee523a2206206994597C13D831ec7" },
+    { symbol: "WETH", name: "Wrapped Ether", address: "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2" },
+    { symbol: "WBTC", name: "Wrapped BTC", address: "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599" },
+    { symbol: "DAI", name: "Dai Stablecoin", address: "0x6B175474E89094C44Da98b954EedeAC495271d0F" },
+    { symbol: "LINK", name: "ChainLink Token", address: "0x514910771AF9Ca656af840dff83E8264EcF986CA" },
+    { symbol: "UNI", name: "Uniswap", address: "0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984" },
+  ],
+  bsc: [
+    { symbol: "USDC", name: "USD Coin (BSC)", address: "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d" },
+    { symbol: "USDT", name: "Tether USD (BSC)", address: "0x55d398326f99059fF775485246999027B3197955" },
+    { symbol: "WBNB", name: "Wrapped BNB", address: "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c" },
+    { symbol: "BTCB", name: "BTCB Token", address: "0x7130d2A12B9BCbFAe4f2634d864A1Ee1Ce3Ead9c" },
+    { symbol: "ETH", name: "Ethereum Token (BSC)", address: "0x2170Ed0880ac9A755fd29B2688956BD959F933F8" },
+    { symbol: "CAKE", name: "PancakeSwap Token", address: "0x0E09FaBB73Bd3Ade0a17ECC321fD13a19e81cE82" },
+  ],
+  arbitrum: [
+    { symbol: "USDC", name: "USD Coin (Arbitrum)", address: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831" },
+    { symbol: "USDT", name: "Tether USD (Arbitrum)", address: "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9" },
+    { symbol: "WETH", name: "Wrapped Ether", address: "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1" },
+    { symbol: "WBTC", name: "Wrapped BTC", address: "0x2f2a2543B76A4166549F7aaB2e75Bef0aefC5B0f" },
+    { symbol: "ARB", name: "Arbitrum", address: "0x912CE59144191C1204E64559FE8253a0e49E6548" },
+    { symbol: "DAI", name: "Dai Stablecoin", address: "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1" },
+  ],
+  polygon: [
+    { symbol: "USDC", name: "USD Coin (Polygon)", address: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359" },
+    { symbol: "USDT", name: "Tether USD (Polygon)", address: "0xc2132D05D31c914a87C6611C10748AEb04B58e8F" },
+    { symbol: "WPOL", name: "Wrapped POL", address: "0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270" },
+    { symbol: "WMATIC", name: "Wrapped POL", address: "0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270" },
+    { symbol: "WETH", name: "Wrapped Ether (PoS)", address: "0x7ceB23fD6bC0adD59E62ac25578270cFf1b9f619" },
+    { symbol: "WBTC", name: "Wrapped BTC (PoS)", address: "0x1BFD67037B42Cf73acF2047067bd4F2C47D9BfD6" },
+  ],
+  optimism: [
+    { symbol: "USDC", name: "USD Coin (Optimism)", address: "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85" },
+    { symbol: "USDT", name: "Tether USD (Optimism)", address: "0x94b008aA00579c1307B0EF2c4B9aD98a8ce58e58" },
+    { symbol: "WETH", name: "Wrapped Ether", address: "0x4200000000000000000000000000000000000006" },
+    { symbol: "OP", name: "Optimism", address: "0x4200000000000000000000000000000000000042" },
+    { symbol: "WBTC", name: "Wrapped BTC", address: "0x68f180fcCe6836688e9084f035309E29Bf0A2095" },
+    { symbol: "DAI", name: "Dai Stablecoin", address: "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1" },
+  ],
+  avalanche: [
+    { symbol: "USDC", name: "USD Coin (Avalanche)", address: "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E" },
+    { symbol: "USDT", name: "TetherToken (Avalanche)", address: "0x9702230A8Ea53601f5cD2dc00fDBc13d4dF4A8c7" },
+    { symbol: "WAVAX", name: "Wrapped AVAX", address: "0xB31f66AA3C1e785363F0875A1B74E27b85FD66c7" },
+    { symbol: "WETH.E", name: "Wrapped Ether (Avalanche)", address: "0x49D5c2BdFfac6CE2BFdB6640F4F80f226bc10bAB" },
+    { symbol: "BTC.B", name: "Bitcoin (Avalanche)", address: "0x152b9d0FdC40C096757F570A51E494bd4b943E50" },
+  ],
+};
 
 export interface LookalikeCheck {
   status: "CANONICAL_MATCH" | "LOOKALIKE_SYMBOL" | "NO_CANONICAL_SYMBOL" | "NOT_MEASURED";
@@ -63,12 +117,18 @@ function normalizeSymbol(symbol: string | null): string | null {
   return cleaned.length > 0 ? cleaned : null;
 }
 
-export function checkLookalike(symbol: string | null, address: string): LookalikeCheck {
+export function checkLookalike(
+  symbol: string | null,
+  address: string,
+  chain: string = "base"
+): LookalikeCheck {
   const normalized = normalizeSymbol(symbol);
   if (!normalized) {
     return { status: "NOT_MEASURED", symbol, canonicalAddress: null, canonicalName: null };
   }
-  const canonical = CANONICAL_BASE_TOKENS.find(
+  const chainKey = (chain || "base").trim().toLowerCase();
+  const registry = CANONICAL_EVM_TOKENS[chainKey] ?? [];
+  const canonical = registry.find(
     (t) => normalizeSymbol(t.symbol) === normalized
   );
   if (!canonical) {
@@ -121,7 +181,7 @@ export function applyCanonicalScoreCap(params: {
       severity: "INFO",
       title: `Canonical issuer token: rule score capped at ${params.cap} (uncapped ${params.score})`,
       detail:
-        "This is the verified canonical Base deployment of a known issuer token. Its proxy/upgrade/mint/pause/blacklist powers are disclosed issuer design, not anonymous-rug signals, so the aggregate rule score is capped while every individual finding above is retained. Residual issuer and upgrade risk remains; the cap is not a safety guarantee.",
+        "This is the verified canonical deployment of a known issuer token on its chain. Its proxy/upgrade/mint/pause/blacklist powers are disclosed issuer design, not anonymous-rug signals, so the aggregate rule score is capped while every individual finding above is retained. Residual issuer and upgrade risk remains; the cap is not a safety guarantee.",
       scoreImpact: params.cap - params.score,
       evidence: [
         ev("canonical.address", params.lookalike.canonicalAddress, "BaseGuard canonical-token registry (on-chain symbol verification)", params.checkedAt),

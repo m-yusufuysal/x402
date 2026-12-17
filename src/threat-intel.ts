@@ -15,13 +15,22 @@
  *  - L6_THREAT_CONSENSUS: GoPlus token/address security flags
  */
 
-import { EVM_CHAIN_CONFIGS } from "./evm-chains.js";
+import {
+  EVM_CHAIN_CONFIGS,
+  getRpcPoolForChain,
+  normalizeEvmChain,
+  type SupportedEvmChain,
+} from "./evm-chains.js";
 
-function dexScreenerSlugForChainId(chainId: number): string {
+function chainForChainId(chainId: number): SupportedEvmChain {
   for (const cfg of Object.values(EVM_CHAIN_CONFIGS)) {
-    if (cfg.chainId === chainId) return cfg.dexScreenerSlug;
+    if (cfg.chainId === chainId) return cfg.chain;
   }
   return "base";
+}
+
+function dexScreenerSlugForChainId(chainId: number): string {
+  return EVM_CHAIN_CONFIGS[chainForChainId(chainId)].dexScreenerSlug;
 }
 
 export type ConsensusLayerId =
@@ -351,7 +360,10 @@ export async function fetchConsensusLayersIntel(
         fetchWalletComplianceIntel(creatorAddress, chainId),
         // Blockscout counters 403 from datacenter IPs; the account nonce
         // (eth_getTransactionCount) is the same sent-tx count for an EOA.
-        baseRpcCall<string>("eth_getTransactionCount", [creatorAddress, "latest"]),
+        evmRpcCall<string>(chainForChainId(chainId), "eth_getTransactionCount", [
+          creatorAddress,
+          "latest",
+        ]),
       ]);
       if (creatorSec.layersSucceeded.length > 0) {
         layersSucceededSet.add("L5_DEPLOYER_GRAPH");
@@ -474,14 +486,17 @@ export async function fetchWalletComplianceIntel(
   };
 }
 
-const BASE_RPC_URLS = [
-  "https://base-rpc.publicnode.com",
-  "https://mainnet.base.org",
-  "https://base.drpc.org",
-];
-
-async function baseRpcCall<T>(method: string, params: unknown[]): Promise<T | null> {
-  for (const url of BASE_RPC_URLS) {
+async function evmRpcCall<T>(
+  chain: SupportedEvmChain,
+  method: string,
+  params: unknown[]
+): Promise<T | null> {
+  const rpcUrls = getRpcPoolForChain(
+    chain,
+    undefined,
+    chain === "base" ? ["https://base.drpc.org"] : []
+  );
+  for (const url of rpcUrls) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 6_000);
     try {
@@ -507,39 +522,44 @@ const TRANSFER_TOPIC =
   "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 /** ~28h of Base blocks; also the max eth_getLogs range on publicnode. */
 export const FUNDING_SAMPLE_BLOCKS = 50_000;
-const FUNDING_ASSETS = [
-  "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", // USDC
-  "0x4200000000000000000000000000000000000006", // WETH
-];
+
+function sampleBlocksForChain(chain: SupportedEvmChain): number {
+  return chain === "base" || chain === "arbitrum" || chain === "optimism"
+    ? FUNDING_SAMPLE_BLOCKS
+    : 10_000;
+}
 
 /**
- * Bounded 1-hop shared-funder sample via Base RPC eth_getLogs: senders of
- * recent incoming USDC/WETH transfers to each holder (max 6) over the last
- * ~50,000 blocks (~28h). Explorer APIs are not usable keyless from a
- * datacenter IP (Blockscout 403, Etherscan V2 free excludes Base, Routescan
- * has no Base — verified 2026-12-16), and public RPCs expose no native-ETH
- * trace filtering, so native funding is explicitly out of scope. Returns
- * null when any holder could not be measured, so the caller labels linkage
- * NOT_MEASURED instead of assuming independence.
+ * Bounded 1-hop shared-funder sample via EVM RPC eth_getLogs across any of
+ * the 7 supported EVM mainnets: senders of recent incoming USDC/wrapped-native
+ * transfers to each holder (max 6). Returns null when any holder could not be
+ * measured, so the caller labels linkage NOT_MEASURED instead of assuming
+ * independence.
  */
 export async function fetchRecentFunders(
-  addresses: string[]
+  addresses: string[],
+  chain: SupportedEvmChain | string = "base"
 ): Promise<Record<string, string[]> | null> {
+  const normalized = normalizeEvmChain(chain) ?? "base";
+  const cfg = EVM_CHAIN_CONFIGS[normalized];
+  if (!cfg || cfg.isTestnet) return null;
+
   const targets = Array.from(new Set(addresses.map((a) => a.toLowerCase()))).slice(0, 6);
   if (targets.length === 0) return null;
-  const headHex = await baseRpcCall<string>("eth_blockNumber", []);
+  const headHex = await evmRpcCall<string>(normalized, "eth_blockNumber", []);
   if (!headHex) return null;
   const head = parseInt(headHex, 16);
   if (!Number.isFinite(head)) return null;
-  const fromBlock = "0x" + Math.max(0, head - FUNDING_SAMPLE_BLOCKS).toString(16);
+  const fromBlock = "0x" + Math.max(0, head - sampleBlocksForChain(normalized)).toString(16);
   const toBlock = "0x" + head.toString(16);
+  const fundingAssets = [cfg.usdcAddress, cfg.wrappedNativeAddress];
 
   const results: Array<readonly [string, string[]] | null> = [];
   for (const addr of targets) {
     const funders = new Set<string>();
     let measured = true;
-    for (const asset of FUNDING_ASSETS) {
-      const logs = await baseRpcCall<Array<{ topics?: string[] }>>("eth_getLogs", [
+    for (const asset of fundingAssets) {
+      const logs = await evmRpcCall<Array<{ topics?: string[] }>>(normalized, "eth_getLogs", [
         {
           fromBlock,
           toBlock,

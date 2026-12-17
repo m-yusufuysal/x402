@@ -275,9 +275,15 @@ export interface RiskFinding {
 }
 
 export interface LiquidityPoolSignal {
-  dex: "uniswap-v2" | "aerodrome-v2";
+  dex:
+    | "uniswap-v2"
+    | "aerodrome-v2"
+    | "sushiswap-v2"
+    | "pancakeswap-v2"
+    | "quickswap-v2"
+    | "traderjoe-v1";
   pairAddress: string;
-  quoteSymbol: "WETH" | "USDC";
+  quoteSymbol: "WETH" | "WBNB" | "WPOL" | "WAVAX" | "USDC";
   quoteAddress: string;
   tokenReserveRaw: string;
   quoteReserveRaw: string;
