@@ -746,8 +746,11 @@ export function renderShell(params: {
         <small>x402</small>
       </a>
       <div class="nav-links">
-        <a href="/radar" style="color:var(--matrix-glow);font-weight:700;">Live Radar</a>
-        <a href="/credits" style="color:var(--caramel-gold);font-weight:700;">Prepaid Credits</a>
+        <a href="/radar?src=home-nav" style="color:var(--matrix-glow);font-weight:700;">Live Radar</a>
+        <a href="/credits?src=home-nav" style="color:var(--caramel-gold);font-weight:700;">$1 Starter Credits</a>
+        <a href="/status?src=home-nav">Status</a>
+        <a href="/ledger?src=home-nav">Ledger</a>
+        <a href="/verify-receipt?src=home-nav">Verify Receipt</a>
         <a href="/trading-bots">Agent Integration</a>
         <a href="/directory">Directory</a>
         <a href="/docs">Docs</a>
@@ -765,6 +768,8 @@ export function renderShell(params: {
     <footer>
       <div>BASEGUARD PRE-EXECUTION RISK &amp; GAS-SHIELD ENGINE // BASE MAINNET (8453)</div>
       <div>
+        <a href="/radar">radar</a> ·
+        <a href="/credits">credits</a> ·
         <a href="/security-audit">security-audit</a> ·
         <a href="/methodology">methodology</a> ·
         <a href="/llms-full.txt">llms-full.txt</a> ·
@@ -1056,6 +1061,14 @@ export function renderLandingHtml(
         <strong>Prepaid API Keys ($10/+5% · $25/+10% · $50/+15%)</strong> at <a href="/api/v1/credits/plans"><code>/api/v1/credits/plans</code></a> (audits &amp; data cover Base, EVM &amp; Solana).
       </p>
 
+      <div class="hero-cta-row" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:18px 0 22px;">
+        <a href="/radar?src=home-hero" style="display:inline-flex;align-items:center;gap:8px;padding:11px 18px;border-radius:8px;background:linear-gradient(135deg,#00704a,#00a862);color:#03110b;font-family:var(--font-mono);font-size:0.84rem;font-weight:800;border:1px solid var(--matrix-glow);text-decoration:none;">Open Live Alpha Radar &rarr;</a>
+        <a href="/credits?src=home-hero" style="display:inline-flex;align-items:center;gap:8px;padding:11px 18px;border-radius:8px;background:rgba(203,162,88,0.16);color:#f6d58c;font-family:var(--font-mono);font-size:0.84rem;font-weight:800;border:1px solid rgba(203,162,88,0.6);text-decoration:none;">$1.00 USDC Starter (500 calls, no subscription)</a>
+        <a href="/status?src=home-hero" style="display:inline-flex;align-items:center;gap:6px;padding:9px 13px;border-radius:8px;background:rgba(13,34,26,0.85);color:var(--mint-cream);font-family:var(--font-mono);font-size:0.78rem;font-weight:600;border:1px solid var(--border);text-decoration:none;">Live Status</a>
+        <a href="/ledger?src=home-hero" style="display:inline-flex;align-items:center;gap:6px;padding:9px 13px;border-radius:8px;background:rgba(13,34,26,0.85);color:var(--mint-cream);font-family:var(--font-mono);font-size:0.78rem;font-weight:600;border:1px solid var(--border);text-decoration:none;">Payment Ledger</a>
+        <a href="/verify-receipt?src=home-hero" style="display:inline-flex;align-items:center;gap:6px;padding:9px 13px;border-radius:8px;background:rgba(13,34,26,0.85);color:var(--mint-cream);font-family:var(--font-mono);font-size:0.78rem;font-weight:600;border:1px solid var(--border);text-decoration:none;">Verify Receipt</a>
+      </div>
+
       <div class="trust-badges">
         <a class="trust-badge" href="https://www.x402scan.com/server/8293a3eb-60f0-4a81-9045-d9138cc116b1" target="_blank" rel="noopener"><b>●</b> x402scan: 62/62 Verified (0 Errors)</a>
         <a class="trust-badge" href="https://glama.ai/mcp/connectors/xyz.baseguard/x402-token-risk-oracle" target="_blank" rel="noopener"><b>✓</b> ${CATALOG_REMOTE_MCP_TOOL_COUNT} Remote MCP Tools (Glama Live)</a>
@@ -1105,8 +1118,8 @@ export function renderLandingHtml(
         </div>
         <div class="flow-step">
           <div class="flow-num">Rail 03 // Prepaid API Key</div>
-          <h3>$10 / $25 / $50 Credit Packs</h3>
-          <p class="muted">No x402 wallet needed. Top up USDC on Base via <a href="/credits"><code>/credits</code></a> or <a href="/api/v1/credits/plans"><code>/api/v1/credits/plans</code></a> for an instant <code>bg_live_...</code> key (+5% / +10% / +15% bonus).</p>
+          <h3>$1 Starter &middot; $10 / $25 / $50 Packs</h3>
+          <p class="muted">No x402 wallet needed. Start with <strong>$1.00 USDC Starter (500 calls, no subscription)</strong> or bonus packs via <a href="/credits?src=home-hero"><code>/credits</code></a> or <a href="/api/v1/credits/plans"><code>/api/v1/credits/plans</code></a> for an instant <code>bg_live_...</code> key (+5% / +10% / +15% bonus).</p>
         </div>
         <div class="flow-step">
           <div class="flow-num">Rail 04 // Direct ETH &amp; Flashloan</div>

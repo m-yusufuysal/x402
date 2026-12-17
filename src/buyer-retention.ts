@@ -8,7 +8,7 @@ export type LoyaltyTier = "Bronze" | "Silver" | "Gold" | "Whale";
 
 export interface NextCallSuggestion {
   endpoint: string;
-  method: "POST";
+  method: "GET" | "POST";
   priceUsd: string;
   reason: string;
   exampleBody?: Record<string, unknown>;
@@ -184,16 +184,28 @@ const NEXT_CALL_GRAPH: Record<string, NextCallSuggestion[]> = {
   ],
   "/api/v1/solana-token-audit": [
     {
-      endpoint: "https://baseguard.xyz/api/v1/live-token-price",
+      endpoint: "https://baseguard.xyz/api/v1/pre-trade-bundle",
       method: "POST",
-      priceUsd: "$0.002",
-      reason: "Fetch live price and 24h volume after passing security audit.",
+      priceUsd: "$0.006",
+      reason: "4-in-1 pre-trade safety, liquidity & risk check in a single atomic call.",
+    },
+    {
+      endpoint: "https://baseguard.xyz/api/v1/smart-money-pnl",
+      method: "POST",
+      priceUsd: "$0.015",
+      reason: "Check deployer/top-holder wallet profitability & win-rate before sizing a position.",
     },
     {
       endpoint: "https://baseguard.xyz/api/v1/solana-newpairs-alpha",
       method: "POST",
       priceUsd: "$0.003",
-      reason: "Discover similar high-momentum Solana pairs with accumulation signals.",
+      reason: "Discover high-liquidity newly launched Solana pairs with accumulation signals.",
+    },
+    {
+      endpoint: "https://baseguard.xyz/api/v1/credits/plans",
+      method: "GET",
+      priceUsd: "$1.00 USDC",
+      reason: "$1.00 USDC starter — 500+ zero-signing-latency prepaid calls, no subscription.",
     },
   ],
   "/api/v1/pre-trade-bundle": [
@@ -666,12 +678,18 @@ function buildParametricNextCalls(
 
   const defaultBaseToken = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
   const defaultSolMint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+  const defaultSolWallet = "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin";
+  const wallet = typeof body.wallet === "string" && body.wallet.trim() ? body.wallet.trim() : "";
+  const isSolanaContext = cleanPath.includes("solana") || (Boolean(mint) && !addr.startsWith("0x"));
   const effectiveAddress = addr || defaultBaseToken;
   const effectiveMint = mint || defaultSolMint;
   const effectiveSymbol = symbol || "BTC";
   const effectiveQuery = query || (symbol ? `${symbol} crypto news` : "bitcoin");
 
   return baseCalls.map((call) => {
+    if (call.method === "GET") {
+      return { ...call };
+    }
     let exampleBody: Record<string, unknown>;
     if (
       call.endpoint.endsWith("/api/v1/token-risk-audit") ||
@@ -679,6 +697,13 @@ function buildParametricNextCalls(
       call.endpoint.endsWith("/api/v1/pre-trade-bundle")
     ) {
       exampleBody = { address: effectiveAddress, chain };
+    } else if (call.endpoint.endsWith("/api/v1/smart-money-pnl")) {
+      exampleBody = {
+        wallet: wallet || (isSolanaContext ? defaultSolWallet : effectiveAddress),
+        chain: isSolanaContext ? "solana" : chain,
+      };
+    } else if (call.endpoint.endsWith("/api/v1/solana-newpairs-alpha")) {
+      exampleBody = { minLiquidityUsd: 10000, limit: 5 };
     } else if (
       call.endpoint.endsWith("/api/v1/whale-flow-signal") ||
       call.endpoint.endsWith("/api/v1/dex-liquidity-quote") ||

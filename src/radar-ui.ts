@@ -38,12 +38,19 @@ export interface RadarCexArbRow {
   dataAgeMs: number;
 }
 
+export interface RadarLockedTeaser {
+  rank: number;
+  metricLabel: string;
+  metricValue: string;
+}
+
 export interface RadarCategoryPayload<T> {
   ok: boolean;
   items: T[];
   totalAvailable: number;
   lockedTopCount: number;
   lockedCount: number;
+  lockedTeasers?: RadarLockedTeaser[];
   dataAgeMs: number;
   fetchedAtMs?: number;
 }
@@ -236,6 +243,61 @@ export async function buildRadarFeed(params: {
   const polyAgeMs = Math.max(1, now - polyFetchedAtMs);
   const catAgeMs = Math.max(1, now - catFetchedAtMs);
 
+  const cexCategory = redactCategory(cexItems, cexOk, params.unlocked, cexAgeMs, cexFetchedAtMs);
+  const perpCategory = redactCategory(perpItems, perpOk, params.unlocked, perpAgeMs, perpFetchedAtMs);
+  const polyCategory = redactCategory(polyItems, polyOk, params.unlocked, polyAgeMs, polyFetchedAtMs);
+  const catCategory = redactCategory(catalystItems, catOk, params.unlocked, catAgeMs, catFetchedAtMs);
+
+  if (!params.unlocked) {
+    if (cexCategory.lockedTopCount > 0) {
+      cexCategory.lockedTeasers = cexItems
+        .slice(0, cexCategory.lockedTopCount)
+        .map((item, idx) => ({
+          rank: idx + 1,
+          metricLabel: "Indicative Spread",
+          metricValue: `${Number(item.spreadBps || 0).toFixed(1)} bps`,
+        }));
+    }
+    if (perpCategory.lockedTopCount > 0) {
+      perpCategory.lockedTeasers = perpItems
+        .slice(0, perpCategory.lockedTopCount)
+        .map((item, idx) => {
+          const clusterUsd =
+            Math.max(
+              Number(item.estimatedLongLiqClusterUsd || 0),
+              Number(item.estimatedShortLiqClusterUsd || 0)
+            ) || Number(item.openInterestUsd || 0);
+          return {
+            rank: idx + 1,
+            metricLabel: "Est. Cluster",
+            metricValue: `$${(clusterUsd / 1e6).toFixed(1)}M OI`,
+          };
+        });
+    }
+    if (polyCategory.lockedTopCount > 0) {
+      polyCategory.lockedTeasers = polyItems
+        .slice(0, polyCategory.lockedTopCount)
+        .map((item, idx) => ({
+          rank: idx + 1,
+          metricLabel: "CLOB Ask Edge",
+          metricValue: `+${Number(item.netEdgePct || 0).toFixed(2)}%`,
+        }));
+    }
+    if (catCategory.lockedTopCount > 0) {
+      catCategory.lockedTeasers = catalystItems
+        .slice(0, catCategory.lockedTopCount)
+        .map((item, idx) => {
+          const score = Number(item.impactScore || 0);
+          const impact = score >= 75 ? "HIGH" : score >= 45 ? "MEDIUM" : "LOW";
+          return {
+            rank: idx + 1,
+            metricLabel: "Impact Signal",
+            metricValue: `${impact} catalyst`,
+          };
+        });
+    }
+  }
+
   const anyCategoryOk = cexOk || perpOk || polyOk || catOk;
   const response: RadarFeedResponse = {
     schemaVersion: "1.0.0",
@@ -255,10 +317,10 @@ export async function buildRadarFeed(params: {
       refreshCostUsd: "$0.002",
     },
     categories: {
-      cexArb: redactCategory(cexItems, cexOk, params.unlocked, cexAgeMs, cexFetchedAtMs),
-      perpLiquidations: redactCategory(perpItems, perpOk, params.unlocked, perpAgeMs, perpFetchedAtMs),
-      polymarketArb: redactCategory(polyItems, polyOk, params.unlocked, polyAgeMs, polyFetchedAtMs),
-      catalysts: redactCategory(catalystItems, catOk, params.unlocked, catAgeMs, catFetchedAtMs),
+      cexArb: cexCategory,
+      perpLiquidations: perpCategory,
+      polymarketArb: polyCategory,
+      catalysts: catCategory,
     },
     latencyMs: Date.now() - t0,
     timestamp: new Date().toISOString(),
@@ -836,10 +898,16 @@ export function renderLiveRadarHtml(config: AppConfig): string {
         return (n / 1000).toFixed(1) + "s";
       }
 
-      function renderLockedCards(count, startRank, isTopLock) {
+      function renderLockedCards(count, startRank, isTopLock, lockedTeasers) {
         let html = "";
         for (let i = 0; i < count; i++) {
           const rank = startRank + i;
+          const teaser = Array.isArray(lockedTeasers)
+            ? lockedTeasers.find(function (t) { return t && Number(t.rank) === rank; })
+            : null;
+          const teaserBadgeHtml = teaser
+            ? '<span class="pill pill-green" style="font-size:0.72rem;">&#128274; #' + rank + ' Locked &middot; ' + esc(teaser.metricLabel) + ': ' + esc(teaser.metricValue) + '</span>'
+            : '<span class="pill pill-gold">' + (isTopLock ? 'TOP #' + rank + ' PRO SIGNAL LOCKED' : 'PRO SIGNAL LOCKED') + '</span>';
           html += '<article class="locked-card">'
             + '<div class="locked-skeleton" aria-hidden="true">'
             + '<div class="skel-bar w60"></div>'
@@ -848,11 +916,11 @@ export function renderLiveRadarHtml(config: AppConfig): string {
             + '<div class="skel-bar w85"></div>'
             + '</div>'
             + '<div class="locked-overlay">'
-            + '<span class="pill pill-gold">' + (isTopLock ? 'TOP #' + rank + ' PRO SIGNAL LOCKED' : 'PRO SIGNAL LOCKED') + '</span>'
-            + '<strong>Unlock Rank #' + rank + '</strong>'
+            + teaserBadgeHtml
+            + '<strong>Unlock Rank #' + rank + ' Identity &amp; Execution Route</strong>'
             + '<span>Redacted server-side in free preview. Unlock with X-API-Key ($0.002/refresh) or Telegram Pro.</span>'
             + '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:4px;">'
-            + '<a class="btn btn-primary" href="/credits" style="padding:6px 11px;font-size:0.72rem;">Get API Key</a>'
+            + '<a class="btn btn-primary" href="/credits?src=radar-locked-top2" style="padding:6px 11px;font-size:0.72rem;">Unlock Top-2 — Start with $1 USDC (500 Refreshes)</a>'
             + '<a class="btn btn-gold" href="' + esc(TELEGRAM_URL) + '" target="_blank" rel="noopener noreferrer" style="padding:6px 11px;font-size:0.72rem;">Telegram Pro</a>'
             + '</div>'
             + '</div></article>';
@@ -960,7 +1028,7 @@ export function renderLiveRadarHtml(config: AppConfig): string {
         let html = "";
         const lockedTop = !latestData.unlocked ? Number(cat.lockedTopCount || 0) : 0;
         if (lockedTop > 0) {
-          html += renderLockedCards(lockedTop, 1, true);
+          html += renderLockedCards(lockedTop, 1, true, cat.lockedTeasers);
         }
         const catAgeMs = Number(cat.dataAgeMs || 0);
         for (const item of cat.items || []) {

@@ -381,4 +381,172 @@ describe("Madde 3 — Radar Honesty Package", () => {
       expect(age2).toBeGreaterThanOrEqual(25);
     }
   });
+
+  // =========================================================================
+  // Test 5: lockedTeasers Show Magnitude Only — Zero Identity Leak
+  // =========================================================================
+  it("Test 5 (lockedTeasers zero identity leak): shows bps/OI/edge%/catalyst magnitude while containing ZERO symbols, venues, market questions, or URLs", async () => {
+    const radarMockFetch: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+
+      if (url.includes("clob.polymarket.com/book")) {
+        const tokenId = new URL(url).searchParams.get("token_id") || "";
+        const price = tokenId.endsWith("-yes") ? "0.45" : "0.49";
+        return new Response(
+          JSON.stringify({ asks: [{ price, size: "2500" }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.includes("gamma-api.polymarket.com/markets")) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: "secret-poly-1",
+              question: "SECRET_QUESTION_WILL_SUPERCOIN_MOON_2027",
+              slug: "secret-supercoin-moon-2027",
+              outcomePrices: JSON.stringify(["0.45", "0.49"]),
+              clobTokenIds: JSON.stringify(["secret-poly-1-yes", "secret-poly-1-no"]),
+              liquidityNum: 120_000,
+              volume24hr: 450_000,
+            },
+          ]),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.includes("coindesk.com") || url.includes("cointelegraph.com")) {
+        const rss = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel>
+          <item><title>SECRET_HEADLINE_SEC_APPROVES_SOLANA_ETF</title><link>https://coindesk.com/secret-article</link><description>Major regulatory catalyst.</description><pubDate>Tue, 15 Dec 2026 07:00:00 GMT</pubDate></item>
+        </channel></rss>`;
+        return new Response(rss, { status: 200, headers: { "Content-Type": "application/rss+xml" } });
+      }
+      if (url.includes("okx.com/api/v5/public/funding-rate")) {
+        return new Response(JSON.stringify({ data: [{ fundingRate: "0.0006" }] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("okx.com/api/v5/public/open-interest")) {
+        return new Response(JSON.stringify({ data: [{ oiCcy: "12000" }] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("okx.com/api/v5/market/ticker") && url.includes("-SWAP")) {
+        return new Response(
+          JSON.stringify({ data: [{ last: "95000", open24h: "94000", high24h: "96000", low24h: "93500" }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.includes("api.binance.com/api/v3/ticker/bookTicker")) {
+        return new Response(JSON.stringify({ bidPrice: "95000", askPrice: "95005" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("api.exchange.coinbase.com/products/")) {
+        return new Response(JSON.stringify({ price: "95150", bid: "95140", ask: "95160", volume: "5000" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("okx.com/api/v5/market/ticker")) {
+        return new Response(
+          JSON.stringify({ data: [{ last: "95050", bidPx: "95040", askPx: "95060", volCcy24h: "1000000" }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.includes("api.bybit.com/v5/market/tickers")) {
+        return new Response(
+          JSON.stringify({ result: { list: [{ lastPrice: "95020", bid1Price: "95010", ask1Price: "95030", turnover24h: "800000" }] } }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    const freeFeed = await buildRadarFeed({
+      unlocked: false,
+      authMode: "free_preview",
+      authError: null,
+      balanceMicroUsd: null,
+      costMicroUsd: 0,
+      outboundFetch: radarMockFetch,
+      bypassCache: true,
+    });
+
+    const { cexArb, perpLiquidations, polymarketArb, catalysts } = freeFeed.response.categories;
+
+    // 1. CEX Arb lockedTeasers show bps magnitude only
+    expect(cexArb.lockedTopCount).toBe(2);
+    expect(cexArb.lockedTeasers).toHaveLength(2);
+    expect(cexArb.lockedTeasers![0].rank).toBe(1);
+    expect(cexArb.lockedTeasers![0].metricLabel).toBe("Indicative Spread");
+    expect(cexArb.lockedTeasers![0].metricValue).toMatch(/^\d+\.\d bps$/);
+
+    // 2. Perp Liquidations lockedTeasers show $X.XM OI magnitude only
+    expect(perpLiquidations.lockedTopCount).toBe(2);
+    expect(perpLiquidations.lockedTeasers).toHaveLength(2);
+    expect(perpLiquidations.lockedTeasers![0].metricLabel).toBe("Est. Cluster");
+    expect(perpLiquidations.lockedTeasers![0].metricValue).toMatch(/^\$\d+\.\dM OI$/);
+
+    // 3. Polymarket lockedTeasers show +X.XX% edge magnitude only (and items stays [] for < 3 rows)
+    expect(polymarketArb.items).toEqual([]);
+    expect(polymarketArb.lockedTopCount).toBe(1);
+    expect(polymarketArb.lockedTeasers).toHaveLength(1);
+    expect(polymarketArb.lockedTeasers![0].metricLabel).toBe("CLOB Ask Edge");
+    expect(polymarketArb.lockedTeasers![0].metricValue).toMatch(/^\+\d+\.\d{2}%$/);
+
+    // 4. Catalysts lockedTeasers show impact magnitude only
+    expect(catalysts.lockedTopCount).toBeGreaterThanOrEqual(1);
+    expect(catalysts.lockedTeasers!.length).toBe(catalysts.lockedTopCount);
+    expect(catalysts.lockedTeasers![0].metricLabel).toBe("Impact Signal");
+    expect(catalysts.lockedTeasers![0].metricValue).toMatch(/^(HIGH|MEDIUM|LOW) catalyst$/);
+
+    // 5. Strict zero-identity-leak assertion across ALL lockedTeasers combined
+    const serializedTeasers = JSON.stringify({
+      cexArb: cexArb.lockedTeasers,
+      perpLiquidations: perpLiquidations.lockedTeasers,
+      polymarketArb: polymarketArb.lockedTeasers,
+      catalysts: catalysts.lockedTeasers,
+    });
+    for (const forbidden of [
+      "BTC",
+      "ETH",
+      "SOL",
+      "BNB",
+      "XRP",
+      "DOGE",
+      "AVAX",
+      "SUI",
+      "binance",
+      "coinbase",
+      "okx",
+      "bybit",
+      "kraken",
+      "SECRET_QUESTION",
+      "SUPERCOIN",
+      "secret-supercoin",
+      "SECRET_HEADLINE",
+      "coindesk",
+      "cointelegraph",
+      "polymarket.com",
+      "http://",
+      "https://",
+    ]) {
+      expect(serializedTeasers.toLowerCase()).not.toContain(forbidden.toLowerCase());
+    }
+
+    // 6. Unlocked Pro feed omits lockedTeasers
+    const proFeed = await buildRadarFeed({
+      unlocked: true,
+      authMode: "api_key",
+      authError: null,
+      balanceMicroUsd: 1_000_000,
+      costMicroUsd: 2_000,
+      outboundFetch: radarMockFetch,
+      bypassCache: false,
+    });
+    expect(proFeed.response.categories.cexArb.lockedTeasers).toBeUndefined();
+    expect(proFeed.response.categories.polymarketArb.lockedTeasers).toBeUndefined();
+  });
 });
