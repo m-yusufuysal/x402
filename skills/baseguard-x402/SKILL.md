@@ -7,7 +7,7 @@ description: Pay-per-call security and market-risk data for AI agents across 7 E
 
 - **Base URL:** `https://baseguard.xyz`
 - **Remote MCP Endpoint (42 tools):** `https://baseguard.xyz/mcp`
-- **x402 Direct Settlement:** Base Mainnet (`eip155:8453`, USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`)
+- **x402 Direct Settlement (6 Networks):** Base (`eip155:8453`, Coinbase CDP) + Solana (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`), Polygon (`eip155:137`), Arbitrum (`eip155:42161`), Avalanche (`eip155:43114`), and BSC (`eip155:56`) via PayAI Facilitator.
 - **Prepaid API Keys (22 Multi-Chain Rails):** Deposit `USDC`, `USDT`, `ETH`, `BNB`, `POL`, `AVAX`, or `SOL` across Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche & Solana starting at `$1` (`/credits`).
 - **Paid-on-Proof:** upstream errors return HTTP 503 with `chargeOnError: false` — $0 settled.
 - **Signed receipts:** Ed25519-signed, verifiable at `https://baseguard.xyz/verify-receipt`.
