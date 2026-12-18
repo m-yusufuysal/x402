@@ -3018,8 +3018,71 @@ ${entries}
       res.status(400).json({ error: "INVALID_REQUEST", message: "Provide tier (snapshot|signed), token address, payment txHash and payer signature." });
       return;
     }
-    const txLock = sharedRedeemedTxStore.tryAcquireTxLock(txHash);
+    const targetChain = normalizeEvmChain(req.body?.chain) ?? config.network;
+
+    // Verifies the on-chain payment + payer signature. Returns null after
+    // sending the error response.
+    const verifyPayment = async (): Promise<{ payer: string; depositedMicroUsd: number } | null> => {
+      const verification = await verifyBaseUsdcDepositTx({ txHash, payTo: config.payTo, fetchImpl: options.outboundFetch });
+      if (!verification.ok) {
+        res.status(402).json({ error: verification.code, message: verification.message, payTo: config.payTo });
+        return null;
+      }
+      if (verification.depositedMicroUsd < tier.amountMicroUsd) {
+        res.status(402).json({ error: "UNDERPAID", message: `${tier.label} costs $${tier.priceUsd} USDC; payment was below that. Email support@baseguard.xyz with the tx hash.` });
+        return null;
+      }
+      const sigCheck = await verifyPayerOwnershipSignature({
+        payer: verification.payer, txHash, signature,
+        message: reportSignMessage(tierId, address, txHash),
+      });
+      if (!sigCheck.ok) {
+        res.status(403).json({ error: sigCheck.code, message: sigCheck.message });
+        return null;
+      }
+      return { payer: verification.payer, depositedMicroUsd: verification.depositedMicroUsd };
+    };
+
+    // Idempotent replay: a report already generated+stored for this tx is
+    // returned as-is (after payer authentication), never regenerated and
+    // never charged again. Also settles the ledger claim if a previous
+    // attempt crashed between storing the report and marking redeemed.
+    const replayStored = async (): Promise<boolean> => {
+      const stored = sharedRedeemedTxStore.getStoredReport(txHash);
+      if (!stored) return false;
+      if (stored.tier !== tierId || stored.address !== address.toLowerCase()) {
+        res.status(409).json({ error: "TX_BOUND_TO_OTHER_REPORT", message: "This payment already delivered a different report (tier/address mismatch)." });
+        return true;
+      }
+      const payment = await verifyPayment();
+      if (!payment) return true;
+      if (!sharedRedeemedTxStore.isRedeemed(txHash)) {
+        sharedRedeemedTxStore.markRedeemed(txHash, "report", payment.payer, {
+          amountMicroUsd: payment.depositedMicroUsd,
+          metadata: { tier: tierId, address: address.toLowerCase(), ref: extractAttributionSource(req) },
+        });
+      }
+      res.status(200).json({
+        ok: true, tier: stored.tier, priceUsd: stored.priceUsd, payer: stored.payer,
+        paymentTxHash: txHash, deliveredAt: stored.deliveredAt, replayed: true,
+        report: stored.report,
+      });
+      return true;
+    };
+
+    try {
+      if (await replayStored()) return;
+    } catch {
+      res.status(502).json({ error: "REPORT_FAILED", message: "Stored report lookup failed; retry the same request. Email support@baseguard.xyz with the tx hash if it persists." });
+      return;
+    }
+
+    const txLock = sharedRedeemedTxStore.tryAcquireTxLock(txHash, { purpose: "report" });
     if (!txLock.ok) {
+      // A concurrent attempt may have just stored the report.
+      try {
+        if (await replayStored()) return;
+      } catch { /* fall through to 409 */ }
       res.status(409).json({ error: txLock.reason === "IN_PROGRESS" ? "TX_ALREADY_IN_PROGRESS" : "TX_ALREADY_REDEEMED", message: "This payment has already been redeemed or is being verified." });
       return;
     }
@@ -3028,47 +3091,59 @@ ${entries}
         res.status(409).json({ error: "TX_ALREADY_REDEEMED", message: "This payment has already been redeemed." });
         return;
       }
-      const verification = await verifyBaseUsdcDepositTx({ txHash, payTo: config.payTo, fetchImpl: options.outboundFetch });
-      if (!verification.ok) {
-        res.status(402).json({ error: verification.code, message: verification.message, payTo: config.payTo });
-        return;
-      }
-      if (verification.depositedMicroUsd < tier.amountMicroUsd) {
-        res.status(402).json({ error: "UNDERPAID", message: `${tier.label} costs $${tier.priceUsd} USDC; payment was below that. Email support@baseguard.xyz with the tx hash.` });
-        return;
-      }
-      const sigCheck = await verifyPayerOwnershipSignature({
-        payer: verification.payer, txHash, signature,
-        message: reportSignMessage(tierId, address, txHash),
-      });
-      if (!sigCheck.ok) {
-        res.status(403).json({ error: sigCheck.code, message: sigCheck.message });
-        return;
-      }
-      const claimed = sharedRedeemedTxStore.markRedeemed(txHash, "report", verification.payer, {
-        amountMicroUsd: verification.depositedMicroUsd,
-        metadata: { tier: tierId, address: address.toLowerCase() },
-      });
-      if (!claimed) {
-        res.status(409).json({ error: "TX_ALREADY_REDEEMED", message: "This payment has already been redeemed." });
-        return;
-      }
-      const targetChain = normalizeEvmChain(req.body?.chain) ?? config.network;
+      const payment = await verifyPayment();
+      if (!payment) return;
+
+      // Generate FIRST, settle after: if generation throws, the finally
+      // block releases the in-flight claim and the payment tx is not
+      // burned — the buyer can retry the identical request.
       const auditParams = {
         address, network: targetChain, paymentNetwork: config.network,
         includeBytecodeMetrics: true, priceUsd: `$${tier.priceUsd}`,
-        payer: verification.payer, inspector, cache,
+        payer: payment.payer, inspector, cache,
       };
-      const report = tierId === "signed"
+      const audit = tierId === "signed"
         ? await auditDeepHoneypotRisk(auditParams)
         : await auditContractRisk(auditParams);
+      const deliveredAt = new Date().toISOString();
+      const report: Record<string, unknown> = { ...(audit as unknown as Record<string, unknown>) };
+      if (tierId === "signed") {
+        // Ed25519-signed receipt over the report core, verifiable at
+        // /verify against /.well-known/jwks.json.
+        report.signedReceipt = attestationSigner.signReceipt(
+          {
+            kind: "baseguard-signed-report",
+            tier: tierId, address: address.toLowerCase(), chain: targetChain,
+            payer: payment.payer, paymentTxHash: txHash.toLowerCase(),
+            priceUsd: tier.priceUsd, deliveredAt, audit,
+          },
+          { subject: address.toLowerCase(), payTo: config.payTo }
+        );
+        report.verifyUrl = `${config.publicBaseUrl}/verify`;
+      }
+
+      // Persist bound to the tx BEFORE settling, so any later retry
+      // returns this exact report.
+      const stored = sharedRedeemedTxStore.storeReport(txHash, {
+        tier: tierId, address: address.toLowerCase(), chain: targetChain,
+        payer: payment.payer, priceUsd: tier.priceUsd, deliveredAt, report,
+      });
+
+      const claimed = sharedRedeemedTxStore.markRedeemed(txHash, "report", payment.payer, {
+        amountMicroUsd: payment.depositedMicroUsd,
+        metadata: { tier: tierId, address: address.toLowerCase(), ref: extractAttributionSource(req) },
+      });
+      if (!claimed && !sharedRedeemedTxStore.isRedeemed(txHash)) {
+        res.status(502).json({ error: "REPORT_SETTLE_FAILED", message: "Report generated and stored but settlement failed; retry the same request to receive it." });
+        return;
+      }
       funnelTracker.track("report_purchase_success", extractAttributionSource(req), "/report");
       res.status(201).json({
-        ok: true, tier: tierId, priceUsd: tier.priceUsd, payer: verification.payer,
-        paymentTxHash: txHash, deliveredAt: new Date().toISOString(), report,
+        ok: true, tier: tierId, priceUsd: tier.priceUsd, payer: payment.payer,
+        paymentTxHash: txHash, deliveredAt: stored.deliveredAt, report: stored.report,
       });
     } catch {
-      res.status(502).json({ error: "REPORT_FAILED", message: "Payment verified but report generation failed. Email support@baseguard.xyz with the tx hash for manual delivery or refund." });
+      res.status(502).json({ error: "REPORT_FAILED", message: "Report generation failed; your payment was NOT redeemed. Retry the same request, or email support@baseguard.xyz with the tx hash." });
     } finally {
       sharedRedeemedTxStore.releaseTxLock(txHash);
     }
@@ -3680,11 +3755,23 @@ ${entries}
         return;
       }
 
-      const issued = creditStore.redeemDeposit({
-        txHash: lockKey,
-        depositedMicroUsd: verifiedMicroUsd,
-        existingApiKey,
-      });
+      let issued: ReturnType<typeof creditStore.redeemDeposit>;
+      try {
+        issued = creditStore.redeemDeposit({
+          txHash: lockKey,
+          depositedMicroUsd: verifiedMicroUsd,
+          existingApiKey,
+        });
+      } catch (err) {
+        if (err instanceof Error && err.message === "TX_ALREADY_REDEEMED") {
+          res.status(409).json({
+            error: "TX_ALREADY_REDEEMED",
+            message: "This transaction hash has already been credited.",
+          });
+          return;
+        }
+        throw err;
+      }
       funnelTracker.track("credits_topup_success", extractAttributionSource(req));
       res.status(201).json({
         ok: true,

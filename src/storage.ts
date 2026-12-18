@@ -2,6 +2,7 @@ import { mkdirSync, renameSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   PaymentLedger,
+  type ReportDeliveryRecord,
   inferPaymentRail,
   toCanonicalPaymentIdentity,
   type LedgerEntryInput,
@@ -168,7 +169,12 @@ export class SharedRedeemedTxStore {
     if (!claim || claim.status === "claimed") return null;
     return {
       txHash: this.normalizeRaw(txHash),
-      purpose: claim.purpose === "telegram-pro" ? "telegram-pro" : "credits",
+      purpose:
+        claim.purpose === "telegram-pro"
+          ? "telegram-pro"
+          : claim.purpose === "report"
+            ? "report"
+            : "credits",
       redeemedAt: claim.updatedAt || claim.createdAt,
       beneficiary: claim.beneficiary,
     };
@@ -221,6 +227,22 @@ export class SharedRedeemedTxStore {
     });
   }
 
+  getStoredReport(txHash: string, rail?: PaymentRail): ReportDeliveryRecord | null {
+    return this.ledger.getReportDelivery(this.toIdentity(txHash, rail));
+  }
+
+  storeReport(
+    txHash: string,
+    record: Omit<ReportDeliveryRecord, "paymentIdentity" | "txHash">,
+    rail?: PaymentRail
+  ): ReportDeliveryRecord {
+    return this.ledger.saveReportDelivery({
+      ...record,
+      paymentIdentity: this.toIdentity(txHash, rail),
+      txHash: txHash.trim().toLowerCase(),
+    });
+  }
+
   markRedeemed(
     txHash: string,
     purpose: RedeemedTxPurpose,
@@ -259,7 +281,11 @@ export class SharedRedeemedTxStore {
             ? "asset:card_mor"
             : "asset:base_usdc";
     const creditAccount =
-      purpose === "telegram-pro" ? "revenue:telegram_pro" : "liability:prepaid_credits";
+      purpose === "telegram-pro"
+        ? "revenue:telegram_pro"
+        : purpose === "report"
+          ? "revenue:report"
+          : "liability:prepaid_credits";
 
     const entries: LedgerEntryInput[] =
       options?.entries && options.entries.length >= 2

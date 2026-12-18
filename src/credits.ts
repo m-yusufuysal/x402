@@ -380,47 +380,63 @@ export class PrepaidCreditStore {
       createdAt: nowIso,
     };
 
-    this.redeemedTxHashes.add(txLower);
-
-    if (input.existingApiKey) {
-      const existingHash = hashApiKey(input.existingApiKey);
-      const acct = this.accounts.get(existingHash);
-      if (acct) {
-        if (!Array.isArray(acct.lots)) {
-          acct.lots = hydrateAccountLots(acct, existingHash);
-        }
-        acct.balanceMicroUsd += creditedMicroUsd;
-        acct.totalDepositedMicroUsd += input.depositedMicroUsd;
-        acct.lots.push(newLot);
-        this.sharedRedeemedTxStore?.markRedeemed(txLower, "credits", existingHash, {
-          rail: "base_usdc",
-          amountMicroUsd: input.depositedMicroUsd,
-          entries: buildTopupEntries(existingHash),
-          metadata: {
-            bonusPercent,
-            bonusMicroUsd,
-            creditedMicroUsd,
-            lotId: newLot.lotId,
-            isNewKey: false,
-          },
-        });
-        this.save();
-        return {
-          apiKey: input.existingApiKey,
-          keyPrefix: acct.keyPrefix,
-          creditedMicroUsd,
-          bonusPercent,
-          balanceMicroUsd: acct.balanceMicroUsd,
-          isNewKey: false,
-        };
-      }
+    if (!Number.isFinite(input.depositedMicroUsd) || input.depositedMicroUsd <= 0) {
+      throw new Error("INVALID_DEPOSIT_AMOUNT");
+    }
+    if (this.redeemedTxHashes.has(txLower)) {
+      throw new Error("TX_ALREADY_REDEEMED");
     }
 
-    const rawKey = `bg_live_${randomBytes(18).toString("hex")}`;
-    const keyHash = hashApiKey(rawKey);
-    const keyPrefix = rawKey.slice(0, 14);
+    // Resolve the beneficiary WITHOUT mutating any balance first.
+    const existingHash = input.existingApiKey ? hashApiKey(input.existingApiKey) : null;
+    const existingAcct = existingHash ? this.accounts.get(existingHash) : undefined;
+    const rawKey = existingAcct ? null : `bg_live_${randomBytes(18).toString("hex")}`;
+    const beneficiaryHash = existingAcct ? existingHash! : hashApiKey(rawKey!);
+    const keyPrefix = existingAcct ? existingAcct.keyPrefix : rawKey!.slice(0, 14);
+
+    // Atomic claim BEFORE crediting: markRedeemed returns false when the
+    // tx was already settled (any purpose), and no balance has moved yet,
+    // so a double-redeem can never double-credit. When the caller already
+    // holds the in-flight tx lock, this finalizes that claim.
+    if (this.sharedRedeemedTxStore) {
+      const claimed = this.sharedRedeemedTxStore.markRedeemed(txLower, "credits", beneficiaryHash, {
+        rail: "base_usdc",
+        amountMicroUsd: input.depositedMicroUsd,
+        entries: buildTopupEntries(beneficiaryHash),
+        metadata: {
+          bonusPercent,
+          bonusMicroUsd,
+          creditedMicroUsd,
+          lotId: newLot.lotId,
+          isNewKey: !existingAcct,
+        },
+      });
+      if (!claimed) {
+        throw new Error("TX_ALREADY_REDEEMED");
+      }
+    }
+    this.redeemedTxHashes.add(txLower);
+
+    if (existingAcct) {
+      if (!Array.isArray(existingAcct.lots)) {
+        existingAcct.lots = hydrateAccountLots(existingAcct, beneficiaryHash);
+      }
+      existingAcct.balanceMicroUsd += creditedMicroUsd;
+      existingAcct.totalDepositedMicroUsd += input.depositedMicroUsd;
+      existingAcct.lots.push(newLot);
+      this.save();
+      return {
+        apiKey: input.existingApiKey!,
+        keyPrefix,
+        creditedMicroUsd,
+        bonusPercent,
+        balanceMicroUsd: existingAcct.balanceMicroUsd,
+        isNewKey: false,
+      };
+    }
+
     const acct: ApiKeyAccount = {
-      keyHash,
+      keyHash: beneficiaryHash,
       keyPrefix,
       balanceMicroUsd: creditedMicroUsd,
       totalCalls: 0,
@@ -429,22 +445,10 @@ export class PrepaidCreditStore {
       lastUsedAt: null,
       lots: [newLot],
     };
-    this.accounts.set(keyHash, acct);
-    this.sharedRedeemedTxStore?.markRedeemed(txLower, "credits", keyHash, {
-      rail: "base_usdc",
-      amountMicroUsd: input.depositedMicroUsd,
-      entries: buildTopupEntries(keyHash),
-      metadata: {
-        bonusPercent,
-        bonusMicroUsd,
-        creditedMicroUsd,
-        lotId: newLot.lotId,
-        isNewKey: true,
-      },
-    });
+    this.accounts.set(beneficiaryHash, acct);
     this.save();
     return {
-      apiKey: rawKey,
+      apiKey: rawKey!,
       keyPrefix,
       creditedMicroUsd,
       bonusPercent,

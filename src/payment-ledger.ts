@@ -32,6 +32,18 @@ export interface PaymentClaimRecord {
   metadata: Record<string, unknown> | null;
 }
 
+export interface ReportDeliveryRecord {
+  paymentIdentity: string;
+  txHash: string;
+  tier: string;
+  address: string;
+  chain: string;
+  payer: string;
+  priceUsd: number;
+  deliveredAt: string;
+  report: unknown;
+}
+
 export interface LedgerEntryInput {
   account: string;
   direction: LedgerDirection;
@@ -322,6 +334,18 @@ export class PaymentLedger {
           note TEXT
         );
 
+        CREATE TABLE IF NOT EXISTS report_deliveries (
+          payment_identity TEXT PRIMARY KEY,
+          tx_hash TEXT NOT NULL,
+          tier TEXT NOT NULL,
+          address TEXT NOT NULL,
+          chain TEXT NOT NULL,
+          payer TEXT NOT NULL,
+          price_usd REAL NOT NULL,
+          delivered_at TEXT NOT NULL,
+          report_json TEXT NOT NULL
+        );
+
         CREATE INDEX IF NOT EXISTS idx_payment_claims_stage ON payment_claims(reconciliation_stage);
         CREATE INDEX IF NOT EXISTS idx_payment_claims_rail ON payment_claims(rail);
         CREATE INDEX IF NOT EXISTS idx_ledger_entries_payment ON ledger_entries(payment_identity);
@@ -587,6 +611,47 @@ export class PaymentLedger {
     });
 
     return txn.immediate();
+  }
+
+  getReportDelivery(paymentIdentity: string): ReportDeliveryRecord | null {
+    const norm = this.normalizeIdentity(paymentIdentity);
+    if (!norm) return null;
+    const row = this.db
+      .prepare<[string], {
+        payment_identity: string; tx_hash: string; tier: string; address: string;
+        chain: string; payer: string; price_usd: number; delivered_at: string; report_json: string;
+      }>("SELECT * FROM report_deliveries WHERE payment_identity = ?")
+      .get(norm);
+    if (!row) return null;
+    return {
+      paymentIdentity: row.payment_identity,
+      txHash: row.tx_hash,
+      tier: row.tier,
+      address: row.address,
+      chain: row.chain,
+      payer: row.payer,
+      priceUsd: row.price_usd,
+      deliveredAt: row.delivered_at,
+      report: JSON.parse(row.report_json) as unknown,
+    };
+  }
+
+  /**
+   * Persists a generated report bound to its payment identity. First write
+   * wins (INSERT OR IGNORE): a retry returns the originally delivered
+   * report, never a regenerated one. Returns the stored record.
+   */
+  saveReportDelivery(input: Omit<ReportDeliveryRecord, "paymentIdentity"> & { paymentIdentity: string }): ReportDeliveryRecord {
+    const norm = this.normalizeIdentity(input.paymentIdentity);
+    this.db.prepare(
+      `INSERT OR IGNORE INTO report_deliveries
+        (payment_identity, tx_hash, tier, address, chain, payer, price_usd, delivered_at, report_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(norm, input.txHash.toLowerCase(), input.tier, input.address.toLowerCase(),
+      input.chain, input.payer, input.priceUsd, input.deliveredAt, JSON.stringify(input.report));
+    const stored = this.getReportDelivery(norm);
+    if (!stored) throw new Error(`[PaymentLedger] Failed to persist report delivery for ${norm}`);
+    return stored;
   }
 
   abortClaim(paymentIdentity: string): boolean {
