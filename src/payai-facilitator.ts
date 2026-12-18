@@ -5,7 +5,12 @@ import { DEFAULT_SOLANA_TREASURY, SOLANA_CAIP2, SOLANA_USDC_MINT } from "./multi
 export const DEFAULT_PAYAI_FACILITATOR_URL = "https://facilitator.payai.network";
 export const DEFAULT_PAYAI_SOLANA_FEE_PAYER = "CjNFTjvBhbJJd2B5ePPMHRLx1ELZpa8dwQgGL727eKww";
 
-export type PayAiChainSlug = "solana" | "polygon" | "arbitrum" | "avalanche" | "bsc";
+export type PayAiChainSlug =
+  | "solana" | "polygon" | "arbitrum" | "avalanche" | "bsc"
+  | "ethereum" | "optimism" | "monad" | "world";
+export type SecondaryFacilitator = "payai" | "coinbase-cdp" | "dexter" | "daydreams";
+export const DEXTER_FACILITATOR_URL = "https://x402.dexter.cash";
+export const DAYDREAMS_FACILITATOR_URL = "https://facilitator.daydreams.systems";
 
 export interface PayAiNetworkSpec {
   readonly caip2: string;
@@ -16,6 +21,8 @@ export interface PayAiNetworkSpec {
   readonly decimals: 6 | 18;
   readonly isSolana: boolean;
   readonly eip712Extra?: Readonly<{ name: string; version: string }>;
+  readonly facilitator: SecondaryFacilitator;
+  readonly assetTransferMethod?: "eip3009" | "permit2";
 }
 
 /**
@@ -32,6 +39,7 @@ export const PAYAI_SECONDARY_NETWORKS: readonly PayAiNetworkSpec[] = [
     assetSymbol: "USDC",
     decimals: 6,
     isSolana: true,
+    facilitator: "payai",
   },
   {
     caip2: "eip155:137",
@@ -41,6 +49,7 @@ export const PAYAI_SECONDARY_NETWORKS: readonly PayAiNetworkSpec[] = [
     assetSymbol: "USDC",
     decimals: 6,
     isSolana: false,
+    facilitator: "payai",
     eip712Extra: { name: "USD Coin", version: "2" },
   },
   {
@@ -51,6 +60,7 @@ export const PAYAI_SECONDARY_NETWORKS: readonly PayAiNetworkSpec[] = [
     assetSymbol: "USDC",
     decimals: 6,
     isSolana: false,
+    facilitator: "payai",
     eip712Extra: { name: "USD Coin", version: "2" },
   },
   {
@@ -61,6 +71,7 @@ export const PAYAI_SECONDARY_NETWORKS: readonly PayAiNetworkSpec[] = [
     assetSymbol: "USDC",
     decimals: 6,
     isSolana: false,
+    facilitator: "payai",
     eip712Extra: { name: "USD Coin", version: "2" },
   },
   {
@@ -71,6 +82,60 @@ export const PAYAI_SECONDARY_NETWORKS: readonly PayAiNetworkSpec[] = [
     assetSymbol: "USDC",
     decimals: 18,
     isSolana: false,
+    facilitator: "payai",
+    eip712Extra: { name: "USD Coin", version: "2" },
+  },
+  {
+    // Ethereum exact via Daydreams facilitator (live /supported 2026-12-18:
+    // eip155:1 exact+upto). CDP/PayAI do not list Ethereum.
+    caip2: "eip155:1",
+    aliases: ["ethereum", "eth", "eip155:1"],
+    chainSlug: "ethereum",
+    asset: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    assetSymbol: "USDC",
+    decimals: 6,
+    isSolana: false,
+    facilitator: "daydreams",
+    eip712Extra: { name: "USD Coin", version: "2" },
+  },
+  {
+    // Optimism exact via Dexter (live /supported 2026-12-18: eip155:10
+    // exact, assetTransferMethod permit2). CDP/PayAI do not list Optimism.
+    caip2: "eip155:10",
+    aliases: ["optimism", "op", "eip155:10"],
+    chainSlug: "optimism",
+    asset: "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
+    assetSymbol: "USDC",
+    decimals: 6,
+    isSolana: false,
+    facilitator: "dexter",
+    assetTransferMethod: "permit2",
+    eip712Extra: { name: "USD Coin", version: "2" },
+  },
+  {
+    // Monad exact via Coinbase CDP (CDP docs/supported 2026-12-18:
+    // eip155:143 exact/upto/batch). PayAI does not list Monad.
+    caip2: "eip155:143",
+    aliases: ["monad", "eip155:143"],
+    chainSlug: "monad",
+    asset: "0x754704Bc059F8C67012fEd69BC8A327a5aafb603",
+    assetSymbol: "USDC",
+    decimals: 6,
+    isSolana: false,
+    facilitator: "coinbase-cdp",
+    eip712Extra: { name: "USDC", version: "2" },
+  },
+  {
+    // World Chain exact via Coinbase CDP (eip155:480 exact/upto/batch).
+    caip2: "eip155:480",
+    aliases: ["world", "worldchain", "world-chain", "eip155:480"],
+    chainSlug: "world",
+    asset: "0x79A02482A880bCe3F13e09Da970dC34db4CD24d1",
+    assetSymbol: "USDC",
+    decimals: 6,
+    isSolana: false,
+    facilitator: "coinbase-cdp",
+    eip712Extra: { name: "USDC", version: "2" },
   },
 ] as const;
 
@@ -128,9 +193,12 @@ export function buildPayAiRequirementForNetwork(params: {
     ? {
         feePayer: params.solanaFeePayer?.trim() || DEFAULT_PAYAI_SOLANA_FEE_PAYER,
       }
-    : params.spec.eip712Extra
-      ? { ...params.spec.eip712Extra }
-      : {};
+    : {
+        ...(params.spec.eip712Extra ?? {}),
+        ...(params.spec.assetTransferMethod
+          ? { assetTransferMethod: params.spec.assetTransferMethod }
+          : {}),
+      };
 
   return {
     scheme: "exact",
@@ -264,6 +332,12 @@ export function createPayAiFacilitatorClient(options?: {
   defaultSolanaFeePayer?: string;
   apiKeyId?: string;
   apiKeySecret?: string;
+  cdpFacilitatorUrl?: string;
+  cdpAuthHeaders?: () => Promise<{
+    verify?: Record<string, string>;
+    settle?: Record<string, string>;
+    supported?: Record<string, string>;
+  }>;
 }): PayAiFacilitatorClient {
   const facilitatorUrl = (
     options?.facilitatorUrl ||
@@ -277,6 +351,35 @@ export function createPayAiFacilitatorClient(options?: {
     DEFAULT_PAYAI_SOLANA_FEE_PAYER;
   let lastFeePayerRefreshMs = 0;
   let inflightRefresh: Promise<string> | null = null;
+
+  function facilitatorUrlForSpec(spec: PayAiNetworkSpec | null): string {
+    if (!spec || spec.facilitator === "payai") return facilitatorUrl;
+    if (spec.facilitator === "dexter")
+      return (process.env.DEXTER_FACILITATOR_URL || DEXTER_FACILITATOR_URL).replace(/\/+$/, "");
+    if (spec.facilitator === "daydreams")
+      return (process.env.DAYDREAMS_FACILITATOR_URL || DAYDREAMS_FACILITATOR_URL).replace(/\/+$/, "");
+    return (options?.cdpFacilitatorUrl || process.env.CDP_FACILITATOR_URL || "https://api.cdp.coinbase.com/platform/v2/x402").replace(/\/+$/, "");
+  }
+
+  async function buildHeadersFor(
+    spec: PayAiNetworkSpec | null,
+    kind: "verify" | "settle"
+  ): Promise<Record<string, string>> {
+    const headers = buildHeaders();
+    if (spec?.facilitator === "coinbase-cdp" && options?.cdpAuthHeaders) {
+      try {
+        const auth = await options.cdpAuthHeaders();
+        Object.assign(headers, auth[kind] ?? {});
+      } catch {
+        // Fail closed downstream: CDP rejects unauthenticated verify/settle.
+      }
+    }
+    if (spec && spec.facilitator !== "payai") {
+      delete headers["X-API-Key-Id"];
+      delete headers["X-API-Key-Secret"];
+    }
+    return headers;
+  }
 
   function buildHeaders(): Record<string, string> {
     const headers: Record<string, string> = {
@@ -347,9 +450,10 @@ export function createPayAiFacilitatorClient(options?: {
     paymentRequirements: PayAiV2AcceptOption;
   }): Promise<PayAiVerifyResult> {
     try {
-      const res = await fetchImpl(`${facilitatorUrl}/verify`, {
+      const spec = resolvePayAiNetworkSpec(params.paymentRequirements.network);
+      const res = await fetchImpl(`${facilitatorUrlForSpec(spec)}/verify`, {
         method: "POST",
-        headers: buildHeaders(),
+        headers: await buildHeadersFor(spec, "verify"),
         body: JSON.stringify({
           x402Version: params.x402Version,
           paymentPayload: params.paymentPayload,
@@ -393,9 +497,10 @@ export function createPayAiFacilitatorClient(options?: {
     paymentRequirements: PayAiV2AcceptOption;
   }): Promise<PayAiSettleResult> {
     try {
-      const res = await fetchImpl(`${facilitatorUrl}/settle`, {
+      const spec = resolvePayAiNetworkSpec(params.paymentRequirements.network);
+      const res = await fetchImpl(`${facilitatorUrlForSpec(spec)}/settle`, {
         method: "POST",
-        headers: buildHeaders(),
+        headers: await buildHeadersFor(spec, "settle"),
         body: JSON.stringify({
           x402Version: params.x402Version,
           paymentPayload: params.paymentPayload,

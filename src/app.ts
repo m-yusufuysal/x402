@@ -54,6 +54,7 @@ import {
 import {
   EVM_CHAIN_CONFIGS,
   SUPPORTED_EVM_CHAINS,
+  SUPPORTED_EVM_MAINNETS,
   normalizeEvmChain,
 } from "./evm-chains.js";
 import { RAVEN_LOGO_PNG } from "./logo-data.js";
@@ -572,7 +573,12 @@ export function createApp(options: CreateAppOptions): {
   telegramStore: TelegramStateStore;
 } {
   const { config } = options;
-  const payAiClient = options.payAiFacilitator ?? createPayAiFacilitatorClient();
+  const payAiClient =
+    options.payAiFacilitator ??
+    createPayAiFacilitatorClient({
+      cdpFacilitatorUrl: config.facilitatorConfig.url,
+      cdpAuthHeaders: config.facilitatorConfig.createAuthHeaders,
+    });
   const isPayAiMultiChainActive =
     (options.payAiEnabled ?? process.env.PAYAI_ENABLED !== "false") &&
     config.network === "base";
@@ -1067,7 +1073,7 @@ export function createApp(options: CreateAppOptions): {
       asset: "USDC",
       x402Manifest: `${config.publicBaseUrl}/.well-known/x402`,
       jwks: `${config.publicBaseUrl}/.well-known/jwks.json`,
-      facilitators: ["coinbase", "payai", "fluxa"],
+      facilitators: ["coinbase-cdp", "payai", "dexter", "daydreams"],
     });
   });
 
@@ -2046,7 +2052,7 @@ ${entries}
                 required: ["address"],
                 properties: {
                   address: { type: "string", description: "0x-prefixed 40-hex Base ERC-20 token contract address" },
-                  chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS], default: "base", description: "Target EVM chain: base (default), ethereum, bsc, arbitrum, polygon, optimism, avalanche, or base-sepolia" },
+                  chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS], default: "base", description: "Target EVM chain: base (default), ethereum, bsc, arbitrum, polygon, optimism, avalanche, monad, world, or base-sepolia" },
                 },
                 examples: [{ address: config.networkMeta.usdcAddress, chain: config.network }],
               },
@@ -2059,7 +2065,7 @@ ${entries}
                 required: ["address"],
                 properties: {
                   address: { type: "string", description: "Base ERC-20 contract address" },
-                  chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS], description: "Target EVM chain (base, ethereum, bsc, arbitrum, polygon, optimism, avalanche, base-sepolia)" },
+                  chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS], description: "Target EVM chain (base, ethereum, bsc, arbitrum, polygon, optimism, avalanche, monad, world, base-sepolia)" },
                 },
                 examples: [{ address: config.networkMeta.usdcAddress, chain: config.network }],
               },
@@ -2121,7 +2127,7 @@ ${entries}
             },
             {
               name: "launch_radar",
-              description: `USE WHEN discovering newly launched EVM DEX token pairs across Base, Ethereum, BNB Chain, Arbitrum, Polygon, Optimism, Avalanche, or all 7 EVM mainnets filtered by minimum USD pool liquidity (${config.launchRadarPriceUsd} USDC via x402, Paid-on-Proof: HTTP 503 charges $0). Returns {chain, chainId, chainsScanned, tokens: [{address, chain, symbol, name, dex, priceUsd, liquidityUsd, volume24hUsd, flashloanTrapRisk, safetyVerdict}], count}. Boundaries: for Solana new pairs use solana_newpairs_alpha; to deep-audit a specific discovered token use deep_honeypot_audit.`,
+              description: `USE WHEN discovering newly launched EVM DEX token pairs across Base, Ethereum, BNB Chain, Arbitrum, Polygon, Optimism, Avalanche, or all 9 EVM mainnets filtered by minimum USD pool liquidity (${config.launchRadarPriceUsd} USDC via x402, Paid-on-Proof: HTTP 503 charges $0). Returns {chain, chainId, chainsScanned, tokens: [{address, chain, symbol, name, dex, priceUsd, liquidityUsd, volume24hUsd, flashloanTrapRisk, safetyVerdict}], count}. Boundaries: for Solana new pairs use solana_newpairs_alpha; to deep-audit a specific discovered token use deep_honeypot_audit.`,
               inputSchema: {
                 type: "object",
                 properties: {
@@ -2129,9 +2135,9 @@ ${entries}
                   minLiquidityUsd: { type: "number", minimum: 0, default: 10000, description: "Minimum DEX pool liquidity threshold in USD to filter out dust pools (default 10000)" },
                   chain: {
                     type: "string",
-                    enum: ["base", "ethereum", "bsc", "arbitrum", "polygon", "optimism", "avalanche", "all"],
+                    enum: ["base", "ethereum", "bsc", "arbitrum", "polygon", "optimism", "avalanche", "monad", "world", "all"],
                     default: "base",
-                    description: "Target EVM mainnet or 'all' for all 7 EVM mainnets (aliases eth, bnb, arb, matic, op, avax accepted; default 'base')",
+                    description: "Target EVM mainnet or 'all' for all 9 EVM mainnets (aliases eth, bnb, arb, matic, op, avax accepted; default 'base')",
                   },
                 },
                 examples: [
@@ -2198,7 +2204,7 @@ ${entries}
               inputSchema: {
                 type: "object",
                 properties: {
-                  chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS], default: "base", description: "Target EVM chain: base (default), ethereum, bsc, arbitrum, polygon, optimism, avalanche, or base-sepolia" },
+                  chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS], default: "base", description: "Target EVM chain: base (default), ethereum, bsc, arbitrum, polygon, optimism, avalanche, monad, world, or base-sepolia" },
                 },
                 examples: [{ chain: config.network }],
               },
@@ -2274,7 +2280,7 @@ ${entries}
                 required: ["tokenAddress"],
                 properties: {
                   tokenAddress: { type: "string", description: "0x-prefixed 40-hex Base ERC-20 token contract address to analyze" },
-                  chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS], default: "base", description: "Target EVM chain: base (default), ethereum, bsc, arbitrum, polygon, optimism, avalanche, or base-sepolia" },
+                  chain: { type: "string", enum: [...SUPPORTED_EVM_CHAINS], default: "base", description: "Target EVM chain: base (default), ethereum, bsc, arbitrum, polygon, optimism, avalanche, monad, world, or base-sepolia" },
                 },
                 examples: [{ tokenAddress: "0x4200000000000000000000000000000000000006" }],
               },
@@ -3150,6 +3156,10 @@ ${entries}
       res.status(400).json({ error: "INVALID_ADDRESS", message: "Provide an EVM token contract address (0x...)." });
       return;
     }
+    if (req.body?.chain !== undefined && !normalizeEvmChain(req.body?.chain)) {
+      res.status(400).json({ error: "UNSUPPORTED_CHAIN", message: "Unknown chain; refusing to silently audit Base instead.", supportedChains: SUPPORTED_EVM_MAINNETS });
+      return;
+    }
     const targetChain = normalizeEvmChain(req.body?.chain) ?? config.network;
     try {
       const result = await auditContractRisk({
@@ -3181,6 +3191,10 @@ ${entries}
     const signature = typeof req.body?.signature === "string" ? req.body.signature.trim() : "";
     if (!tier || !/^0x[a-fA-F0-9]{40}$/.test(address) || !txHash || !signature) {
       res.status(400).json({ error: "INVALID_REQUEST", message: "Provide tier (snapshot|signed), token address, payment txHash and payer signature." });
+      return;
+    }
+    if (req.body?.chain !== undefined && !normalizeEvmChain(req.body?.chain)) {
+      res.status(400).json({ error: "UNSUPPORTED_CHAIN", message: "Unknown chain; refusing to silently audit Base instead.", supportedChains: SUPPORTED_EVM_MAINNETS });
       return;
     }
     const targetChain = normalizeEvmChain(req.body?.chain) ?? config.network;
@@ -3215,7 +3229,7 @@ ${entries}
     const replayStored = async (): Promise<boolean> => {
       const stored = sharedRedeemedTxStore.getStoredReport(txHash);
       if (!stored) return false;
-      if (stored.tier !== tierId || stored.address !== address.toLowerCase()) {
+      if (stored.tier !== tierId || stored.address !== address.toLowerCase() || (stored.chain && stored.chain !== targetChain)) {
         res.status(409).json({ error: "TX_BOUND_TO_OTHER_REPORT", message: "This payment already delivered a different report (tier/address mismatch)." });
         return true;
       }
@@ -3511,6 +3525,10 @@ ${entries}
       return;
     }
 
+    if (req.query.chain !== undefined && !normalizeEvmChain(req.query.chain)) {
+      res.status(400).json({ error: "UNSUPPORTED_CHAIN", message: "Unknown chain; refusing to silently preview Base instead.", supportedChains: SUPPORTED_EVM_MAINNETS });
+      return;
+    }
     const previewChain = normalizeEvmChain(req.query.chain) ?? config.network;
     const previewMeta = EVM_CHAIN_CONFIGS[previewChain];
 
@@ -3600,7 +3618,7 @@ ${entries}
   const buildCreditPlansPayload = () => ({
     schemaVersion: "1.0.0",
     mode: "PREPAID_API_KEY",
-    description: `For Python/JS/curl developers and autonomous agents: send USDC, USDT, or native gas coins (ETH/BNB/POL/AVAX/SOL) across 7 EVM mainnets or Solana to payTo/solanaPayTo, submit the txHash with an ownership signature to POST /api/v1/credits/topup, and receive an instant bg_live_... API key usable on all ${totalPaidEndpointCount} BaseGuard paid endpoints with automatic Silver (5%), Gold (10%), and Whale (15%) loyalty rebates.`,
+    description: `For Python/JS/curl developers and autonomous agents: send USDC, USDT, or native gas coins (ETH/BNB/POL/AVAX/MON/SOL) across 9 EVM mainnets or Solana to payTo/solanaPayTo, submit the txHash with an ownership signature to POST /api/v1/credits/topup, and receive an instant bg_live_... API key usable on all ${totalPaidEndpointCount} BaseGuard paid endpoints with automatic Silver (5%), Gold (10%), and Whale (15%) loyalty rebates.`,
     paidEndpointCount: totalPaidEndpointCount,
     network: config.networkMeta.caip2,
     asset: "USDC",
@@ -3762,7 +3780,7 @@ ${entries}
     if (!isSolanaChain && (!normalizedChain || normalizedChain === "base-sepolia")) {
       res.status(400).json({
         error: "UNSUPPORTED_DEPOSIT_CHAIN",
-        message: "Supported deposit chains: base, ethereum, bsc, arbitrum, polygon, optimism, avalanche, solana.",
+        message: "Supported deposit chains: base, ethereum, bsc, arbitrum, polygon, optimism, avalanche, monad, world, solana.",
       });
       return;
     }
@@ -3779,7 +3797,7 @@ ${entries}
     } else if (rawAsset !== "usdc" && rawAsset !== "usdt" && rawAsset !== "native") {
       res.status(400).json({
         error: "UNSUPPORTED_DEPOSIT_ASSET",
-        message: "Supported deposit assets: usdc, usdt, native (ETH/BNB/POL/AVAX/SOL).",
+        message: "Supported deposit assets: usdc, usdt, native (ETH/BNB/POL/AVAX/MON/SOL).",
       });
       return;
     }
@@ -3926,6 +3944,8 @@ ${entries}
           txHash: lockKey,
           depositedMicroUsd: verifiedMicroUsd,
           existingApiKey,
+          chain: effectiveChain,
+          assetSymbol: verifiedSymbol,
         });
       } catch (err) {
         if (err instanceof Error && err.message === "TX_ALREADY_REDEEMED") {
@@ -4274,7 +4294,7 @@ ${entries}
         topupEndpoint: `${config.publicBaseUrl}/api/v1/credits/topup`,
         checkoutUrl: `${config.publicBaseUrl}/credits`,
         description:
-          "Hold SOL, ETH, BNB, POL, AVAX, USDT, or USDC on any of 8 chains? Deposit >= $1 USD on Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, or Solana to mint an instant prepaid X-API-Key (22 rails, ~500 calls per $1, zero subscription lock-in).",
+          "Hold SOL, ETH, BNB, POL, AVAX, MON, USDT, or USDC on any of 10 chains? Deposit >= $1 USD on Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Monad, World Chain, or Solana to mint an instant prepaid X-API-Key (26 rails, ~500 calls per $1, zero subscription lock-in).",
         supportedChains: [
           "base",
           "ethereum",
@@ -4283,9 +4303,11 @@ ${entries}
           "polygon",
           "optimism",
           "avalanche",
+          "monad",
+          "world",
           "solana",
         ],
-        supportedAssets: ["USDC", "USDT", "ETH", "BNB", "POL", "AVAX", "SOL"],
+        supportedAssets: ["USDC", "USDT", "ETH", "BNB", "POL", "AVAX", "MON", "SOL"],
         minDepositUsd: 1,
         evmPayTo: config.payTo,
         solanaPayTo,
@@ -4624,7 +4646,7 @@ ${entries}
             bodyType: "json",
             bodyFields: {
               address: { type: "string", required: true, description: "Base 0x ERC-20 address or Solana SPL mint" },
-              chain: { type: "string", required: false, description: "base | ethereum | bsc | arbitrum | polygon | optimism | avalanche | base-sepolia | solana" },
+              chain: { type: "string", required: false, description: "base | ethereum | bsc | arbitrum | polygon | optimism | avalanche | monad | world | base-sepolia | solana" },
               symbol: { type: "string", required: false, description: "Optional token symbol" },
               tradeSizeUsd: { type: "number", required: false, description: "Trade size in USD (default 1000)" },
             },
@@ -4686,7 +4708,7 @@ ${entries}
             bodyFields: {
               tokenAddress: { type: "string", required: true, description: "EVM 0x token or Solana SPL mint" },
               tradeSizeUsd: { type: "number", required: false, description: "Order size USD (default 1000)" },
-              chain: { type: "string", required: false, description: "base | ethereum | bsc | arbitrum | polygon | optimism | avalanche | base-sepolia | solana (default base)" },
+              chain: { type: "string", required: false, description: "base | ethereum | bsc | arbitrum | polygon | optimism | avalanche | monad | world | base-sepolia | solana (default base)" },
               side: { type: "string", required: false, description: "buy | sell (default buy)" },
               maxSlippageBps: { type: "number", required: false, description: "Max slippage bps (default 100)" },
             },
@@ -4707,7 +4729,7 @@ ${entries}
             bodyType: "json",
             bodyFields: {
               wallet: { type: "string", required: true, description: "EVM 0x or Solana base58 wallet" },
-              chain: { type: "string", required: false, description: "base | ethereum | bsc | arbitrum | polygon | optimism | avalanche | base-sepolia | solana (default base)" },
+              chain: { type: "string", required: false, description: "base | ethereum | bsc | arbitrum | polygon | optimism | avalanche | monad | world | base-sepolia | solana (default base)" },
             },
           },
           resource: `${config.publicBaseUrl}${SMART_MONEY_PNL_PATH}` as `${string}://${string}`,
@@ -4746,7 +4768,7 @@ ${entries}
             bodyFields: {
               wallet: { type: "string", required: true, description: "Wallet address to certify" },
               counterpartyContract: { type: "string", required: false, description: "Optional counterparty contract" },
-              chain: { type: "string", required: false, description: "base | ethereum | bsc | arbitrum | polygon | optimism | avalanche | base-sepolia | solana (default base)" },
+              chain: { type: "string", required: false, description: "base | ethereum | bsc | arbitrum | polygon | optimism | avalanche | monad | world | base-sepolia | solana (default base)" },
               purpose: { type: "string", required: false, description: "Optional compliance purpose label" },
             },
           },
@@ -5153,7 +5175,7 @@ ${entries}
           return;
         }
 
-        const payAiRail = `payai-x402-${payAiPayment.spec.chainSlug}`;
+        const payAiRail = `${payAiPayment.spec.facilitator}-x402-${payAiPayment.spec.chainSlug}`;
         res.locals.payAiPayment = {
           payer: verifyRes.payer ?? null,
           network: payAiPayment.spec.caip2,
@@ -5193,7 +5215,7 @@ ${entries}
                 network: settleRes.network ?? payAiPayment.spec.caip2,
                 payer: settleRes.payer ?? verifyRes.payer ?? null,
                 paymentRail: payAiRail,
-                facilitator: "payai",
+                facilitator: payAiPayment.spec.facilitator,
               })
             ).toString("base64");
             res.setHeader("X-PAYMENT-RAIL", payAiRail);

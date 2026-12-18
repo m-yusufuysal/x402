@@ -74,7 +74,23 @@ export const PDF_TO_MARKDOWN_INPUT_SCHEMA = {
 };
 
 async function solanaRpc(method: string, params: unknown[], fetchImpl: typeof fetch = fetch): Promise<unknown> {
-  const rpcUrl = process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com";
+  const pool = [
+    process.env.SOLANA_RPC_URL,
+    "https://api.mainnet-beta.solana.com",
+    "https://solana-rpc.publicnode.com",
+  ].filter((u): u is string => Boolean(u?.trim()));
+  let lastError: Error | null = null;
+  for (const rpcUrl of Array.from(new Set(pool))) {
+    try {
+      return await solanaRpcOnce(rpcUrl, method, params, fetchImpl);
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error("SOLANA_RPC_ERROR");
+    }
+  }
+  throw lastError ?? new Error("SOLANA_RPC_ERROR");
+}
+
+async function solanaRpcOnce(rpcUrl: string, method: string, params: unknown[], fetchImpl: typeof fetch): Promise<unknown> {
   const res = await fetchImpl(rpcUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -116,8 +132,9 @@ export async function runSolanaTokenAudit(
         };
       } | null;
     }>,
-    solanaRpc("getTokenLargestAccounts", [input.mint], fetcher).catch(() => ({ value: [] })) as Promise<{
+    solanaRpc("getTokenLargestAccounts", [input.mint], fetcher).then((v) => ({ ...(v as object), measured: true })).catch(() => ({ value: [], measured: false })) as Promise<{
       value?: Array<{ address: string; amount: string; uiAmount: number | null; uiAmountString?: string }>;
+      measured?: boolean;
     }>,
   ]);
 
@@ -138,7 +155,8 @@ export async function runSolanaTokenAudit(
     ? info.extensions.map((e) => String(e.extension || "")).filter(Boolean)
     : [];
 
-  const holders = largestRes?.value ?? [];
+  const holdersMeasured = largestRes?.measured !== false && Array.isArray(largestRes?.value);
+  const holders = holdersMeasured ? (largestRes?.value ?? []) : [];
   const pct = (n: number) =>
     supplyRaw > 0n
       ? Number(
@@ -181,9 +199,12 @@ export async function runSolanaTokenAudit(
     flags.push("TOKEN_2022_RESTRICTIVE_EXTENSION");
   }
 
+  if (!holdersMeasured) flags.push("HOLDER_CONCENTRATION_NOT_MEASURED");
+  const isCanonicalUsdc = input.mint === "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
   riskScore = Math.min(100, riskScore);
+  // Incomplete evidence can never read SAFE.
   const riskVerdict =
-    riskScore >= 75 ? "CRITICAL" : riskScore >= 50 ? "HIGH" : riskScore >= 30 ? "MEDIUM" : "SAFE";
+    riskScore >= 75 ? "CRITICAL" : riskScore >= 50 ? "HIGH" : riskScore >= 30 || !holdersMeasured ? "MEDIUM" : "SAFE";
 
   return {
     schemaVersion: "1.0.0",
@@ -200,10 +221,22 @@ export async function runSolanaTokenAudit(
       freezeRevoked: freezeAuthority === null,
     },
     token2022Extensions: extensions,
+    canonical: { isCanonicalUsdcMint: isCanonicalUsdc },
+    dataCompleteness: {
+      mintAccount: "MEASURED",
+      holderConcentration: holdersMeasured ? "MEASURED" : "NOT_MEASURED",
+      symbolLookalike: "NOT_MEASURED",
+    },
+    evidence: [
+      { check: "mint/freeze authority", source: "Solana RPC getAccountInfo (jsonParsed)", status: "MEASURED" },
+      { check: "top-holder concentration", source: "Solana RPC getTokenLargestAccounts", status: holdersMeasured ? "MEASURED" : "NOT_MEASURED" },
+      { check: "Token-2022 extensions", source: "Solana RPC mint extensions", status: "MEASURED" },
+    ],
     holderConcentration: {
-      top1Pct,
-      top5Pct,
-      top10Pct,
+      measured: holdersMeasured,
+      top1Pct: holdersMeasured ? top1Pct : null,
+      top5Pct: holdersMeasured ? top5Pct : null,
+      top10Pct: holdersMeasured ? top10Pct : null,
       topHoldersSample: holders.slice(0, 5).map((h) => ({
         account: h.address,
         uiAmount: h.uiAmount,

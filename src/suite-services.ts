@@ -647,6 +647,8 @@ const LAUNCH_RADAR_FALLBACK_QUERY: Readonly<Record<SupportedEvmChain | "all", st
   polygon: "polygon USDC",
   optimism: "optimism WETH",
   avalanche: "avalanche WAVAX",
+  monad: "monad WMON",
+  world: "worldchain WETH",
   all: "WETH",
 };
 

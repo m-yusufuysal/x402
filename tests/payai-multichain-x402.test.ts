@@ -127,6 +127,10 @@ describe("PayAI Multi-Chain x402 v2 Settlement (6 Networks)", () => {
       "eip155:42161",
       "eip155:43114",
       "eip155:56",
+      "eip155:1",
+      "eip155:10",
+      "eip155:143",
+      "eip155:480",
     ]);
 
     // Solana entry checks
@@ -147,7 +151,7 @@ describe("PayAI Multi-Chain x402 v2 Settlement (6 Networks)", () => {
       accepts: Array<{ network: string; maxAmountRequired?: string; amount?: string }>;
       howToCall?: { supportedNetworks?: string[] };
     };
-    expect(body.accepts.length).toBe(6);
+    expect(body.accepts.length).toBe(10);
     expect(body.accepts.map((a) => a.network)).toEqual([
       "base",
       SOLANA_CAIP2,
@@ -155,6 +159,10 @@ describe("PayAI Multi-Chain x402 v2 Settlement (6 Networks)", () => {
       "eip155:42161",
       "eip155:43114",
       "eip155:56",
+      "eip155:1",
+      "eip155:10",
+      "eip155:143",
+      "eip155:480",
     ]);
     expect(body.howToCall?.supportedNetworks).toEqual([
       "eip155:8453",
@@ -163,6 +171,10 @@ describe("PayAI Multi-Chain x402 v2 Settlement (6 Networks)", () => {
       "eip155:42161",
       "eip155:43114",
       "eip155:56",
+      "eip155:1",
+      "eip155:10",
+      "eip155:143",
+      "eip155:480",
     ]);
   });
 

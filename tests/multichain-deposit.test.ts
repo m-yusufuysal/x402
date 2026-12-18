@@ -87,7 +87,7 @@ describe("Multi-Chain EVM Deposit Verifier", () => {
   describe("getAcceptedMultiChainDepositMatrix()", () => {
     it("returns all 7 EVM mainnets with accurate canonical contract addresses and decimals", () => {
       const matrix = getAcceptedMultiChainDepositMatrix();
-      expect(matrix).toHaveLength(7);
+      expect(matrix).toHaveLength(9);
 
       const byChain = new Map(matrix.map((m) => [m.chain, m]));
       expect([...byChain.keys()]).toEqual([
@@ -98,6 +98,8 @@ describe("Multi-Chain EVM Deposit Verifier", () => {
         "polygon",
         "optimism",
         "avalanche",
+        "monad",
+        "world",
       ]);
 
       // Base: USDC (6) + ETH (18), no USDT
