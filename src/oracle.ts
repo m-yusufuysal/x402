@@ -715,7 +715,7 @@ export function createViemChainInspector(
         { symbol: "USDC", address: netMeta.usdcAddress },
       ];
 
-      // 1. Check canonical V2 DEX pools across all 7 EVM mainnets
+      // 1. Check canonical V2 DEX pools across all 9 EVM mainnets
       const poolChecks: Array<Promise<LiquidityPoolSignal | null>> = [];
       for (const quote of netMeta.v2Dexes.length > 0 ? quotes : []) {
         if (quote.address.toLowerCase() === address.toLowerCase()) continue;
@@ -837,7 +837,7 @@ export function createViemChainInspector(
         }
       }
 
-      // 4. Real buy->sell simulation on the deepest wrapped-native-quoted V2 pool across all 7 EVM mainnets.
+      // 4. Real buy->sell simulation on the deepest wrapped-native-quoted V2 pool across all 9 EVM mainnets.
       const wethPool =
         liquidityPools.find((p) => p.hasLiquidity && p.quoteSymbol === netMeta.wrappedNativeSymbol) ?? null;
       const buySellSimulation: BuySellSimulation = wethPool
@@ -1097,12 +1097,12 @@ function buildOwnerJustification(params: {
 }
 
 const FINDING_EVIDENCE_SOURCE: Record<string, string> = {
-  PROXY: "Base RPC EIP-1967 storage slot read",
-  PRIVILEGE: "BaseGuard bytecode selector scan (Base RPC)",
-  OPCODE: "BaseGuard bytecode opcode scan (Base RPC)",
-  ERC20: "Base RPC ERC-20 view calls",
-  ACCOUNT_TYPE: "Base RPC eth_getCode",
-  LIQUIDITY: "Base RPC pool reserve reads / DexScreener API",
+  PROXY: "Chain RPC EIP-1967 storage slot read",
+  PRIVILEGE: "BaseGuard bytecode selector scan (chain RPC)",
+  OPCODE: "BaseGuard bytecode opcode scan (chain RPC)",
+  ERC20: "Chain RPC ERC-20 view calls",
+  ACCOUNT_TYPE: "Chain RPC eth_getCode",
+  LIQUIDITY: "Chain RPC pool reserve reads / DexScreener API",
   HONEYPOT: "BaseGuard eth_call simulation / Honeypot.is API / GoPlus Token Security API",
   COMPLIANCE: "GoPlus Address Security API",
   FLASHLOAN_TRAP: "DexScreener API liquidity/volume aggregation",
@@ -1113,19 +1113,19 @@ const FINDING_EVIDENCE_SOURCE: Record<string, string> = {
 
 /** Guarantees every finding carries at least one sourced evidence item. */
 const FINDING_ID_EVIDENCE_SOURCE: Record<string, string> = {
-  ACTIVE_OWNER: "Base RPC owner() call",
-  EIP1967_PROXY: "Base RPC EIP-1967 storage slot read",
-  RPC_UNAVAILABLE: "Base RPC (no response within timeout)",
-  EOA_NOT_CONTRACT: "Base RPC eth_getCode (empty bytecode)",
-  NON_STANDARD_ERC20: "Base RPC ERC-20 view calls",
-  HONEYPOT_TRANSFER_REVERTED: "BaseGuard 1-wei eth_call transfer simulation (Base RPC)",
-  NO_ACTIVE_V2_LIQUIDITY: "BaseGuard Uniswap V2 / Aerodrome V2 factory + reserve reads (Base RPC)",
-  OWNER_SUPPLY_CONCENTRATION: "Base RPC balanceOf(owner) / totalSupply",
+  ACTIVE_OWNER: "Chain RPC owner() call",
+  EIP1967_PROXY: "Chain RPC EIP-1967 storage slot read",
+  RPC_UNAVAILABLE: "Chain RPC (no response within timeout)",
+  EOA_NOT_CONTRACT: "Chain RPC eth_getCode (empty bytecode)",
+  NON_STANDARD_ERC20: "Chain RPC ERC-20 view calls",
+  HONEYPOT_TRANSFER_REVERTED: "BaseGuard 1-wei eth_call transfer simulation (chain RPC)",
+  NO_ACTIVE_V2_LIQUIDITY: "BaseGuard Uniswap V2 / Aerodrome V2 factory + reserve reads (chain RPC)",
+  OWNER_SUPPLY_CONCENTRATION: "Chain RPC balanceOf(owner) / totalSupply",
   HIGH_SWAP_TAX: "GoPlus Token Security API + Honeypot.is API",
   OWNER_BALANCE_OR_SELL_TRAP: "GoPlus Token Security API",
   FLASHLOAN_LIQUIDITY_TRAP: "DexScreener API liquidity/volume aggregation",
   SERIAL_RUG_DEPLOYER: "GoPlus Address Security API (creator wallet)",
-  FRESH_DEPLOYER_WALLET: "Base RPC eth_getTransactionCount (creator wallet nonce)",
+  FRESH_DEPLOYER_WALLET: "Chain RPC eth_getTransactionCount (creator wallet nonce)",
 };
 
 function enrichFindingEvidence(findings: RiskFinding[], checkedAt: string): RiskFinding[] {
@@ -1196,7 +1196,7 @@ export async function auditContractRisk(params: {
       severity: "HIGH",
       category: "ACCOUNT_TYPE",
       title: "On-chain RPC inspection unavailable",
-      detail: "Base RPC node did not respond within timeout; treat unverified contract with caution.",
+      detail: "Chain RPC node did not respond within timeout; treat unverified contract with caution.",
       scoreImpact: 50,
     });
   } else if (!hasCode) {
@@ -1387,21 +1387,21 @@ export async function auditContractRisk(params: {
         id: "bytecode_scan",
         label: "Bytecode/opcode/selector scan",
         status: snapshot.rpcReachable && hasCode ? "MEASURED" : snapshot.rpcReachable ? "MEASURED" : "FAILED",
-        source: "BaseGuard scan over Base RPC eth_getCode",
-        detail: snapshot.rpcReachable ? "bytecode read" : "Base RPC unreachable",
+        source: "BaseGuard scan over chain RPC eth_getCode",
+        detail: snapshot.rpcReachable ? "bytecode read" : "Chain RPC unreachable",
       },
       {
         id: "proxy_inspection",
         label: "EIP-1967 proxy inspection",
         status: snapshot.rpcReachable ? "MEASURED" : "FAILED",
-        source: "Base RPC storage slot reads",
+        source: "Chain RPC storage slot reads",
         detail: isUpgradeableProxy ? "proxy implementation inspected" : "no EIP-1967 proxy slot set",
       },
       {
         id: "erc20_metadata",
         label: "ERC-20 metadata + owner",
         status: snapshot.symbol !== null ? "MEASURED" : "NOT_MEASURED",
-        source: "Base RPC ERC-20 view calls",
+        source: "Chain RPC ERC-20 view calls",
         detail: snapshot.symbol !== null ? "symbol/decimals/supply read" : "metadata calls did not answer",
       },
       {
@@ -1662,7 +1662,7 @@ export async function auditDeepHoneypotRisk(params: {
       evidence: [
         ev("simulation.buy_sell_status", buySell.status, "BaseGuard eth_simulateV1 buy->sell simulation (Base RPC, state override)", checkedAtDeep),
         ev("simulation.tokens_received_raw", buySell.tokensReceivedRaw, "BaseGuard eth_simulateV1 buy->sell simulation (Base RPC, state override)", checkedAtDeep),
-        ev("simulation.dex", buySell.dex, "BaseGuard V2 pool discovery (Base RPC)", checkedAtDeep),
+        ev("simulation.dex", buySell.dex, "BaseGuard V2 pool discovery (chain RPC)", checkedAtDeep),
       ],
     });
   } else if (buySell?.status === "BUY_REVERTED") {
@@ -1769,7 +1769,7 @@ export async function auditDeepHoneypotRisk(params: {
         evidence: [
           ev("goplus.is_honeypot", consensusLayers.contractTelemetry?.isHoneypot ?? null, "GoPlus Token Security API", checkedAtDeep),
           ev("honeypot_is.isHoneypot", consensusLayers.swapSimulation?.isHoneypot ?? null, "Honeypot.is API", checkedAtDeep),
-          ev("baseguard.transfer_simulation", deepSnap.transferSimulationStatus, "BaseGuard 1-wei eth_call transfer simulation (Base RPC)", checkedAtDeep),
+          ev("baseguard.transfer_simulation", deepSnap.transferSimulationStatus, "BaseGuard 1-wei eth_call transfer simulation (chain RPC)", checkedAtDeep),
         ],
       });
     }

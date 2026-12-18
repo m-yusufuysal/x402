@@ -206,6 +206,10 @@ describe("Cross-Surface Catalog & Metadata Consistency (Madde 2)", () => {
       "eip155:42161",
       "eip155:43114",
       "eip155:56",
+      "eip155:1",
+      "eip155:10",
+      "eip155:143",
+      "eip155:480",
     ]);
   });
 

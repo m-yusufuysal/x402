@@ -37,7 +37,7 @@ export interface DepositTokenMeta {
 }
 
 export interface NativeDepositAssetMeta {
-  readonly symbol: "ETH" | "BNB" | "POL" | "AVAX";
+  readonly symbol: "ETH" | "BNB" | "POL" | "AVAX" | "MON";
   readonly decimals: 18;
   readonly defiLlamaId: string;
 }
@@ -49,7 +49,7 @@ export interface ChainDepositTokenConfig {
 }
 
 /**
- * Canonical multi-chain deposit token & native asset registry for all 7 EVM
+ * Canonical multi-chain deposit token & native asset registry for all 9 EVM
  * mainnets supported by BaseGuard Prepaid Credits.
  */
 export const SUPPORTED_DEPOSIT_TOKENS: Readonly<
@@ -169,6 +169,16 @@ export const SUPPORTED_DEPOSIT_TOKENS: Readonly<
       decimals: 18,
       defiLlamaId: "coingecko:avalanche-2",
     },
+  },
+  monad: {
+    usdc: { address: "0x754704Bc059F8C67012fEd69BC8A327a5aafb603", decimals: 6, symbol: "USDC" },
+    usdt: null,
+    native: { symbol: "MON", decimals: 18, defiLlamaId: "coingecko:monad" },
+  },
+  world: {
+    usdc: { address: "0x79A02482A880bCe3F13e09Da970dC34db4CD24d1", decimals: 6, symbol: "USDC" },
+    usdt: null,
+    native: { symbol: "ETH", decimals: 18, defiLlamaId: "coingecko:ethereum" },
   },
 } as const;
 
@@ -470,7 +480,7 @@ async function fetchDefiLlamaSpotPriceUsd(
 
 /**
  * Fail-closed multi-chain EVM deposit verifier supporting USDC, USDT, and
- * native gas coins (ETH, BNB, POL, AVAX) across all 7 EVM mainnets.
+ * native gas coins (ETH, BNB, POL, AVAX) across all 9 EVM mainnets.
  */
 export async function verifyMultiChainEvmDepositTx(
   input: VerifyMultiChainDepositInput

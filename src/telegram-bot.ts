@@ -586,7 +586,7 @@ async function scanEvmAddressQuick(
   chainHint?: string,
   fetchImpl: typeof fetch = fetch
 ): Promise<string> {
-  // Fast multi-chain on-chain + DEX check across 7 EVM mainnets via DexScreener + BaseGuard internal API
+  // Fast multi-chain on-chain + DEX check across 9 EVM mainnets via DexScreener + BaseGuard internal API
   const res = await fetchImpl(`https://api.dexscreener.com/latest/dex/tokens/${address}`, {
     signal: AbortSignal.timeout(10_000),
   });
@@ -823,7 +823,7 @@ async function buildLaunchesMessage(network = "solana"): Promise<string> {
     });
     const heading =
       evmTarget === "all"
-        ? "All 7 EVM Chains Launch Radar"
+        ? "All 9 EVM Chains Launch Radar"
         : `${EVM_CHAIN_CONFIGS[evmTarget].displayName} DEX Launch Radar`;
     const lines = [`🚀 <b>BaseGuard ${escapeHtml(heading)}</b>\n`];
     for (const t of (data.tokens || []).slice(0, 5)) {
@@ -1187,7 +1187,7 @@ export function registerTelegramBot(
           `🔥 <b>Funding Yield</b> — Highest perp funding APRs right now\n` +
           `📊 <b>Technical Signals (1H)</b> — 1H RSI, EMA &amp; MACD indicators\n` +
           `🎯 <b>Polymarket Odds</b> — Real-time prediction market odds\n` +
-          `🚀 <b>Trending New Coins</b> — High-volume 7 EVM chains &amp; Solana pairs\n` +
+          `🚀 <b>Trending New Coins</b> — High-volume 9 EVM chains &amp; Solana pairs\n` +
           `🛡 <b>Scan a Token</b> — Paste any <code>0x...</code> (Base, ETH, BSC, ARB, POL, OP, AVAX) or Solana address to check for rugs/honeypots\n` +
           `💎 <b>Pro Alerts</b> — Unlimited checks + 24/7 automatic push alerts\n\n` +
           `👇 <b>Pick an option below to start (${FREE_DAILY_DM_LIMIT} free checks/day):</b>`,
@@ -1204,7 +1204,7 @@ export function registerTelegramBot(
         text:
           `🛡 <b>How to Scan Any Token (2 Seconds)</b>\n\n` +
           `Just <b>paste any token contract address</b> right here in chat:\n` +
-          `• <b>7 EVM Chains:</b> paste any <code>0x...</code> (Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche)\n` +
+          `• <b>9 EVM Chains:</b> paste any <code>0x...</code> (Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Monad, World Chain)\n` +
           `• <b>Solana (SPL):</b> paste any mint address\n\n` +
           `I'll check price, liquidity, honeypot/proxy risks, and give a clear <b>SAFE / CAUTION / HIGH RISK</b> verdict.\n\n` +
           `👇 Or tap below to see a live example:`,

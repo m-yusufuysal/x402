@@ -801,7 +801,7 @@ export function renderShell(params: {
     </nav>
     ${params.bodyHtml}
     <footer>
-      <div>BASEGUARD PRE-EXECUTION RISK &amp; GAS-SHIELD ENGINE // 7 EVM CHAINS + SOLANA · x402 SETTLEMENT ON BASE (8453)</div>
+      <div>BASEGUARD PRE-EXECUTION RISK &amp; GAS-SHIELD ENGINE // 9 EVM CHAINS + SOLANA · x402 SETTLEMENT ON BASE (8453)</div>
       <div>
         <a href="/radar">radar</a> ·
         <a href="/credits">credits</a> ·
@@ -1092,7 +1092,7 @@ export function renderLandingHtml(
         <span class="chain-strip-note">20 EVM Deposit Rails</span>
       </div>
       <p class="lead">
-        <strong>${CATALOG_PAID_ENDPOINT_COUNT} production ${CATALOG_PROTOCOL} APIs</strong> starting at <strong>$0.001 USDC</strong> across <strong>7 EVM Mainnets (Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche), Solana &amp; Global CEX/Perps (BTC, ETH, SOL, DOGE, XRP)</strong> —
+        <strong>${CATALOG_PAID_ENDPOINT_COUNT} production ${CATALOG_PROTOCOL} APIs</strong> starting at <strong>$0.001 USDC</strong> across <strong>9 EVM Mainnets (Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Monad, World Chain), Solana &amp; Global CEX/Perps (BTC, ETH, SOL, DOGE, XRP)</strong> —
         <strong>Pre-Trade Bundle ($0.006)</strong>, <strong>Polymarket Arbitrage &amp; Perp Liquidation Radar ($0.008–$0.01)</strong>,
         <strong>MEV Slippage Simulator ($0.008)</strong>, <strong>Smart-Money PnL ($0.015)</strong>, <strong>Crypto Catalyst Signals ($0.008)</strong>,
         <strong>Institutional Ed25519 Signed Compliance &amp; Price Certificates ($0.05)</strong>,
@@ -1100,7 +1100,7 @@ export function renderLandingHtml(
         <strong>CEX Arbitrage &amp; Perp Funding Radar ($0.003)</strong>, <strong>6-Layer Multi-Chain EVM &amp; Solana SPL Security</strong>,
         and <strong>Prepaid Webhooks ($0.002/event)</strong>.
         Pay per call in <strong>USDC on Base Mainnet</strong> via <code>${CATALOG_PROTOCOL} (eip155:8453)</code>, <code>X-PAYMENT-ETH-TX</code>, or
-        <strong>Multi-Chain Prepaid API Keys</strong> funded with <strong>USDC, USDT, ETH, BNB, POL, or AVAX across 7 EVM chains</strong> ($1 Starter &middot; $10/+5% &middot; $25/+10% &middot; $50/+15%) at <a href="/credits?src=home-hero"><code>/credits</code></a> &amp; <a href="/api/v1/credits/plans"><code>/api/v1/credits/plans</code></a>.
+        <strong>Multi-Chain Prepaid API Keys</strong> funded with <strong>USDC, USDT, ETH, BNB, POL, or AVAX across 9 EVM chains</strong> ($1 Starter &middot; $10/+5% &middot; $25/+10% &middot; $50/+15%) at <a href="/credits?src=home-hero"><code>/credits</code></a> &amp; <a href="/api/v1/credits/plans"><code>/api/v1/credits/plans</code></a>.
       </p>
 
       <div class="hero-cta-row" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:18px 0 22px;">
@@ -1155,13 +1155,13 @@ export function renderLandingHtml(
         </div>
         <div class="flow-step">
           <div class="flow-num">Rail 02 // Multi-Chain Data</div>
-          <h3>7 EVM Mainnets + Solana Coverage</h3>
+          <h3>9 EVM Mainnets + Solana Coverage</h3>
           <p class="muted">Pay per call in USDC on Base Mainnet or with prepaid credits; live audits, RPC reads, and market alpha cover Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Solana SPL tokens, and global CEX/Perps.</p>
         </div>
         <div class="flow-step">
           <div class="flow-num">Rail 03 // Multi-Chain Prepaid Credits</div>
           <h3>20 Deposit Rails &middot; Starting at $1</h3>
-          <p class="muted">No Base USDC? Top up with USDC, USDT, ETH, BNB, POL, or AVAX across 7 EVM networks (Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche) to one address starting at $1. Get an instant <code>bg_live_...</code> key via <a href="/credits?src=home-hero"><code>/credits</code></a> or <a href="/api/v1/credits/plans"><code>/api/v1/credits/plans</code></a> (+5% / +10% / +15% bonus on $10/$25/$50).</p>
+          <p class="muted">No Base USDC? Top up with USDC, USDT, ETH, BNB, POL, or AVAX across 9 EVM networks (Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Monad, World Chain) to one address starting at $1. Get an instant <code>bg_live_...</code> key via <a href="/credits?src=home-hero"><code>/credits</code></a> or <a href="/api/v1/credits/plans"><code>/api/v1/credits/plans</code></a> (+5% / +10% / +15% bonus on $10/$25/$50).</p>
         </div>
         <div class="flow-step">
           <div class="flow-num">Rail 04 // Direct ETH &amp; Flashloan</div>

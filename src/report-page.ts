@@ -52,7 +52,7 @@ export function renderReportHtml(config: {
       <p class="lead">Start with the free preview, then get the full report. Informational security data only — no custody, no trade execution, no profit guarantee, no personalized investment advice.</p>
       <div class="trust-badges">
         <span class="trust-badge"><b>Free</b> preview</span>
-        <span class="trust-badge"><b>7 EVM</b> mainnets</span>
+        <span class="trust-badge"><b>9 EVM</b> mainnets</span>
         <span class="trust-badge"><b>USDC</b> on Base</span>
         <span class="trust-badge"><b>Ed25519</b> signed report</span>
         <span class="trust-badge"><b>Instant</b> delivery</span>

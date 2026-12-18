@@ -8,7 +8,8 @@ export type PaymentRail =
   | "telegram_stars"
   | "x402_exact"
   | "solana_usdc"
-  | "card_mor";
+  | "card_mor"
+  | "multichain_deposit";
 
 export type PaymentPurpose = "credits" | "telegram-pro" | "api_call" | "report";
 

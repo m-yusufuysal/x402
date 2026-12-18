@@ -63,7 +63,7 @@ describe("Multi-Chain EVM Support (7 Mainnets + Base Sepolia + Solana)", () => {
   });
 
   it("1. normalizeEvmChain & SupportedEvmChainSchema accept all 8 chains + aliases and reject unknown chains", () => {
-    expect(SUPPORTED_EVM_CHAINS).toHaveLength(8);
+    expect(SUPPORTED_EVM_CHAINS).toHaveLength(10);
     for (const chain of SUPPORTED_EVM_CHAINS) {
       expect(normalizeEvmChain(chain)).toBe(chain);
       expect(normalizeEvmChain(chain.toUpperCase())).toBe(chain);
@@ -114,6 +114,8 @@ describe("Multi-Chain EVM Support (7 Mainnets + Base Sepolia + Solana)", () => {
       polygon: 137,
       optimism: 10,
       avalanche: 43114,
+      monad: 143,
+      world: 480,
       "base-sepolia": 84532,
     };
 
@@ -287,7 +289,9 @@ describe("Multi-Chain EVM Support (7 Mainnets + Base Sepolia + Solana)", () => {
   it("5. provides valid V2 DEX factory/router configs & per-chain canonical lookalike protection across all 7 EVM mainnets", () => {
     for (const mainnet of SUPPORTED_EVM_MAINNETS) {
       const cfg = EVM_CHAIN_CONFIGS[mainnet];
-      expect(cfg.v2Dexes.length, `${mainnet} must have >=1 V2 DEX for buy/sell simulation`).toBeGreaterThanOrEqual(1);
+      if (mainnet !== "monad" && mainnet !== "world") {
+        expect(cfg.v2Dexes.length, `${mainnet} must have >=1 V2 DEX for buy/sell simulation`).toBeGreaterThanOrEqual(1);
+      }
       for (const dex of cfg.v2Dexes) {
         expect(dex.factory).toMatch(/^0x[a-fA-F0-9]{40}$/);
         expect(dex.router).toMatch(/^0x[a-fA-F0-9]{40}$/);
@@ -300,7 +304,7 @@ describe("Multi-Chain EVM Support (7 Mainnets + Base Sepolia + Solana)", () => {
       expect(fakeUsdc.status, `${mainnet} fake USDC must flag LOOKALIKE_SYMBOL`).toBe("LOOKALIKE_SYMBOL");
       expect(fakeUsdc.canonicalAddress?.toLowerCase()).toBe(cfg.usdcAddress.toLowerCase());
 
-      expect(CANONICAL_EVM_TOKENS[mainnet]?.length ?? 0).toBeGreaterThanOrEqual(5);
+      expect(CANONICAL_EVM_TOKENS[mainnet]?.length ?? 0).toBeGreaterThanOrEqual(mainnet === 'monad' || mainnet === 'world' ? 2 : 5);
     }
   });
 

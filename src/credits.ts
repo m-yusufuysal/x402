@@ -322,6 +322,8 @@ export class PrepaidCreditStore {
     txHash: string;
     depositedMicroUsd: number;
     existingApiKey?: string;
+    chain?: string;
+    assetSymbol?: string;
   }): {
     apiKey: string;
     keyPrefix: string;
@@ -336,10 +338,10 @@ export class PrepaidCreditStore {
     const buildTopupEntries = (beneficiaryHash: string): LedgerEntryInput[] => {
       const entries: LedgerEntryInput[] = [
         {
-          account: "asset:base_usdc",
+          account: `asset:${(input.chain ?? "base").toLowerCase()}_${(input.assetSymbol ?? "USDC").toLowerCase()}`,
           direction: "DEBIT",
           amountMicroUsd: input.depositedMicroUsd,
-          note: `Base USDC deposit (${txLower})`,
+          note: `${input.chain ?? "base"} ${input.assetSymbol ?? "USDC"} deposit (${txLower})`,
         },
         {
           account: "liability:prepaid_credits",
@@ -400,10 +402,12 @@ export class PrepaidCreditStore {
     // holds the in-flight tx lock, this finalizes that claim.
     if (this.sharedRedeemedTxStore) {
       const claimed = this.sharedRedeemedTxStore.markRedeemed(txLower, "credits", beneficiaryHash, {
-        rail: "base_usdc",
+        rail: (input.chain ?? "base") === "base" && (input.assetSymbol ?? "USDC") === "USDC" ? "base_usdc" : (input.chain === "solana" ? "solana_usdc" : "multichain_deposit"),
         amountMicroUsd: input.depositedMicroUsd,
         entries: buildTopupEntries(beneficiaryHash),
         metadata: {
+          chain: input.chain ?? "base",
+          assetSymbol: input.assetSymbol ?? "USDC",
           bonusPercent,
           bonusMicroUsd,
           creditedMicroUsd,

@@ -240,7 +240,7 @@ export interface SmartMoneyPnlResult {
   service: "smart-money-pnl";
   wallet: string;
   chain: P2Chain;
-  nativeSymbol: "ETH" | "BNB" | "POL" | "AVAX" | "SOL";
+  nativeSymbol: "ETH" | "BNB" | "POL" | "AVAX" | "MON" | "SOL";
   nativeBalance: number;
   txCount: number;
   isContract: boolean;

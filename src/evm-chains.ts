@@ -6,8 +6,10 @@ import {
   baseSepolia,
   bsc,
   mainnet,
+  monad,
   optimism,
   polygon,
+  worldchain,
 } from "viem/chains";
 import { z } from "zod";
 
@@ -19,6 +21,8 @@ export const SUPPORTED_EVM_CHAINS = [
   "polygon",
   "optimism",
   "avalanche",
+  "monad",
+  "world",
   "base-sepolia",
 ] as const;
 
@@ -32,6 +36,8 @@ export const SUPPORTED_EVM_MAINNETS = [
   "polygon",
   "optimism",
   "avalanche",
+  "monad",
+  "world",
 ] as const;
 
 export const EVM_CHAIN_ALIASES: Readonly<Record<string, SupportedEvmChain>> = {
@@ -46,6 +52,10 @@ export const EVM_CHAIN_ALIASES: Readonly<Record<string, SupportedEvmChain>> = {
   op: "optimism",
   avax: "avalanche",
   "base-mainnet": "base",
+  "world-chain": "world",
+  worldchain: "world",
+  wld: "world",
+  mon: "monad",
 };
 
 const SUPPORTED_EVM_CHAIN_SET = new Set<string>(SUPPORTED_EVM_CHAINS);
@@ -93,8 +103,8 @@ export interface EvmChainConfig {
   chainId: number;
   caip2: string;
   displayName: string;
-  nativeSymbol: "ETH" | "BNB" | "POL" | "AVAX";
-  wrappedNativeSymbol: "WETH" | "WBNB" | "WPOL" | "WAVAX";
+  nativeSymbol: "ETH" | "BNB" | "POL" | "AVAX" | "MON";
+  wrappedNativeSymbol: "WETH" | "WBNB" | "WPOL" | "WAVAX" | "WMON";
   rpcUrls: readonly string[];
   dexScreenerSlug: string;
   geckoTerminalSlug: string;
@@ -336,6 +346,42 @@ export const EVM_CHAIN_CONFIGS: Readonly<Record<SupportedEvmChain, EvmChainConfi
     explorerUrl: "https://snowtrace.io",
     isTestnet: false,
     viemChain: avalanche,
+  },
+  monad: {
+    chain: "monad",
+    chainId: 143,
+    caip2: "eip155:143",
+    displayName: "Monad",
+    nativeSymbol: "MON",
+    wrappedNativeSymbol: "WMON",
+    rpcUrls: ["https://rpc.monad.xyz", "https://rpc1.monad.xyz", "https://rpc2.monad.xyz"],
+    dexScreenerSlug: "monad",
+    geckoTerminalSlug: "monad",
+    defiLlamaSlug: "monad",
+    usdcAddress: "0x754704Bc059F8C67012fEd69BC8A327a5aafb603",
+    wrappedNativeAddress: "0x3bd359C1119dA7Da1D913D1C4D2B7c461115433A",
+    v2Dexes: [],
+    explorerUrl: "https://monadscan.com",
+    isTestnet: false,
+    viemChain: monad,
+  },
+  world: {
+    chain: "world",
+    chainId: 480,
+    caip2: "eip155:480",
+    displayName: "World Chain",
+    nativeSymbol: "ETH",
+    wrappedNativeSymbol: "WETH",
+    rpcUrls: ["https://worldchain-mainnet.g.alchemy.com/public", "https://480.rpc.thirdweb.com"],
+    dexScreenerSlug: "worldchain",
+    geckoTerminalSlug: "world-chain",
+    defiLlamaSlug: "world",
+    usdcAddress: "0x79A02482A880bCe3F13e09Da970dC34db4CD24d1",
+    wrappedNativeAddress: "0x4200000000000000000000000000000000000006",
+    v2Dexes: [],
+    explorerUrl: "https://worldscan.org",
+    isTestnet: false,
+    viemChain: worldchain,
   },
   "base-sepolia": {
     chain: "base-sepolia",
