@@ -201,6 +201,32 @@ export function buildAgentCard(config: AppConfig) {
       deterministicOutput: true,
       cryptographicAttestation: true,
     },
+    verificationLayer: {
+      delegationCheck: {
+        page: `${config.publicBaseUrl}/delegation`,
+        endpoint: `${config.publicBaseUrl}/api/v1/delegation/check`,
+        method: "POST",
+        pricing: { pilot: "$99/mo", perCallPlanned: "$0.01-$0.05", pilotAccess: "free while measuring demand" },
+      },
+      canaryAlerts: {
+        page: `${config.publicBaseUrl}/alerts`,
+        endpoint: `${config.publicBaseUrl}/api/v1/alerts/register`,
+        pricing: { pilot: "free", paidPlanned: "$19-$49/mo per token" },
+        coverageStatus: "NOT_MEASURED",
+      },
+      passport: { page: `${config.publicBaseUrl}/passport`, endpoint: `${config.publicBaseUrl}/api/v1/passport` },
+      proofPackage: {
+        page: `${config.publicBaseUrl}/proof`,
+        endpoint: `${config.publicBaseUrl}/api/v1/proof/build`,
+        priceUsd: 149,
+        note: "Evidence only; not arbitration or escrow.",
+      },
+      calibration: {
+        page: `${config.publicBaseUrl}/calibration`,
+        endpoint: `${config.publicBaseUrl}/api/v1/calibration`,
+        status: "NOT_MEASURED until n=457 labeled outcomes",
+      },
+    },
     skills: [
       {
         id: "token-risk-audit",
@@ -1311,6 +1337,14 @@ ${RESEARCH_ARTICLES.map((a) => `  - ${a.shortTitle}: \`${config.publicBaseUrl}/r
 - Snapshot — **$29 USDC**: full token-risk audit (evidence-linked findings, lookalike check, detective narrative) as JSON. Page: \`GET ${config.publicBaseUrl}/report\`.
 - Signed Report — **$79 USDC**: deep honeypot audit + Ed25519-signed receipt (\`x402-receipt-v1\`, RFC 8785 JCS) verifiable at \`${config.publicBaseUrl}/verify\` against \`/.well-known/jwks.json\`.
 - Purchase: \`POST ${config.publicBaseUrl}/api/v1/report/purchase\` with \`{"tier":"snapshot"|"signed","address":"0x...","chain":"base","txHash":"0x...","signature":"0x..."}\` where the payer wallet signs \`BaseGuard Report <tier> <address-lowercase>: <txHash-lowercase>\` (EIP-191). The report is generated and stored bound to the payment tx before the payment is settled as redeemed; if generation fails the tx is not burned and the same request can be retried, and a retry after success returns the same stored report.
+
+## Verification Layer (Delegation, Alerts, Passport, Proof, Calibration)
+- Delegation Policy Check: \`GET ${config.publicBaseUrl}/delegation\`, \`POST ${config.publicBaseUrl}/api/v1/delegation/check\` with \`{"policy":{"owner":"0x...","agent":"0x...","allowedContracts":["0x..."],"maxSpendUsdPerTx":50,"maxSpendUsdPerDay":200},"proposal":{"to":"0x...","valueUsd":25}}\` — ALLOW/DENY + reasons + Ed25519-signed receipt. Pilot free while measuring demand; production $99/mo pilot or $0.01-$0.05/call planned. Pair with paid tx-firewall. No keys held, no on-chain enforcement.
+- Lookalike/Canary Alerts: \`GET ${config.publicBaseUrl}/alerts\`, \`POST ${config.publicBaseUrl}/api/v1/alerts/register\` — free pilot watch registration; paid monitoring $19-$49/mo per token planned; coverage NOT_MEASURED.
+- Reputation Passport: \`GET ${config.publicBaseUrl}/passport\`, \`GET ${config.publicBaseUrl}/api/v1/passport?address=0x...\` — evidence history, not a score; due-diligence $79-$149.
+- Dispute Proof Package: \`GET ${config.publicBaseUrl}/proof\`, \`POST ${config.publicBaseUrl}/api/v1/proof/build\` — verifies a signed report and returns a reproducible SHA-256 bundle hash; full signed package $149. Evidence only, not arbitration/escrow.
+- Calibration Dashboard: \`GET ${config.publicBaseUrl}/calibration\`, \`GET ${config.publicBaseUrl}/api/v1/calibration\` — labeled outcomes vs n=457 target; no accuracy claim before the sample exists.
+- Simulation Preview: free report preview includes \`simulationPreview\`; buy->sell simulation itself runs in the deep audit (Signed Report $79), otherwise labeled NOT_MEASURED.
 
 ## Honesty: Scores, Probabilities and NOT_MEASURED
 - Risk scores are a deterministic, **uncalibrated** rule rubric (\`0-19 SAFE\`, \`20-44 CAUTION\`, \`45-69 HIGH_RISK\`, \`70-100 CRITICAL\`), not a measured probability of loss. Outcome labeling is in progress; no calibration claim is made until the target sample exists.
@@ -3223,6 +3257,11 @@ export function buildSitemapXml(config: AppConfig): string {
     { loc: `${config.publicBaseUrl}/partners`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/verify`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/spec`, priority: "0.9" },
+    { loc: `${config.publicBaseUrl}/delegation`, priority: "0.9" },
+    { loc: `${config.publicBaseUrl}/alerts`, priority: "0.9" },
+    { loc: `${config.publicBaseUrl}/passport`, priority: "0.85" },
+    { loc: `${config.publicBaseUrl}/proof`, priority: "0.85" },
+    { loc: `${config.publicBaseUrl}/calibration`, priority: "0.85" },
     { loc: `${config.publicBaseUrl}/terms`, priority: "0.6" },
     { loc: `${config.publicBaseUrl}/refund`, priority: "0.6" },
     { loc: `${config.publicBaseUrl}/privacy`, priority: "0.6" },

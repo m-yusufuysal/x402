@@ -92,6 +92,15 @@ import { REPORT_TIERS, renderReportHtml, reportSignMessage, type ReportTierId } 
 import { renderSpecHtml, renderVerifyHtml, verifyAnyInput } from "./verify-spec-pages.js";
 import { renderPartnersHtml } from "./partners-page.js";
 import {
+  CanaryWatchStore,
+  evaluateDelegation,
+  renderAlertsHtml,
+  renderCalibrationHtml,
+  renderDelegationHtml,
+  renderPassportHtml,
+  renderProofHtml,
+} from "./verification-layer.js";
+import {
   MCP_SECURITY_EVAL_ATOMIC_USDC,
   MCP_SECURITY_EVAL_PATH,
   MCP_SECURITY_EVAL_PRICE_USD,
@@ -686,6 +695,9 @@ export function createApp(options: CreateAppOptions): {
     sharedRedeemedTxStore
   );
   const scoreLedger = createScoreLedger(dataDir);
+  const canaryWatchStore = new CanaryWatchStore(
+    resolvePersistentFilePath(process.env.BASEGUARD_CANARY_PATH, "canary-watches.json", dataDir)
+  );
   // Daily prospective outcome labeling (in-app scheduler; the admin
   // endpoint below remains for manual passes). Disabled in tests and via
   // OUTCOME_LABELER_SCHEDULER=off.
@@ -1189,6 +1201,110 @@ export function createApp(options: CreateAppOptions): {
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Cache-Control", "public, max-age=300");
     res.status(200).send(renderSpecHtml(config));
+  });
+
+  // Verification layer: delegation / alerts / passport / proof / calibration
+  const verificationPages: Array<[string, () => string]> = [
+    ["/delegation", () => renderDelegationHtml(config)],
+    ["/alerts", () => renderAlertsHtml(config)],
+    ["/passport", () => renderPassportHtml(config)],
+    ["/proof", () => renderProofHtml(config)],
+    ["/calibration", () => renderCalibrationHtml(config, scoreLedger.getSummary(10))],
+  ];
+  for (const [path, render] of verificationPages) {
+    app.get(path, (req: Request, res: Response) => {
+      funnelTracker.track("page_view", extractAttributionSource(req), path);
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader("Cache-Control", path === "/calibration" ? "no-store" : "public, max-age=300");
+      res.status(200).send(render());
+    });
+  }
+
+  app.post("/api/v1/delegation/check", (req: Request, res: Response) => {
+    const policy = req.body?.policy;
+    const proposal = req.body?.proposal;
+    if (!policy || typeof policy !== "object" || !proposal || typeof proposal !== "object") {
+      res.status(400).json({ error: "INVALID_REQUEST", message: "Provide {policy:{owner,agent,...}, proposal:{to,valueUsd}}." });
+      return;
+    }
+    const decision = evaluateDelegation(policy, proposal);
+    const signedReceipt = attestationSigner.signReceipt(
+      { kind: "baseguard-delegation-check", policy, proposal, ...decision },
+      { subject: String(policy.agent ?? ""), payTo: config.payTo }
+    );
+    res.setHeader("Cache-Control", "no-store");
+    res.status(200).json({
+      ok: true, ...decision, signedReceipt,
+      verifyUrl: `${config.publicBaseUrl}/verify`,
+      pricing: { pilot: "$99/mo", perCallPlanned: "$0.01-$0.05 via x402", pilotAccess: "free while measuring demand" },
+    });
+  });
+
+  app.post("/api/v1/alerts/register", (req: Request, res: Response) => {
+    const result = canaryWatchStore.register({
+      tokenAddress: String(req.body?.tokenAddress ?? ""),
+      chain: typeof req.body?.chain === "string" ? req.body.chain : undefined,
+      symbol: typeof req.body?.symbol === "string" ? req.body.symbol : undefined,
+      contactEmail: String(req.body?.contactEmail ?? ""),
+    });
+    if (!result.ok) {
+      res.status(400).json({ error: "INVALID_REQUEST", message: result.error });
+      return;
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.status(result.duplicate ? 200 : 201).json({
+      ok: true, duplicate: result.duplicate, watch: result.watch,
+      pricing: { pilot: "free", paidPlanned: "$19-$49/mo per token via web/USDC" },
+      note: "Pilot monitoring is best-effort; detection coverage NOT_MEASURED yet.",
+    });
+  });
+
+  app.get("/api/v1/passport", (req: Request, res: Response) => {
+    const address = typeof req.query.address === "string" ? req.query.address.trim() : "";
+    if (!/^0x[a-fA-F0-9]{40}$/.test(address)) {
+      res.status(400).json({ error: "INVALID_ADDRESS", message: "Provide ?address=0x..." });
+      return;
+    }
+    const summary = scoreLedger.getSummary(200);
+    res.setHeader("Cache-Control", "no-store");
+    res.status(200).json({
+      ok: true, address: address.toLowerCase(),
+      kind: "evidence-history-not-a-score",
+      ledger: {
+        totalRecorded: summary.totalRecorded, chainValid: summary.chainValid,
+        headHash: summary.headHash, byVerdict: summary.byVerdict,
+      },
+      calibration: summary.calibrationProgress,
+      historyStatus: "NOT_MEASURED",
+      note: "Per-address signed reports verify at /verify. Sparse history is labeled NOT_MEASURED, never padded. Due-diligence reports $79-$149 via support@baseguard.xyz.",
+    });
+  });
+
+  app.post("/api/v1/proof/build", (req: Request, res: Response) => {
+    const candidates = [...Object.keys(paidMicroUsdcMap), "/api/v1/report/purchase"]
+      .map((endpoint) => ({ endpoint, payTo: config.payTo }));
+    const verification = verifyAnyInput(req.body, attestationSigner.getJwks(), candidates);
+    const bundleHash = crypto.createHash("sha256")
+      .update(JSON.stringify({ input: req.body ?? null, verification }), "utf8").digest("hex");
+    res.setHeader("Cache-Control", "no-store");
+    res.status(verification.valid ? 200 : 400).json({
+      ok: verification.valid, bundleHash, verification,
+      builtAt: new Date().toISOString(),
+      pricing: { package: "$149", order: "support@baseguard.xyz with bundleHash" },
+      note: "Evidence package only. BaseGuard is not an arbitrator and holds no escrow.",
+    });
+  });
+
+  app.get("/api/v1/calibration", (_req: Request, res: Response) => {
+    const summary = scoreLedger.getSummary(10);
+    res.setHeader("Cache-Control", "no-store");
+    res.status(200).json({
+      ok: true, calibration: summary.calibrationProgress,
+      outcomes: { totalLabeled: summary.outcomes.totalLabeled, byOutcome: summary.outcomes.byOutcome },
+      chainValid: summary.chainValid, totalRecorded: summary.totalRecorded,
+      metricsStatus: "NOT_MEASURED",
+      note: "No Brier/log-loss or accuracy claim before the n=457 labeled sample exists.",
+    });
   });
 
   // Hash-Chained Public Score–Outcome Ledger (HTML, JSON summary, JSON verifier)
@@ -3040,11 +3156,17 @@ ${entries}
         address, network: targetChain, paymentNetwork: config.network,
         includeBytecodeMetrics: false, priceUsd: "$0", payer: null, inspector, cache,
       });
+      const sim = (result as unknown as Record<string, unknown>).honeypotAnalysis as
+        | { buySellSimulation?: unknown } | undefined;
       res.json({
         preview: true, address: result.target.address, chain: result.target.chain,
         symbol: result.tokenMetadata.symbol, riskScore: result.risk.score,
         verdict: result.risk.verdict,
-        upgrade: "Full findings: Snapshot $29. Deep audit + Ed25519-signed attestation: Signed Report $79. See /report.",
+        simulationPreview: sim?.buySellSimulation ?? {
+          status: "NOT_MEASURED",
+          detail: "Buy->sell simulation runs in the deep audit (Signed Report $79); free preview does not fabricate it.",
+        },
+        upgrade: "Full findings: Snapshot $29. Deep audit + buy->sell simulation + Ed25519-signed attestation: Signed Report $79. See /report.",
       });
     } catch {
       res.status(502).json({ error: "PREVIEW_FAILED", message: "Preview could not be generated; try again or email support@baseguard.xyz." });
