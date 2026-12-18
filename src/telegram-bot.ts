@@ -15,6 +15,13 @@ import { EVM_CHAIN_CONFIGS, normalizeEvmChain, type SupportedEvmChain } from "./
 import { runLaunchRadar, runPredictionMarketOdds } from "./suite-services.js";
 import { runSolanaNewpairsAlpha } from "./utility-ai-services.js";
 import { runSolanaTokenAudit } from "./v110-services.js";
+import {
+  GroupScanLimiter,
+  buildReportUrl,
+  formatDetectiveSummary,
+  groupAttributionCode,
+  type DetectiveSummaryInput,
+} from "./telegram-group.js";
 
 const BOT_USERNAME = "BaseGuardRadarBot";
 const PAY_TO_BASE = process.env.PAY_TO_ADDRESS || "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5";
@@ -36,6 +43,13 @@ export interface TelegramBotOptions {
   proStarsPrice?: number;
   proWeeklyStarsPrice?: number;
   onProActivated?: (info: { chatId: number; method: "stars" | "usdc"; days: number }) => void;
+  /**
+   * Free detective audit for group/DM address scans (verdict + evidence).
+   * Injected by app.ts (auditContractRisk) to avoid a circular import.
+   * Without it the bot falls back to the DexScreener quick scan.
+   */
+  detectiveAudit?: (address: string) => Promise<DetectiveSummaryInput>;
+  onGroupScan?: (info: { chatId: number; ref: string; address: string }) => void;
 }
 
 export function computeGrossedUpStars(targetNetUsd: number): {
@@ -91,10 +105,22 @@ interface TgSubscriber {
   joinedAt: string;
 }
 
+interface TgGroupSettings {
+  chatId: number;
+  title?: string;
+  username?: string;
+  /** Silent mode: bare addresses ignored, only explicit /scan answered. */
+  quiet: boolean;
+  scans: number;
+  joinedAt: string;
+  updatedAt: string;
+}
+
 interface TgPersistedState {
   subscribers: Record<string, TgSubscriber>;
   redeemedTxHashes: string[];
   totalScans: number;
+  groups?: Record<string, TgGroupSettings>;
 }
 
 interface TgUpdate {
@@ -129,6 +155,7 @@ interface TgUpdate {
 
 export class TelegramStateStore {
   private subscribers = new Map<number, TgSubscriber>();
+  private groups = new Map<number, TgGroupSettings>();
   private redeemedTxHashes = new Set<string>();
   private totalScans = 0;
   private readonly persistPath: string;
@@ -158,6 +185,9 @@ export class TelegramStateStore {
           this.sharedRedeemedTxStore.seedLegacyRedeemed(norm, "telegram-pro", "legacy");
         }
       }
+      for (const [k, v] of Object.entries(parsed.groups || {})) {
+        if (v && typeof v === "object") this.groups.set(Number(k), v);
+      }
       this.totalScans = Number(parsed.totalScans || 0);
     } catch {
       // ignore corrupted state
@@ -171,6 +201,9 @@ export class TelegramStateStore {
         subscribers: Object.fromEntries(Array.from(this.subscribers.entries()).map(([k, v]) => [String(k), v])),
         redeemedTxHashes: Array.from(this.redeemedTxHashes),
         totalScans: this.totalScans,
+        groups: Object.fromEntries(
+          Array.from(this.groups.entries()).map(([k, v]) => [String(k), v])
+        ),
       };
       const tmp = `${this.persistPath}.tmp`;
       writeFileSync(tmp, JSON.stringify(obj, null, 2), "utf8");
@@ -311,7 +344,14 @@ export class TelegramStateStore {
     return Array.from(this.subscribers.values()).filter((s) => s.alertsEnabled && s.proUntilMs > now);
   }
 
-  getStats(): { totalChats: number; groups: number; proActive: number; totalScans: number } {
+  getStats(): {
+    totalChats: number;
+    groups: number;
+    proActive: number;
+    totalScans: number;
+    groupScans: number;
+    quietGroups: number;
+  } {
     const now = Date.now();
     let groups = 0;
     let proActive = 0;
@@ -319,7 +359,62 @@ export class TelegramStateStore {
       if (s.chatType !== "private") groups++;
       if (s.proUntilMs > now) proActive++;
     }
-    return { totalChats: this.subscribers.size, groups, proActive, totalScans: this.totalScans };
+    let groupScans = 0;
+    let quietGroups = 0;
+    for (const g of this.groups.values()) {
+      groupScans += g.scans || 0;
+      if (g.quiet) quietGroups++;
+    }
+    return {
+      totalChats: this.subscribers.size,
+      groups: Math.max(groups, this.groups.size),
+      proActive,
+      totalScans: this.totalScans,
+      groupScans,
+      quietGroups,
+    };
+  }
+
+  touchGroup(chatId: number, title?: string, username?: string): TgGroupSettings {
+    let group = this.groups.get(chatId);
+    if (!group) {
+      group = {
+        chatId,
+        title,
+        username,
+        quiet: false,
+        scans: 0,
+        joinedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      this.groups.set(chatId, group);
+      this.save();
+    } else if ((title && group.title !== title) || (username && group.username !== username)) {
+      if (title) group.title = title;
+      if (username) group.username = username;
+      group.updatedAt = new Date().toISOString();
+      this.save();
+    }
+    return group;
+  }
+
+  isGroupQuiet(chatId: number): boolean {
+    return Boolean(this.groups.get(chatId)?.quiet);
+  }
+
+  setGroupQuiet(chatId: number, quiet: boolean): TgGroupSettings {
+    const group = this.touchGroup(chatId);
+    group.quiet = quiet;
+    group.updatedAt = new Date().toISOString();
+    this.save();
+    return group;
+  }
+
+  recordGroupScan(chatId: number): void {
+    const group = this.touchGroup(chatId);
+    group.scans += 1;
+    group.updatedAt = new Date().toISOString();
+    this.save();
   }
 }
 
@@ -353,6 +448,26 @@ async function tgApi(
     });
   } catch {
     // non-fatal network drop
+  }
+}
+
+async function tgApiJson(
+  token: string,
+  method: string,
+  body: Record<string, unknown>,
+  fetchImpl: typeof fetch = fetch
+): Promise<unknown> {
+  try {
+    const res = await fetchImpl(`https://api.telegram.org/bot${token}/${method}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(12_000),
+    });
+    const data = (await res.json()) as { ok?: boolean; result?: unknown };
+    return data?.ok ? data.result : null;
+  } catch {
+    return null;
   }
 }
 
@@ -434,13 +549,27 @@ const SCAN_HELP_KEYBOARD = {
   ],
 };
 
-function buildViralFooter(isGroup: boolean, refreshCmd?: string) {
+function buildViralFooter(isGroup: boolean, refreshCmd?: string, reportUrl?: string) {
   if (isGroup) {
     return {
       inline_keyboard: [
+        ...(reportUrl
+          ? [[{ text: "📄 Full Report $29/$79 (web)", url: reportUrl }]]
+          : []),
         [
           { text: "⚡ Live Arb & Pro Alerts", url: `https://t.me/${BOT_USERNAME}?start=group` },
-          { text: "🌐 BaseGuard API", url: "https://baseguard.xyz" },
+          { text: "🤝 Group Partners 30–50%", url: "https://baseguard.xyz/partners" },
+        ],
+      ],
+    };
+  }
+  if (reportUrl) {
+    return {
+      inline_keyboard: [
+        [{ text: "📄 Full Report $29/$79 (web)", url: reportUrl }],
+        [
+          { text: "⬅️ Menu", callback_data: "cmd:start" },
+          { text: "💎 Auto-Alerts", callback_data: "cmd:pro" },
         ],
       ],
     };
@@ -872,17 +1001,138 @@ export function registerTelegramBot(
     return false;
   };
 
+  const groupLimiter = new GroupScanLimiter();
+  const summaryCache = new Map<string, { html: string; at: number }>();
+  const SUMMARY_CACHE_MS = 10 * 60_000;
+
+  async function isGroupAdmin(
+    botToken: string,
+    chatId: number,
+    userId: number | undefined
+  ): Promise<boolean> {
+    if (!userId) return false;
+    const result = (await tgApiJson(
+      botToken,
+      "getChatMember",
+      { chat_id: chatId, user_id: userId },
+      tgFetch
+    )) as { status?: string } | null;
+    return result?.status === "creator" || result?.status === "administrator";
+  }
+
   async function dispatchCommand(
     botToken: string,
     chatId: number,
     chatType: string,
     username: string | undefined,
     rawText: string,
-    replyToMessageId?: number
+    replyToMessageId?: number,
+    fromId?: number,
+    chatTitle?: string,
+    chatUsername?: string
   ): Promise<void> {
     const text = rawText.trim();
     const isGroup = chatType !== "private";
     const lower = text.toLowerCase();
+    if (isGroup) store.touchGroup(chatId, chatTitle, chatUsername);
+
+    // Ignore commands addressed to other bots in the group.
+    const addressed = lower.match(/^\/[a-z0-9_]+@([a-z0-9_]+)/);
+    if (addressed && addressed[1] !== BOT_USERNAME.toLowerCase()) return;
+
+    // /partner — group attribution code + revenue-share link for admins.
+    if (lower.startsWith("/partner")) {
+      if (!isGroup) {
+        await sendTgApi(botToken, "sendMessage", {
+          chat_id: chatId,
+          parse_mode: "HTML",
+          text:
+            `🤝 <b>Telegram Group Partners — earn 30–50% revenue share</b>\n\n` +
+            `Add me to your group, then send <code>/partner</code> there to get your group's attribution code and link.\n` +
+            `Details: ${effectivePublicBaseUrl}/partners`,
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: "➕ Add to Your Group", url: `https://t.me/${BOT_USERNAME}?startgroup=true` }],
+              [{ text: "🤝 Partner Terms", url: `${effectivePublicBaseUrl}/partners` }],
+            ],
+          },
+        });
+        return;
+      }
+      const ref = groupAttributionCode(chatId);
+      const link = buildReportUrl(effectivePublicBaseUrl, "", ref);
+      await sendTgApi(botToken, "sendMessage", {
+        chat_id: chatId,
+        parse_mode: "HTML",
+        disable_web_page_preview: true,
+        reply_to_message_id: replyToMessageId,
+        text:
+          `🤝 <b>This group's BaseGuard partner code: <code>${ref}</code></b>\n\n` +
+          `Revenue-share link: ${link}\n` +
+          `When members buy the full report ($29 Snapshot / $79 Signed) through links carrying this code, the group admin earns <b>30%</b> of net revenue (40% at 10+ paid reports/month, 50% at 25+), paid monthly in USDC on Base.\n\n` +
+          `Admins: claim this code at ${effectivePublicBaseUrl}/partners (group link + payout wallet) so payouts reach you. ` +
+          `Silent mode: <code>/quiet on</code> · back to auto-scan: <code>/quiet off</code>`,
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: "🤝 Claim Code / Partner Terms", url: `${effectivePublicBaseUrl}/partners` }],
+          ],
+        },
+      });
+      return;
+    }
+
+    // /quiet on|off|status — silent mode, group admins only.
+    if (lower.startsWith("/quiet") || lower.startsWith("/bgquiet")) {
+      if (!isGroup) {
+        await sendTgApi(botToken, "sendMessage", {
+          chat_id: chatId,
+          parse_mode: "HTML",
+          text: `🔕 Silent mode is a group setting. Add me to a group and an admin can send <code>/quiet on</code> there.`,
+        });
+        return;
+      }
+      const arg = (text.split(/\s+/)[1] || "status").toLowerCase();
+      if (arg === "status") {
+        await sendTgApi(botToken, "sendMessage", {
+          chat_id: chatId,
+          parse_mode: "HTML",
+          reply_to_message_id: replyToMessageId,
+          text: store.isGroupQuiet(chatId)
+            ? `🔕 <b>Silent mode ON:</b> I only answer explicit <code>/scan 0x...</code> commands here. Admins: <code>/quiet off</code> to auto-scan posted addresses again.`
+            : `🔔 <b>Auto-scan ON:</b> posted contract addresses get a free detective summary (rate-limited). Admins: <code>/quiet on</code> for silent mode.`,
+        });
+        return;
+      }
+      if (arg !== "on" && arg !== "off") {
+        await sendTgApi(botToken, "sendMessage", {
+          chat_id: chatId,
+          parse_mode: "HTML",
+          reply_to_message_id: replyToMessageId,
+          text: `Usage: <code>/quiet on</code> · <code>/quiet off</code> · <code>/quiet status</code> (group admins only)`,
+        });
+        return;
+      }
+      if (!(await isGroupAdmin(botToken, chatId, fromId))) {
+        await sendTgApi(botToken, "sendMessage", {
+          chat_id: chatId,
+          parse_mode: "HTML",
+          reply_to_message_id: replyToMessageId,
+          text: `🔒 Only group admins can change silent mode.`,
+        });
+        return;
+      }
+      store.setGroupQuiet(chatId, arg === "on");
+      await sendTgApi(botToken, "sendMessage", {
+        chat_id: chatId,
+        parse_mode: "HTML",
+        reply_to_message_id: replyToMessageId,
+        text:
+          arg === "on"
+            ? `🔕 <b>Silent mode ON.</b> Bare addresses are ignored; use <code>/scan 0x...</code> for a free detective summary.`
+            : `🔔 <b>Auto-scan ON.</b> Posted contract addresses get a free detective summary (rate-limited, same address once per 10 min).`,
+      });
+      return;
+    }
 
     // Admin stats (gated behind TELEGRAM_ADMIN_CHAT_IDS / TELEGRAM_ADMIN_USERNAMES)
     if (lower === "/stats" || lower.startsWith(`/stats@${BOT_USERNAME.toLowerCase()}`)) {
@@ -898,7 +1148,7 @@ export function registerTelegramBot(
       await sendTgApi(botToken, "sendMessage", {
         chat_id: chatId,
         parse_mode: "HTML",
-        text: `📈 <b>BaseGuard Bot Stats</b>\nChats: <b>${s.totalChats}</b> | Groups: <b>${s.groups}</b> | Pro Active: <b>${s.proActive}</b> | Total Queries: <b>${s.totalScans}</b>`,
+        text: `📈 <b>BaseGuard Bot Stats</b>\nChats: <b>${s.totalChats}</b> | Groups: <b>${s.groups}</b> (quiet: <b>${s.quietGroups}</b>) | Pro Active: <b>${s.proActive}</b> | Total Queries: <b>${s.totalScans}</b> | Group Scans: <b>${s.groupScans}</b>`,
       });
       return;
     }
@@ -906,6 +1156,26 @@ export function registerTelegramBot(
     // /start or /help
     if (lower.startsWith("/start") || lower.startsWith("/help")) {
       store.touch(chatId, chatType, username);
+      if (isGroup) {
+        await sendTgApi(botToken, "sendMessage", {
+          chat_id: chatId,
+          parse_mode: "HTML",
+          disable_web_page_preview: true,
+          reply_to_message_id: replyToMessageId,
+          text:
+            `🕵️ <b>BaseGuard Detective is live in this group</b>\n\n` +
+            `Paste any Base contract address (<code>0x...</code>) and I'll reply with a free verdict + top evidence. Or use <code>/scan 0x...</code> anytime.\n` +
+            `• Full report ($29/$79): web link under each scan\n` +
+            `• Admins: <code>/partner</code> = revenue-share code (30–50%) · <code>/quiet on</code> = silent mode\n` +
+            `<i>Note: if bare addresses get no reply, Telegram privacy mode is hiding group messages from me — make me admin or disable privacy mode in BotFather. /scan always works.</i>`,
+          reply_markup: {
+            inline_keyboard: [
+              [{ text: "🤝 Group Partners 30–50%", url: `${effectivePublicBaseUrl}/partners` }],
+            ],
+          },
+        });
+        return;
+      }
       await sendTgApi(botToken, "sendMessage", {
         chat_id: chatId,
         parse_mode: "HTML",
@@ -1188,12 +1458,40 @@ export function registerTelegramBot(
       return;
     }
 
-    // Rate-limit check for data commands in private DMs (groups are always free!)
+    // Data commands + address scans.
+    // Groups: free detective summary, but spam-protected (rate limit,
+    // same-address cooldown, silent mode). Private DMs: daily free quota.
     const isCommand = lower.startsWith("/");
+    const explicitScan = lower.startsWith("/scan");
     const evmMatch = text.match(/0x[a-fA-F0-9]{40}/);
     const solMatch = !evmMatch && !isCommand && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(text) ? text : null;
     if (!isCommand && !evmMatch && !solMatch) {
       return; // Ignore normal chatter in groups!
+    }
+
+    const scanTarget = explicitScan
+      ? text.split(/\s+/)[1] || ""
+      : evmMatch
+        ? evmMatch[0]
+        : solMatch || "";
+    const isAddressScan = /^0x[a-fA-F0-9]{40}$/.test(scanTarget) || Boolean(solMatch) ||
+      (explicitScan && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(scanTarget));
+
+    if (isGroup && isAddressScan) {
+      // Silent mode: bare addresses ignored unless the bot is mentioned.
+      const mentioned = lower.includes(`@${BOT_USERNAME.toLowerCase()}`);
+      if (!explicitScan && !mentioned && store.isGroupQuiet(chatId)) return;
+      const decision = groupLimiter.check({
+        chatId,
+        userId: fromId ?? null,
+        address: scanTarget,
+        explicit: explicitScan || mentioned,
+      });
+      if (!decision.allowed) {
+        // Stay silent on cooldown/rate-limit: replying would add the spam
+        // the limit exists to prevent.
+        return;
+      }
     }
 
     const quota = store.recordQuery(chatId, chatType, username);
@@ -1209,8 +1507,28 @@ export function registerTelegramBot(
       return;
     }
 
+    const groupRef = isGroup ? groupAttributionCode(chatId) : null;
     let replyHtml = "";
     let refreshCmd: string | undefined;
+    let reportUrl: string | undefined;
+
+    const detectiveSummary = async (address: string): Promise<string> => {
+      reportUrl = buildReportUrl(effectivePublicBaseUrl, address, groupRef);
+      if (!options?.detectiveAudit) return scanEvmAddressQuick(address, undefined, tgFetch);
+      const cacheKey = address.toLowerCase();
+      const cached = summaryCache.get(cacheKey);
+      if (cached && Date.now() - cached.at < SUMMARY_CACHE_MS) return cached.html;
+      const audit = await options.detectiveAudit(address);
+      const html = formatDetectiveSummary({ ...audit, address });
+      summaryCache.set(cacheKey, { html, at: Date.now() });
+      if (summaryCache.size > 1000) {
+        for (const [k, v] of summaryCache) {
+          if (Date.now() - v.at >= SUMMARY_CACHE_MS) summaryCache.delete(k);
+        }
+      }
+      return html;
+    };
+
     try {
       if (lower.startsWith("/arb")) {
         const sym = text.split(/\s+/)[1];
@@ -1234,22 +1552,24 @@ export function registerTelegramBot(
       } else if (lower.startsWith("/macro")) {
         refreshCmd = "macro";
         replyHtml = await buildMacroMessage();
-      } else if (lower.startsWith("/scan")) {
-        const parts = text.split(/\s+/);
-        const target = parts[1] || "";
-        const chainHint = parts[2];
-        if (/^0x[a-fA-F0-9]{40}$/.test(target)) {
-          refreshCmd = `scan ${target}`;
-          replyHtml = await scanEvmAddressQuick(target, chainHint, tgFetch);
-        } else if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(target)) {
-          refreshCmd = `scan ${target}`;
-          replyHtml = await scanSolanaMint(target);
+      } else if (explicitScan) {
+        const chainHint = text.split(/\s+/)[2];
+        if (/^0x[a-fA-F0-9]{40}$/.test(scanTarget)) {
+          refreshCmd = `scan ${scanTarget}`;
+          // Base (default) gets the free detective summary; an explicit
+          // non-Base chain hint keeps the multi-chain quick scan.
+          replyHtml = chainHint && chainHint.toLowerCase() !== "base"
+            ? await scanEvmAddressQuick(scanTarget, chainHint, tgFetch)
+            : await detectiveSummary(scanTarget);
+        } else if (/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(scanTarget)) {
+          refreshCmd = `scan ${scanTarget}`;
+          replyHtml = await scanSolanaMint(scanTarget);
         } else {
           replyHtml = `Paste any EVM (<code>0x...</code> across Base, ETH, BSC, ARB, POL, OP, AVAX) or Solana token address, or send <code>/scan 0x... bsc</code>`;
         }
       } else if (evmMatch) {
         refreshCmd = `scan ${evmMatch[0]}`;
-        replyHtml = await scanEvmAddressQuick(evmMatch[0], undefined, tgFetch);
+        replyHtml = await detectiveSummary(evmMatch[0]);
       } else if (solMatch) {
         refreshCmd = `scan ${solMatch}`;
         replyHtml = await scanSolanaMint(solMatch);
@@ -1259,6 +1579,10 @@ export function registerTelegramBot(
     }
 
     if (replyHtml) {
+      if (isGroup && isAddressScan) {
+        store.recordGroupScan(chatId);
+        if (groupRef) options?.onGroupScan?.({ chatId, ref: groupRef, address: scanTarget });
+      }
       const isProUser = store.isPro(chatId);
       const quotaNote =
         !isGroup && !isProUser
@@ -1269,7 +1593,7 @@ export function registerTelegramBot(
         parse_mode: "HTML",
         disable_web_page_preview: true,
         reply_to_message_id: isGroup ? replyToMessageId : undefined,
-        reply_markup: buildViralFooter(isGroup, refreshCmd),
+        reply_markup: buildViralFooter(isGroup, refreshCmd, reportUrl),
         text: replyHtml + quotaNote,
       });
     }
@@ -1394,7 +1718,9 @@ export function registerTelegramBot(
         cbMsg.chat.id,
         cbMsg.chat.type,
         update.callback_query.from?.username,
-        cmd
+        cmd,
+        undefined,
+        update.callback_query.from?.id
       );
       return;
     }
@@ -1408,7 +1734,10 @@ export function registerTelegramBot(
           update.message.chat.type,
           update.message.from?.username,
           txt,
-          update.message.message_id
+          update.message.message_id,
+          update.message.from?.id,
+          update.message.chat.title,
+          update.message.chat.username
         );
       }
     }
@@ -1416,6 +1745,28 @@ export function registerTelegramBot(
 
   // 10-minute background alert broadcaster for Pro subscribers + 2-hour Public Channel autoposter
   if (token && process.env.NODE_ENV !== "test" && !process.env.VITEST) {
+    // Publish the command menu (best-effort) so group admins discover
+    // /scan, /partner and /quiet without documentation.
+    void sendTgApi(token, "setMyCommands", {
+      commands: [
+        { command: "scan", description: "Free detective summary for a contract address" },
+        { command: "partner", description: "Group revenue-share code (30-50%)" },
+        { command: "quiet", description: "Silent mode on/off (group admins)" },
+        { command: "arb", description: "Live exchange arbitrage gaps" },
+        { command: "funding", description: "Perp funding yield APRs" },
+        { command: "pro", description: "Pro alerts (Telegram Stars)" },
+        { command: "help", description: "How BaseGuard works here" },
+      ],
+    });
+    void sendTgApi(token, "setMyCommands", {
+      scope: { type: "all_group_chats" },
+      commands: [
+        { command: "scan", description: "Free detective summary for a contract address" },
+        { command: "partner", description: "Group revenue-share code (30-50%)" },
+        { command: "quiet", description: "Silent mode on/off (group admins)" },
+        { command: "help", description: "How BaseGuard works here" },
+      ],
+    });
     let channelCycle = 0;
     const channelInterval = setInterval(async () => {
       const channel = (process.env.TELEGRAM_PUBLIC_CHANNEL || "").trim();

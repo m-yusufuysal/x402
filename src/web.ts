@@ -817,6 +817,8 @@ export function renderShell(params: {
         <a href="https://www.npmjs.com/package/@baseguard1324/x402-oracle" target="_blank" rel="noopener">npm</a> ·
         <a href="https://github.com/m-yusufuysal/x402" target="_blank" rel="noopener">github</a> ·
         <a href="/alert-history">alert history</a> ·
+        <a href="/report">token report</a> ·
+        <a href="/partners">telegram partners</a> ·
         <a href="/terms">terms</a> ·
         <a href="/refund">refund policy</a> ·
         <a href="/privacy">privacy</a> ·

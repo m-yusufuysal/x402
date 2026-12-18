@@ -14,7 +14,28 @@ export function reportSignMessage(tier: ReportTierId, address: string, txHash: s
 
 const USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 
-export function renderReportHtml(config: { payTo: string; publicBaseUrl: string; network?: string }): string {
+function escapeAttr(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
+
+export function renderReportHtml(config: {
+  payTo: string;
+  publicBaseUrl: string;
+  network?: string;
+  /** Prefilled token address (e.g. from a Telegram group scan link). */
+  address?: string;
+  /** Partner attribution code (?ref=tg_...), carried into preview/purchase. */
+  ref?: string;
+}): string {
+  const prefillAddress =
+    config.address && /^0x[a-fA-F0-9]{40}$/.test(config.address.trim())
+      ? config.address.trim()
+      : "";
+  const refCode = (config.ref || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "")
+    .slice(0, 48);
   const cardButtons = renderCreemCheckoutButtonsHtml(["signed_report_79"]);
   const cardNote = isCreemCheckoutEnabled()
     ? "Pay by card below, or pay in USDC on Base with your wallet."
@@ -44,7 +65,7 @@ export function renderReportHtml(config: { payTo: string; publicBaseUrl: string;
       <div class="scanner">
         <label class="sr-only" for="chain">Target Chain</label>
         <select id="chain" aria-label="Target Chain">${chainOptionsHtml}</select>
-        <input type="text" id="addr" placeholder="Token contract address 0x..." autocomplete="off" inputmode="text" spellcheck="false">
+        <input type="text" id="addr" value="${escapeAttr(prefillAddress)}" placeholder="Token contract address 0x..." autocomplete="off" inputmode="text" spellcheck="false">
         <button id="previewBtn">Run free preview</button>
       </div>
       <pre id="previewOut" hidden></pre>
@@ -66,7 +87,7 @@ export function renderReportHtml(config: { payTo: string; publicBaseUrl: string;
         ${cardButtons}
       </section>
     </div>
-    <p class="muted">${cardNote} Payment goes to <code>${config.payTo}</code> on Base. After paying, your wallet signs a short message binding the payment to your report; the report is delivered in this page.</p>
+    <p class="muted">${cardNote} Payment goes to <code>${config.payTo}</code> on Base. After paying, your wallet signs a short message binding the payment to your report; the report is delivered in this page.${refCode ? ` Referred by partner <code>${escapeAttr(refCode)}</code> — your purchase credits their revenue share at no extra cost to you.` : ""} Run a Telegram group? <a href="/partners">Earn 30–50% revenue share</a>. Verify a signed report at <a href="/verify">/verify</a>.</p>
     <p class="muted">Need to pay with USDT, ETH, BNB, POL, or AVAX on another chain? Top up a $1+ prepaid key at <a href="/credits?src=report-multichain">/credits?src=report-multichain</a>.</p>
     <pre id="out" hidden></pre>
     <style>
@@ -124,12 +145,12 @@ export function renderReportHtml(config: { payTo: string; publicBaseUrl: string;
     jsonLd: [],
     bodyHtml: bodyHtml + `
 <script>
-const PAY_TO=${JSON.stringify(config.payTo)},USDC=${JSON.stringify(USDC_BASE)};
+const PAY_TO=${JSON.stringify(config.payTo)},USDC=${JSON.stringify(USDC_BASE)},REF=${JSON.stringify(refCode)};
 const $=id=>document.getElementById(id);
 function selectedChain(){const el=$("chain");return el&&el.value?el.value:"base"}
 function show(el,obj){el.hidden=false;el.textContent=typeof obj==="string"?obj:JSON.stringify(obj,null,2)}
 $("previewBtn").onclick=async()=>{const a=$("addr").value.trim(),chain=selectedChain();show($("previewOut"),"Running preview...");
- try{const r=await fetch("/api/v1/report/preview",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({address:a,chain})});
+ try{const r=await fetch("/api/v1/report/preview",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({address:a,chain,ref:REF||undefined})});
  show($("previewOut"),await r.json())}catch(e){show($("previewOut"),String(e))}};
 function transferData(to,amountMicro){const sel="a9059cbb";const t=to.toLowerCase().replace("0x","").padStart(64,"0");const v=BigInt(amountMicro).toString(16).padStart(64,"0");return "0x"+sel+t+v}
 async function pay(tier,price){
@@ -147,7 +168,7 @@ async function pay(tier,price){
   const message="BaseGuard Report "+tier+" "+a.toLowerCase()+": "+txHash.toLowerCase();
   const signature=await window.ethereum.request({method:"personal_sign",params:[message,from]});
   show($("out"),"Payment confirmed. Generating your report...");
-  const r=await fetch("/api/v1/report/purchase",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({tier,address:a,chain,txHash,signature})});
+  const r=await fetch("/api/v1/report/purchase",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({tier,address:a,chain,txHash,signature,ref:REF||undefined})});
   const data=await r.json();show($("out"),data);
   if(r.ok){const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});const l=document.createElement("a");l.href=URL.createObjectURL(blob);l.download="baseguard-report-"+tier+".json";l.textContent="Download report JSON";$("out").after(l)}
  }catch(e){show($("out"),"Payment not completed: "+(e&&e.message?e.message:String(e))+"\\nIf USDC was sent, email support@baseguard.xyz with the tx hash.")}

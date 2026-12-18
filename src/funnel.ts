@@ -51,16 +51,19 @@ export function extractAttributionSource(req: {
   body?: unknown;
   header?: (name: string) => string | undefined;
 }): string {
-  const qSrc = req.query?.src ?? req.query?.utm_source;
+  const qSrc = req.query?.ref ?? req.query?.src ?? req.query?.utm_source;
   if (typeof qSrc === "string" && qSrc.trim().length > 0) {
     return normalizeAttributionSource(qSrc);
   }
   const bodyObj = req.body && typeof req.body === "object" ? (req.body as Record<string, unknown>) : null;
-  const bSrc = bodyObj?.src ?? bodyObj?.utm_source ?? bodyObj?.utmSource;
+  const bSrc = bodyObj?.ref ?? bodyObj?.src ?? bodyObj?.utm_source ?? bodyObj?.utmSource;
   if (typeof bSrc === "string" && bSrc.trim().length > 0) {
     return normalizeAttributionSource(bSrc);
   }
-  const hSrc = req.header?.("x-baseguard-source") || req.header?.("x-attribution-source");
+  const hSrc =
+    req.header?.("x-baseguard-ref") ||
+    req.header?.("x-baseguard-source") ||
+    req.header?.("x-attribution-source");
   if (typeof hSrc === "string" && hSrc.trim().length > 0) {
     return normalizeAttributionSource(hSrc);
   }

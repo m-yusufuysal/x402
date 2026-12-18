@@ -224,11 +224,14 @@ describe("Madde 14 — Ü1 Alert Subscriptions, Signed Receipt Verifier & Abuse-
       expect(tamperedPayloadRes.payloadHashValid).toBe(false);
 
       // 1-char tampered signature MUST be rejected
-      const lastChar = receipt.signature.slice(-1);
-      const flippedChar = lastChar === "A" ? "B" : "A";
+      // Flip a fully-significant base64url char (the final char of a
+      // 64-byte Ed25519 signature encodes only 2 bits, so flipping it can
+      // decode to identical bytes and flake this test).
+      const midChar = receipt.signature[10];
+      const flippedChar = midChar === "A" ? "B" : "A";
       const tamperedSigReceipt = {
         ...receipt,
-        signature: receipt.signature.slice(0, -1) + flippedChar,
+        signature: receipt.signature.slice(0, 10) + flippedChar + receipt.signature.slice(11),
       };
       const tamperedSigRes = verifySignedReceipt(tamperedSigReceipt, jwks);
       expect(tamperedSigRes.valid).toBe(false);
