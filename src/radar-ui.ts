@@ -568,8 +568,8 @@ function renderAppShell(params: {
 <body>
   <div class="page-wrap">
     <div class="status-strip">
-      <div><span class="dot-live"></span>BASEGUARD LIVE RISK ALERT TERMINAL // 7 EVM CHAINS + SOLANA · x402 SETTLEMENT ON ${escapeHtml(params.config.network.toUpperCase())} (${params.config.networkMeta.chainId})</div>
-      <div>20 MULTI-CHAIN DEPOSIT RAILS (USDC · USDT · ETH · BNB · POL · AVAX) · ZERO SUBSCRIPTION LOCK-IN</div>
+      <div><span class="dot-live"></span>BASEGUARD LIVE RISK ALERT TERMINAL // 8 CHAINS (7 EVM + SOLANA) · 6-CHAIN DIRECT x402</div>
+      <div>22 MULTI-CHAIN DEPOSIT RAILS FROM $1 (USDC · USDT · ETH · BNB · POL · AVAX · SOL) · ZERO LOCK-IN</div>
     </div>
     <nav>
       <a class="brand" href="/">
@@ -776,7 +776,7 @@ export function renderLiveRadarHtml(config: AppConfig): string {
         <p class="hero-sub">Real-time indicative cross-exchange bid/ask spreads, estimated perpetual funding &amp; liquidation clusters, prediction market pricing dislocations, and crypto catalysts. <strong>$0.002/refresh deducted when unlocked with API Key</strong>.</p>
       </div>
       <div class="hero-actions">
-        <a class="btn btn-primary" href="/credits">Get Prepaid API Key (+15% Bonus)</a>
+        <a class="btn btn-primary" href="/credits?plan=micro-1&amp;src=radar-hero">Unlock Top #1–#2 from $1 (500 Refreshes)</a>
         <a class="btn btn-gold" href="${TELEGRAM_RADAR_BOT_URL}" target="_blank" rel="noopener noreferrer">Telegram Pro Alerts</a>
       </div>
     </section>
@@ -785,6 +785,7 @@ export function renderLiveRadarHtml(config: AppConfig): string {
       <div class="key-group">
         <input id="api-key-input" class="input" type="password" autocomplete="off" placeholder="Paste bg_live_... API Key to unlock Top #1–#2 &amp; all rows ($0.002/refresh)" aria-label="BaseGuard Prepaid API Key" />
         <button id="unlock-btn" class="btn btn-primary" type="button">Unlock Pro</button>
+        <a class="btn btn-gold" href="/credits?plan=micro-1&amp;src=radar-controlbar">Get $1 Key (15s)</a>
         <button id="clear-key-btn" class="btn btn-ghost" type="button" style="display:none;">Clear Key</button>
       </div>
       <div class="meta-group">
@@ -820,11 +821,11 @@ export function renderLiveRadarHtml(config: AppConfig): string {
       <div>
         <strong style="color:#f6d58c;font-family:var(--font-mono);">TOP #1–#2 HIGHEST-RANKED SIGNALS LOCKED IN FREE PREVIEW</strong>
         <div style="font-size:0.86rem;color:var(--mint-cream);margin-top:4px;">
-          Top up a self-serve Multi-Chain Prepaid API Key (USDC, USDT, ETH, BNB, POL, AVAX across 7 EVM chains; $10/+5%, $25/+10%, $50/+15%) to unlock Top #1–#2 and all 8 live rows per tab ($0.002/refresh deducted when unlocked with API Key), or subscribe on Telegram Pro for instant push alerts.
+          Start with just <strong>$1</strong> (500 live refreshes at $0.002 each) or grab a bonus pack ($10/+5%, $25/+10%, $50/+15%) across <strong>7 EVM chains + Solana (22 deposit rails)</strong>. Instant self-serve API key, auto-unlocked in your browser.
         </div>
       </div>
       <div class="hero-actions">
-        <a class="btn btn-primary" href="/credits">Buy Prepaid Credits</a>
+        <a class="btn btn-primary" href="/credits?plan=micro-1&amp;src=radar-banner">Unlock with $1 (500 Refreshes)</a>
         <a class="btn btn-gold" href="${TELEGRAM_RADAR_BOT_URL}" target="_blank" rel="noopener noreferrer">Open Telegram Pro</a>
       </div>
     </section>
@@ -925,7 +926,7 @@ export function renderLiveRadarHtml(config: AppConfig): string {
             + '<strong>Unlock Rank #' + rank + ' Identity &amp; Execution Route</strong>'
             + '<span>Redacted server-side in free preview. Unlock with X-API-Key ($0.002/refresh) or Telegram Pro.</span>'
             + '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:4px;">'
-            + '<a class="btn btn-primary" href="/credits?src=radar-locked-top2" style="padding:6px 11px;font-size:0.72rem;">Unlock Top-2 — Start with $1 USDC (500 Refreshes)</a>'
+            + '<a class="btn btn-primary" href="/credits?plan=micro-1&src=radar-locked-top2" style="padding:6px 11px;font-size:0.72rem;">Unlock Top-2 — Start with $1 USDC (500 Refreshes)</a>'
             + '<a class="btn btn-gold" href="' + esc(TELEGRAM_URL) + '" target="_blank" rel="noopener noreferrer" style="padding:6px 11px;font-size:0.72rem;">Telegram Pro</a>'
             + '</div>'
             + '</div></article>';
@@ -1398,26 +1399,29 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
           </div>
         </div>
 
-        <div class="field-label" id="deposit-address-label">Unified Multi-Chain Deposit Address (payTo · All 7 EVM Chains)</div>
-        <div class="copy-box">
-          <code id="deposit-address">${escapeHtml(config.payTo)}</code>
-          <button class="btn btn-ghost" id="copy-address-btn" type="button">Copy</button>
-        </div>
-
-        <div class="field-label" id="contract-field-label">Base USDC Token Contract (6 decimals)</div>
-        <div class="copy-box" id="contract-copy-box">
-          <code id="usdc-contract">${escapeHtml(config.networkMeta.usdcAddress)}</code>
-          <button class="btn btn-ghost" id="copy-usdc-btn" type="button">Copy</button>
-        </div>
-
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 10px;">
-          <button id="metamask-pay-btn" class="btn btn-primary" type="button">1-Click Pay with MetaMask &amp; Mint Key</button>
+          <button id="metamask-pay-btn" class="btn btn-primary" style="width:100%;padding:12px 16px;font-size:0.86rem;" type="button">1-Click Pay $10 USDC on Base &rarr; Instant Key</button>
         </div>
 
-        <div style="font-family:var(--font-mono);font-size:0.74rem;color:var(--muted-sage);margin-top:8px;">
-          Selected pack: <strong id="selected-summary" style="color:var(--matrix-glow);">$10 USD &rarr; $10.50 (+5%)</strong><br/>
+        <div style="font-family:var(--font-mono);font-size:0.74rem;color:var(--muted-sage);margin-bottom:12px;">
+          Selected pack: <strong id="selected-summary" style="color:var(--matrix-glow);">$10 USD &rarr; $10.50 (+5%)</strong> · Auto-switches network &amp; unlocks <a href="/radar">/radar</a> immediately.<br/>
           Prefer push alerts in Telegram? <a href="${TELEGRAM_RADAR_BOT_URL}" target="_blank" rel="noopener noreferrer">Open @BaseGuardRadarBot</a>
         </div>
+
+        <details id="manual-deposit-details" class="manual-sig" open>
+          <summary>Manual Transfer Details (Exchange / Mobile Wallet / Solana)</summary>
+          <div class="field-label" id="deposit-address-label">Unified Multi-Chain Deposit Address (payTo · All 7 EVM Chains)</div>
+          <div class="copy-box">
+            <code id="deposit-address">${escapeHtml(config.payTo)}</code>
+            <button class="btn btn-ghost" id="copy-address-btn" type="button">Copy</button>
+          </div>
+
+          <div class="field-label" id="contract-field-label">Base USDC Token Contract (6 decimals)</div>
+          <div class="copy-box" id="contract-copy-box">
+            <code id="usdc-contract">${escapeHtml(config.networkMeta.usdcAddress)}</code>
+            <button class="btn btn-ghost" id="copy-usdc-btn" type="button">Copy</button>
+          </div>
+        </details>
       </div>
 
       <div class="card">
@@ -1481,6 +1485,14 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
       const STORAGE_KEY = "baseguard_api_key";
       const DEPOSIT_MATRIX = ${serializedMatrix};
       const NATIVE_ESTIMATE_USD = { ETH: 2500, BNB: 600, POL: 0.35, AVAX: 22, SOL: 140 };
+      const EVM_ADD_CHAIN_PARAMS = {
+        8453: { chainId: "0x2105", chainName: "Base", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: ["https://mainnet.base.org"], blockExplorerUrls: ["https://basescan.org"] },
+        56: { chainId: "0x38", chainName: "BNB Smart Chain", nativeCurrency: { name: "BNB", symbol: "BNB", decimals: 18 }, rpcUrls: ["https://bsc-dataseed.binance.org"], blockExplorerUrls: ["https://bscscan.com"] },
+        42161: { chainId: "0xa4b1", chainName: "Arbitrum One", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: ["https://arb1.arbitrum.io/rpc"], blockExplorerUrls: ["https://arbiscan.io"] },
+        137: { chainId: "0x89", chainName: "Polygon", nativeCurrency: { name: "POL", symbol: "POL", decimals: 18 }, rpcUrls: ["https://polygon-rpc.com"], blockExplorerUrls: ["https://polygonscan.com"] },
+        10: { chainId: "0xa", chainName: "OP Mainnet", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: ["https://mainnet.optimism.io"], blockExplorerUrls: ["https://optimistic.etherscan.io"] },
+        43114: { chainId: "0xa86a", chainName: "Avalanche C-Chain", nativeCurrency: { name: "AVAX", symbol: "AVAX", decimals: 18 }, rpcUrls: ["https://api.avax.network/ext/bc/C/rpc"], blockExplorerUrls: ["https://snowtrace.io"] },
+      };
 
       const planCards = Array.from(document.querySelectorAll(".plan-card"));
       const selectedAmount = document.getElementById("selected-amount");
@@ -1557,6 +1569,12 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
         return est >= 1 ? est.toFixed(4) : est.toFixed(6);
       }
 
+      function getDefaultPayBtnLabel() {
+        const chainEntry = getChainEntry(depositChainSel.value);
+        const assetEntry = getAssetEntry(chainEntry, depositAssetSel.value);
+        return "1-Click Pay $" + currentPlanPrice + " " + assetEntry.symbol + " on " + chainEntry.label + " -> Instant Key";
+      }
+
       function refreshStep1Ui() {
         const chainEntry = getChainEntry(depositChainSel.value);
         const assetEntry = getAssetEntry(chainEntry, depositAssetSel.value);
@@ -1570,6 +1588,9 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
             : "Unified Multi-Chain Deposit Address (payTo · All 7 EVM Chains)";
         }
         metamaskPayBtn.style.display = chainEntry.chain === "solana" ? "none" : "";
+        if (!metamaskPayBtn.disabled) {
+          metamaskPayBtn.textContent = getDefaultPayBtnLabel();
+        }
 
         if (assetEntry.asset === "native") {
           nativeAmountWrap.style.display = "block";
@@ -1620,19 +1641,35 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
       copyAddressBtn.addEventListener("click", function () { copyText(depositAddressEl.textContent.trim(), copyAddressBtn); });
       copyUsdcBtn.addEventListener("click", function () { copyText(contractCodeEl.textContent.trim(), copyUsdcBtn); });
 
-      for (const card of planCards) {
-        card.addEventListener("click", function () {
-          for (const c of planCards) c.classList.remove("selected");
-          card.classList.add("selected");
-          const p = card.getAttribute("data-price");
-          const cr = card.getAttribute("data-credit");
-          const b = card.getAttribute("data-bonus");
-          currentPlanPrice = Number(p || "10");
-          selectedAmount.textContent = "$" + p;
-          selectedSummary.textContent = "$" + p + " USD -> $" + cr + " (+" + b + "%)";
-          refreshStep1Ui();
-        });
+      function selectPlanCard(card) {
+        if (!card) return;
+        for (const c of planCards) c.classList.remove("selected");
+        card.classList.add("selected");
+        const p = card.getAttribute("data-price");
+        const cr = card.getAttribute("data-credit");
+        const b = card.getAttribute("data-bonus");
+        currentPlanPrice = Number(p || "10");
+        selectedAmount.textContent = "$" + p;
+        selectedSummary.textContent = "$" + p + " USD -> $" + cr + (Number(b) > 0 ? " (+" + b + "%)" : " (500 refreshes)");
+        refreshStep1Ui();
       }
+
+      for (const card of planCards) {
+        card.addEventListener("click", function () { selectPlanCard(card); });
+      }
+
+      // Auto-select plan from ?plan=micro-1 or when arriving from /radar CTA
+      (function applyInitialPlanFromQuery() {
+        const qs = new URLSearchParams(window.location.search);
+        const reqPlan = (qs.get("plan") || "").trim().toLowerCase();
+        const src = (qs.get("src") || "").trim().toLowerCase();
+        const targetId = reqPlan || (src.startsWith("radar") ? "micro-1" : "");
+        if (!targetId) return;
+        const match = planCards.find(function (c) {
+          return (c.getAttribute("data-plan-id") || "").toLowerCase() === targetId;
+        });
+        if (match) selectPlanCard(match);
+      })();
 
       function buildSignMessage(txHash, chain) {
         const clean = txHash.trim();
@@ -1664,6 +1701,9 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
       function showSuccess(data) {
         topupResult.className = "result-box show";
         const key = String(data.apiKey || "");
+        if (key) {
+          try { localStorage.setItem(STORAGE_KEY, key); } catch (_) {}
+        }
         const balNum = data.balanceUsd != null && data.balanceUsd !== "" ? Number(data.balanceUsd) : NaN;
         const bal = Number.isFinite(balNum) ? "$" + balNum.toFixed(4) : "";
         const bonusNum = data.bonusPercent != null && data.bonusPercent !== "" ? Number(data.bonusPercent) : NaN;
@@ -1758,10 +1798,22 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
             return;
           }
 
-          await window.ethereum.request({
-            method: "wallet_switchEthereumChain",
-            params: [{ chainId: hexChainId }],
-          });
+          try {
+            await window.ethereum.request({
+              method: "wallet_switchEthereumChain",
+              params: [{ chainId: hexChainId }],
+            });
+          } catch (switchErr) {
+            const addParams = EVM_ADD_CHAIN_PARAMS[Number(chainEntry.chainId)];
+            if (switchErr && (switchErr.code === 4902 || switchErr.code === -32603) && addParams) {
+              await window.ethereum.request({
+                method: "wallet_addEthereumChain",
+                params: [addParams],
+              });
+            } else {
+              throw switchErr;
+            }
+          }
 
           let txParams;
           if (assetEntry.asset === "native") {
@@ -1806,7 +1858,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
           showError(err && err.message ? err.message : "Wallet payment or signing cancelled.");
         } finally {
           metamaskPayBtn.disabled = false;
-          metamaskPayBtn.textContent = "1-Click Pay with MetaMask & Mint Key";
+          metamaskPayBtn.textContent = getDefaultPayBtnLabel();
         }
       });
 
