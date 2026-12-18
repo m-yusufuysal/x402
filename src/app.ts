@@ -5473,10 +5473,15 @@ ${entries}
                   evmPayTo: config.payTo,
                   solanaPayTo: config.solanaPayTo || process.env.X402_SOLANA_PAY_TO,
                   resource: v2ResourceUrl,
-                  maxTimeoutSeconds: Number(first.maxTimeoutSeconds ?? 60),
+                  maxTimeoutSeconds: 300,
                   solanaFeePayer,
                 })
               : [];
+          const routeCategory = normalizedPath.includes("price") || normalizedPath.includes("arb") || normalizedPath.includes("liquidity") || normalizedPath.includes("whale") || normalizedPath.includes("prediction") || normalizedPath.includes("perp") || normalizedPath.includes("polymarket")
+            ? "crypto/trading"
+            : normalizedPath.includes("search") || normalizedPath.includes("extract") || normalizedPath.includes("pdf") || normalizedPath.includes("ai-")
+              ? "ai/utility"
+              : "crypto/security";
           const v2PaymentRequired = {
             x402Version: 2,
             error: canonicalV2Error,
@@ -5504,6 +5509,9 @@ ${entries}
             ],
             extensions: {
               bazaar: {
+                discoverable: true,
+                category: routeCategory,
+                tags: routeTags,
                 info: {
                   input: isGetPaidRoute
                     ? {

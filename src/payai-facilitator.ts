@@ -127,12 +127,10 @@ export function buildPayAiRequirementForNetwork(params: {
   const extra: Record<string, unknown> = params.spec.isSolana
     ? {
         feePayer: params.solanaFeePayer?.trim() || DEFAULT_PAYAI_SOLANA_FEE_PAYER,
-        facilitator: "payai",
       }
-    : {
-        ...(params.spec.eip712Extra ? { ...params.spec.eip712Extra } : {}),
-        facilitator: "payai",
-      };
+    : params.spec.eip712Extra
+      ? { ...params.spec.eip712Extra }
+      : {};
 
   return {
     scheme: "exact",
@@ -140,7 +138,7 @@ export function buildPayAiRequirementForNetwork(params: {
     amount,
     asset: params.spec.asset,
     payTo,
-    maxTimeoutSeconds: params.maxTimeoutSeconds ?? 60,
+    maxTimeoutSeconds: params.maxTimeoutSeconds ?? 300,
     resource: params.resource,
     extra,
   };
