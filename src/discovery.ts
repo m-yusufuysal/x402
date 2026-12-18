@@ -156,7 +156,7 @@ export function buildAgentCard(config: AppConfig) {
     x402Support: true,
     payment: {
       protocol: "x402",
-      version: 1,
+      version: 2,
       scheme: "exact",
       network: config.network,
       chainId: config.networkMeta.chainId,
@@ -1284,7 +1284,7 @@ export function buildLlmsTxt(config: AppConfig): string {
 > Dual-rail settlement on Base: Primary **${CATALOG_PROTOCOL} (Base USDC EIP-3009)** + Secondary **Native ETH / WETH (\`X-PAYMENT-ETH-TX\`)**. Audits & data cover Base, EVM & Solana. Zero API keys.
 
 ## Why Agents and Developers Use BaseGuard for Risk Checks
-- **Gas-Shield & MEV Protection**: Every \`token-risk-audit\` and \`deep-honeypot-audit\` returns deterministic \`gasShield\` (\`revertProbability\`, \`estimatedSavedGasUsd\`, \`blockFailedExecution\`) and \`mevAndFlashloanSignals\` (\`thinLiquidityTrap\`, \`poolImbalanceRisk\`, \`sandwichSlippageRisk\`, \`delegateCallRisk\`, \`callbackReentrancyRisk\`, \`flashloanManipulationRisk\`).
+- **Gas-Shield & MEV Protection**: Every \`token-risk-audit\` and \`deep-honeypot-audit\` returns deterministic \`gasShield\` (\`revertProbability\` — an uncalibrated heuristic score, NOT_MEASURED as a probability; see Honesty below — \`estimatedSavedGasUsd\`, \`blockFailedExecution\`) and \`mevAndFlashloanSignals\` (\`thinLiquidityTrap\`, \`poolImbalanceRisk\`, \`sandwichSlippageRisk\`, \`delegateCallRisk\`, \`callbackReentrancyRisk\`, \`flashloanManipulationRisk\`).
 - **6-layer evidence stack (own checks + named third-party sources)**: Combines \`L1_BYTECODE_VM\` (PUSH-aware opcode/selector VM), \`L2_PROXY_IMPL\` (EIP-1967 implementation scan), \`L3_EVM_SIMULATION\` (live transfer/swap tax simulation), \`L4_MEV_LIQUIDITY\` (multi-DEX reserves & flashloan traps), \`L5_DEPLOYER_GRAPH\` (deployer history & top-10 holder concentration + bounded linked-cluster check), and \`L6_THREAT_CONSENSUS\` (OFAC/AML/phishing flags (GoPlus)).
 - **Transparent CFO / ROI Receipt (\`ownerJustification\`)**: Every paid response includes \`ownerJustification\` (\`costUsd\`, \`protectedAgainst\`, \`humanReadableReason\`, \`attestationRef\`) so autonomous agents can transparently justify micro-spends to human owners.
 - **Mathematical Scoring Formula**: \`S = min(100, sum(w_i * signal_i))\` with deterministic thresholds (\`0-19 SAFE\`, \`20-44 CAUTION\`, \`45-69 HIGH_RISK\`, \`70-100 CRITICAL\`) and verifiable SHA-256 attestation.
@@ -1303,6 +1303,19 @@ ${RESEARCH_ARTICLES.map((a) => `  - ${a.shortTitle}: \`${config.publicBaseUrl}/r
 - Health & Status: \`GET ${config.publicBaseUrl}/api/v1/health\`
 - Free Address Preview: \`GET ${config.publicBaseUrl}/api/v1/preview?address=${config.networkMeta.usdcAddress}\`
 - Retry Safety: Pass \`Idempotency-Key: <key>\` on any paid POST to replay the exact SHA-256 response without double-charging.
+- Spec Library: \`GET ${config.publicBaseUrl}/spec\` — machine specs, payment rails, receipt format and scoring rubric in one page.
+- Verify a Signed Report/Receipt: \`GET ${config.publicBaseUrl}/verify\` (paste JSON) or \`POST ${config.publicBaseUrl}/api/v1/verify\`; public keys at \`GET ${config.publicBaseUrl}/.well-known/jwks.json\`.
+
+## Token Risk Report (Human Checkout, USDC on Base)
+- Free Preview: \`POST ${config.publicBaseUrl}/api/v1/report/preview\` with \`{"address":"0x...","chain":"base"}\` — headline verdict only.
+- Snapshot — **$29 USDC**: full token-risk audit (evidence-linked findings, lookalike check, detective narrative) as JSON. Page: \`GET ${config.publicBaseUrl}/report\`.
+- Signed Report — **$79 USDC**: deep honeypot audit + Ed25519-signed receipt (\`x402-receipt-v1\`, RFC 8785 JCS) verifiable at \`${config.publicBaseUrl}/verify\` against \`/.well-known/jwks.json\`.
+- Purchase: \`POST ${config.publicBaseUrl}/api/v1/report/purchase\` with \`{"tier":"snapshot"|"signed","address":"0x...","chain":"base","txHash":"0x...","signature":"0x..."}\` where the payer wallet signs \`BaseGuard Report <tier> <address-lowercase>: <txHash-lowercase>\` (EIP-191). The report is generated and stored bound to the payment tx before the payment is settled as redeemed; if generation fails the tx is not burned and the same request can be retried, and a retry after success returns the same stored report.
+
+## Honesty: Scores, Probabilities and NOT_MEASURED
+- Risk scores are a deterministic, **uncalibrated** rule rubric (\`0-19 SAFE\`, \`20-44 CAUTION\`, \`45-69 HIGH_RISK\`, \`70-100 CRITICAL\`), not a measured probability of loss. Outcome labeling is in progress; no calibration claim is made until the target sample exists.
+- Fields named like probabilities or win-rates (e.g. \`revertProbability\`, \`estimatedWinRatePct\`, \`confidenceScore\`) are deterministic heuristics derived from evidence coverage — calibration status: **NOT_MEASURED**. Do not present them to users as measured probabilities.
+- Evidence layers that could not run are labeled **NOT_MEASURED** (with \`dataCompleteness\` counts) instead of being assumed clean or independent. A SAFE verdict means no scored risk evidence fired in the layers that ran — it is not a safety certification.
 
 ## Paid Endpoints (${CATALOG_PAID_ENDPOINT_COUNT} Paid APIs & ${CATALOG_REMOTE_MCP_TOOL_COUNT} Remote MCP Tools — ${CATALOG_PRICE_RANGE} via ${CATALOG_PROTOCOL} Base USDC, Native ETH / WETH, or Prepaid API Key)
 1. **Basename Resolver ($0.001 USDC):** \`POST ${config.publicBaseUrl}${BASENAME_RESOLVE_PATH}\` — On-chain Base Mainnet L2Resolver forward (\`.base.eth\` -> \`0x\`) & reverse (\`0x\` -> \`.base.eth\`) lookup (300s hot cache).
