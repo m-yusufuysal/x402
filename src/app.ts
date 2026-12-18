@@ -89,6 +89,8 @@ import {
   renderTermsOfServiceHtml,
 } from "./legal-pages.js";
 import { REPORT_TIERS, renderReportHtml, reportSignMessage, type ReportTierId } from "./report-page.js";
+import { renderSpecHtml, renderVerifyHtml, verifyAnyInput } from "./verify-spec-pages.js";
+import { renderPartnersHtml } from "./partners-page.js";
 import {
   MCP_SECURITY_EVAL_ATOMIC_USDC,
   MCP_SECURITY_EVAL_PATH,
@@ -616,6 +618,8 @@ export function createApp(options: CreateAppOptions): {
   app.set("trust proxy", 1);
   // Creem webhook signature is HMAC over the RAW body: parse it raw, first.
   app.use("/webhooks/creem", express.raw({ type: "*/*", limit: "256kb" }));
+  // Signed reports can exceed the default JSON limit when pasted for verification.
+  app.use("/api/v1/verify", express.json({ limit: "2mb" }));
   app.use(express.json({ limit: "64kb" }));
 
   const paidMicroUsdcMap: Record<string, number> = {
@@ -1159,6 +1163,32 @@ export function createApp(options: CreateAppOptions): {
     res.setHeader("Cache-Control", "no-store");
     const result = verifyReceiptInput(req.body, attestationSigner.getJwks());
     res.status(result.valid ? 200 : 400).json(result);
+  });
+
+  // Unified verifier page + API (Signed Report / SignedReceipt / attestation)
+  app.get("/verify", (req: Request, res: Response) => {
+    funnelTracker.track("page_view", extractAttributionSource(req), "/verify");
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.status(200).send(renderVerifyHtml(config));
+  });
+
+  app.post("/api/v1/verify", (req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    const candidates = [
+      ...Object.keys(paidMicroUsdcMap),
+      "/api/v1/report/purchase",
+    ].map((endpoint) => ({ endpoint, payTo: config.payTo }));
+    const result = verifyAnyInput(req.body, attestationSigner.getJwks(), candidates);
+    res.status(result.valid ? 200 : 400).json(result);
+  });
+
+  // Spec library index (same site shell)
+  app.get("/spec", (req: Request, res: Response) => {
+    funnelTracker.track("page_view", extractAttributionSource(req), "/spec");
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.status(200).send(renderSpecHtml(config));
   });
 
   // Hash-Chained Public Score–Outcome Ledger (HTML, JSON summary, JSON verifier)
@@ -2982,7 +3012,20 @@ ${entries}
     funnelTracker.track("page_view", extractAttributionSource(req), "/report");
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Cache-Control", "public, max-age=60");
-    res.send(renderReportHtml(config));
+    res.send(
+      renderReportHtml({
+        ...config,
+        address: typeof req.query.address === "string" ? req.query.address : undefined,
+        ref: typeof req.query.ref === "string" ? req.query.ref : typeof req.query.src === "string" ? req.query.src : undefined,
+      })
+    );
+  });
+
+  app.get("/partners", (req: Request, res: Response) => {
+    funnelTracker.track("page_view", extractAttributionSource(req), "/partners");
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(renderPartnersHtml(config));
   });
 
   app.post("/api/v1/report/preview", async (req: Request, res: Response) => {
@@ -7553,6 +7596,35 @@ ${entries}
         "telegram_pro_activated",
         info.method === "stars" ? "telegram_stars" : "telegram_usdc"
       );
+    },
+    // Free in-group detective summary: same deterministic audit as the
+    // $29 Snapshot's engine, headline verdict + top evidence only. The
+    // paid tiers keep the full evidence chain / graph / signed attestation.
+    detectiveAudit: async (address: string) => {
+      const result = await auditContractRisk({
+        address,
+        network: config.network,
+        paymentNetwork: config.network,
+        includeBytecodeMetrics: false,
+        priceUsd: "$0",
+        payer: null,
+        inspector,
+        cache,
+      });
+      return {
+        address: result.target.address,
+        symbol: result.tokenMetadata.symbol,
+        name: result.tokenMetadata.name,
+        score: result.risk.score,
+        verdict: result.risk.verdict,
+        recommendedAction: result.risk.recommendedAction,
+        findings: result.findings,
+        lookalikeStatus: result.lookalikeCheck.status,
+        dataCompleteness: result.dataCompleteness,
+      };
+    },
+    onGroupScan: (info) => {
+      funnelTracker.track("page_view", info.ref, "/telegram-group-scan");
     },
   });
 

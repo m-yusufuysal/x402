@@ -578,3 +578,86 @@ export function verifySignedReceipt(
     expired,
   };
 }
+
+export interface Ed25519AttestationVerification {
+  valid: boolean;
+  kid?: string;
+  keyStatus?: "active" | "retired";
+  payloadHashValid: boolean;
+  signatureValid: boolean;
+  matchedEndpoint?: string;
+  reason?: string;
+}
+
+/**
+ * Verifies an `ed25519Attestation` envelope (signPayload format) against a
+ * JWKS keyset. The signed message binds {endpoint, payTo, signedAt,
+ * payloadHash}; endpoint/payTo are not stored in the envelope, so callers
+ * pass the candidate pairs the payload could have been issued under.
+ */
+export function verifyEd25519Attestation(
+  payload: unknown,
+  attestation: Partial<Ed25519Attestation> | null | undefined,
+  jwks: { keys: ReadonlyArray<Record<string, unknown>> },
+  candidates: Array<{ endpoint: string; payTo: string }>
+): Ed25519AttestationVerification {
+  if (
+    !attestation ||
+    attestation.algorithm !== "Ed25519" ||
+    attestation.canonicalization !== "RFC8785-JCS" ||
+    typeof attestation.keyId !== "string" ||
+    typeof attestation.signedAt !== "string" ||
+    typeof attestation.payloadHash !== "string" ||
+    typeof attestation.signature !== "string"
+  ) {
+    return { valid: false, payloadHashValid: false, signatureValid: false, reason: "Malformed ed25519Attestation envelope" };
+  }
+  const matchedKey = jwks?.keys?.find(
+    (k) => k && k.kid === attestation.keyId && k.kty === "OKP" && k.crv === "Ed25519" && typeof k.x === "string"
+  );
+  if (!matchedKey) {
+    return {
+      valid: false, kid: attestation.keyId, payloadHashValid: false, signatureValid: false,
+      reason: `Signing key not found in JWKS for kid: ${attestation.keyId}`,
+    };
+  }
+  const keyStatus: "active" | "retired" =
+    matchedKey.status === "retired" || matchedKey.verifyOnly === true ? "retired" : "active";
+  const recomputed =
+    "0x" + createHash("sha256").update(canonicalizeJson(stripNonCanonicalEnvelopeFields(payload)), "utf8").digest("hex");
+  const payloadHashValid = safeHexEqual(recomputed, attestation.payloadHash);
+  if (!payloadHashValid) {
+    return { valid: false, kid: attestation.keyId, keyStatus, payloadHashValid: false, signatureValid: false, reason: "Payload hash mismatch (payload was modified after signing)" };
+  }
+  let publicKey: KeyObject;
+  try {
+    publicKey = createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: String(matchedKey.x) }, format: "jwk" });
+  } catch {
+    return { valid: false, kid: attestation.keyId, keyStatus, payloadHashValid: true, signatureValid: false, reason: "Invalid JWKS public key" };
+  }
+  const sigBuf = Buffer.from(attestation.signature, "base64url");
+  for (const candidate of candidates) {
+    const message = canonicalizeJson({
+      endpoint: candidate.endpoint,
+      payTo: candidate.payTo,
+      signedAt: attestation.signedAt,
+      payloadHash: attestation.payloadHash,
+    });
+    let ok = false;
+    try {
+      ok = verify(null, Buffer.from(message, "utf8"), publicKey, sigBuf);
+    } catch {
+      ok = false;
+    }
+    if (ok) {
+      return {
+        valid: true, kid: attestation.keyId, keyStatus,
+        payloadHashValid: true, signatureValid: true, matchedEndpoint: candidate.endpoint,
+      };
+    }
+  }
+  return {
+    valid: false, kid: attestation.keyId, keyStatus, payloadHashValid: true, signatureValid: false,
+    reason: "Ed25519 signature verification failed for all candidate endpoints",
+  };
+}
