@@ -5422,10 +5422,10 @@ ${entries}
             normalizedPath.includes("llm")
               ? ["ai", "llm", "chat", "deepseek"]
               : normalizedPath.includes("price") || normalizedPath.includes("arb") || normalizedPath.includes("liquidity") || normalizedPath.includes("whale") || normalizedPath.includes("prediction")
-                ? ["trading", "crypto", "defi", "base"]
+                ? ["trading", "crypto", "defi", "multichain", "base", "solana", "polygon", "arbitrum", "bsc"]
                 : normalizedPath.includes("search") || normalizedPath.includes("extract") || normalizedPath.includes("pdf")
-                  ? ["ai", "utility", "search", "markdown"]
-                  : ["crypto", "security", "defi", "base"]
+                  ? ["ai", "utility", "search", "markdown", "multichain"]
+                  : ["crypto", "security", "defi", "multichain", "base", "solana", "polygon", "arbitrum", "bsc"]
           );
           const solanaFeePayer =
             process.env.X402_SOLANA_FEE_PAYER?.trim() || payAiClient.getCachedSolanaFeePayer();
@@ -5437,6 +5437,17 @@ ${entries}
                 ? "PAYMENT-SIGNATURE header is required"
                 : rawV1Error;
           const v2ResourceUrl = String(first.resource || `${config.publicBaseUrl}${normalizedPath}`);
+          const payAiAccepts =
+            isPayAiMultiChainActive && first.maxAmountRequired
+              ? buildPayAiMultiChainAccepts({
+                  priceUsd: tierPriceUsd,
+                  evmPayTo: config.payTo,
+                  solanaPayTo: config.solanaPayTo || process.env.X402_SOLANA_PAY_TO,
+                  resource: v2ResourceUrl,
+                  maxTimeoutSeconds: Number(first.maxTimeoutSeconds ?? 60),
+                  solanaFeePayer,
+                })
+              : [];
           const v2PaymentRequired = {
             x402Version: 2,
             error: canonicalV2Error,
@@ -5460,16 +5471,7 @@ ${entries}
                 resource: v2ResourceUrl,
                 extra: (a.extra as Record<string, unknown>) ?? { name: "USD Coin", version: "2" },
               })),
-              ...(isPayAiMultiChainActive && first.maxAmountRequired
-                ? buildPayAiMultiChainAccepts({
-                    priceUsd: tierPriceUsd,
-                    evmPayTo: config.payTo,
-                    solanaPayTo: config.solanaPayTo || process.env.X402_SOLANA_PAY_TO,
-                    resource: v2ResourceUrl,
-                    maxTimeoutSeconds: Number(first.maxTimeoutSeconds ?? 60),
-                    solanaFeePayer,
-                  })
-                : []),
+              ...payAiAccepts,
             ],
             extensions: {
               bazaar: {
@@ -5532,8 +5534,25 @@ ${entries}
           const encodedV2 = Buffer.from(JSON.stringify(v2PaymentRequired)).toString("base64");
           res.setHeader("PAYMENT-REQUIRED", encodedV2);
           res.setHeader("X-PAYMENT-REQUIRED", encodedV2);
+          const bodyAccepts = [
+            ...acceptsArr,
+            ...payAiAccepts.map((opt) => ({
+              scheme: opt.scheme,
+              network: opt.network,
+              maxAmountRequired: opt.amount,
+              amount: opt.amount,
+              resource: opt.resource,
+              description: String(first.description || ""),
+              mimeType: String(first.mimeType || "application/json"),
+              payTo: opt.payTo,
+              maxTimeoutSeconds: opt.maxTimeoutSeconds,
+              asset: opt.asset,
+              extra: opt.extra,
+            })),
+          ];
           return originalJson({
             ...b,
+            accepts: bodyAccepts,
             chargeOnError: false,
             howToCall: {
               method: "POST",
@@ -5545,6 +5564,10 @@ ${entries}
               exampleBody: bazaarSample.body,
               priceUsd: tierPriceUsd,
               network: config.networkMeta.caip2,
+              supportedNetworks: [
+                config.networkMeta.caip2,
+                ...payAiAccepts.map((o) => o.network),
+              ],
               mcpEndpoint: `${config.publicBaseUrl}/mcp`,
             },
             alternativePaymentRails: [buildAlternativeEthRailInfo(tierPriceUsd)],

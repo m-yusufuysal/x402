@@ -141,6 +141,29 @@ describe("PayAI Multi-Chain x402 v2 Settlement (6 Networks)", () => {
     expect(bsc.asset).toBe("0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d");
     expect(bsc.amount).toBe("4000000000000000");
     expect(bsc.payTo).toBe("0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5");
+
+    // Verify 402 JSON body ALSO exposes all 6 accepts & howToCall.supportedNetworks for v1/v2 clients
+    const body = (await res.json()) as {
+      accepts: Array<{ network: string; maxAmountRequired?: string; amount?: string }>;
+      howToCall?: { supportedNetworks?: string[] };
+    };
+    expect(body.accepts.length).toBe(6);
+    expect(body.accepts.map((a) => a.network)).toEqual([
+      "base",
+      SOLANA_CAIP2,
+      "eip155:137",
+      "eip155:42161",
+      "eip155:43114",
+      "eip155:56",
+    ]);
+    expect(body.howToCall?.supportedNetworks).toEqual([
+      "eip155:8453",
+      SOLANA_CAIP2,
+      "eip155:137",
+      "eip155:42161",
+      "eip155:43114",
+      "eip155:56",
+    ]);
   });
 
   it("3. settles a Solana x402 v2 payment via PayAI on HTTP 200 and attaches PAYMENT-RESPONSE + X-PAYMENT-RAIL", async () => {
