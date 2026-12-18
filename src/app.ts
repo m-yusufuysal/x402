@@ -4012,6 +4012,35 @@ ${entries}
     };
   }
 
+  function buildAlternativePaymentRails(priceUsd: string) {
+    const solanaPayTo = (config.solanaPayTo || process.env.SOLANA_PAY_TO || DEFAULT_SOLANA_TREASURY).trim();
+    return [
+      buildAlternativeEthRailInfo(priceUsd),
+      {
+        rail: "multichain-native-and-stablecoin-credits",
+        header: "X-API-Key",
+        topupEndpoint: `${config.publicBaseUrl}/api/v1/credits/topup`,
+        checkoutUrl: `${config.publicBaseUrl}/credits`,
+        description:
+          "Hold SOL, ETH, BNB, POL, AVAX, USDT, or USDC on any of 8 chains? Deposit >= $1 USD on Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, or Solana to mint an instant prepaid X-API-Key (22 rails, ~500 calls per $1, zero subscription lock-in).",
+        supportedChains: [
+          "base",
+          "ethereum",
+          "bsc",
+          "arbitrum",
+          "polygon",
+          "optimism",
+          "avalanche",
+          "solana",
+        ],
+        supportedAssets: ["USDC", "USDT", "ETH", "BNB", "POL", "AVAX", "SOL"],
+        minDepositUsd: 1,
+        evmPayTo: config.payTo,
+        solanaPayTo,
+      },
+    ];
+  }
+
   const x402Middleware = paymentMiddleware(
     config.payTo,
     {
@@ -4792,7 +4821,7 @@ ${entries}
           x402Version: 1,
           error: verification.code,
           message: verification.message,
-          alternativePaymentRails: [buildAlternativeEthRailInfo(tierPriceUsd)],
+          alternativePaymentRails: buildAlternativePaymentRails(tierPriceUsd),
         });
         return;
       }
@@ -5570,13 +5599,13 @@ ${entries}
               ],
               mcpEndpoint: `${config.publicBaseUrl}/mcp`,
             },
-            alternativePaymentRails: [buildAlternativeEthRailInfo(tierPriceUsd)],
+            alternativePaymentRails: buildAlternativePaymentRails(tierPriceUsd),
           });
         }
         return originalJson({
           ...b,
           chargeOnError: false,
-          alternativePaymentRails: [buildAlternativeEthRailInfo(tierPriceUsd)],
+          alternativePaymentRails: buildAlternativePaymentRails(tierPriceUsd),
         });
       }
       return originalJson(body);
