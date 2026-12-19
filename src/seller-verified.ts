@@ -55,6 +55,7 @@ export interface SellerScorecard {
   topPayerSharePct: number | null;
   medianTicketUsd: number | null;
   payers: PayerSummary[];
+  coverage: { chunksOk: number; chunksTotal: number; complete: boolean };
   methodology: string[];
   limitations: string[];
   verifiedReport: {
@@ -147,6 +148,7 @@ export function buildSellerScorecard(input: {
   toBlock: number;
   payments: SellerPayment[];
   publicBaseUrl: string;
+  coverage?: { chunksOk: number; chunksTotal: number; complete: boolean };
 }): SellerScorecard {
   const payers = classifyPayers(input.seller, input.payments);
   const sum = (rows: PayerSummary[]) => ({
@@ -192,6 +194,7 @@ export function buildSellerScorecard(input: {
         : null,
     medianTicketUsd,
     payers: payers.slice(0, 50),
+    coverage: input.coverage ?? { chunksOk: 1, chunksTotal: 1, complete: true },
     methodology: [
       "Incoming Base USDC Transfer logs to the seller payTo wallet over the window (public RPC eth_getLogs, 50k-block chunks).",
       "Payer classification: self-pay, burst/monitor-like, sampler-like, repeat payer (>=2 estimated days), single payer. Rules are deterministic and listed per payer.",
@@ -232,8 +235,10 @@ async function rpcCall(
   preferredRpcUrl?: string
 ): Promise<unknown> {
   let lastError: Error | null = null;
+  // eth_getLogs is rate-limited/disabled on the default Base RPC, so public
+  // log-capable endpoints go first; the configured RPC is a fallback.
   const urls = preferredRpcUrl
-    ? [preferredRpcUrl, ...RPC_URLS.filter((u) => u !== preferredRpcUrl)]
+    ? [...RPC_URLS.filter((u) => u !== preferredRpcUrl), preferredRpcUrl]
     : RPC_URLS;
   for (let attempt = 0; attempt < 3; attempt++) {
    for (const url of urls) {
@@ -270,7 +275,7 @@ export async function fetchSellerPayments(input: {
   windowDays: number;
   fetchImpl?: FetchImpl;
   rpcUrl?: string;
-}): Promise<{ fromBlock: number; toBlock: number; payments: SellerPayment[] }> {
+}): Promise<{ fromBlock: number; toBlock: number; payments: SellerPayment[]; coverage: { chunksOk: number; chunksTotal: number; complete: boolean } }> {
   const fetchImpl = input.fetchImpl ?? fetch;
   const headHex = (await rpcCall(fetchImpl, "eth_blockNumber", [], input.rpcUrl)) as string;
   const toBlock = parseInt(headHex, 16);
@@ -282,40 +287,44 @@ export async function fetchSellerPayments(input: {
   for (let start = fromBlock; start <= toBlock; start += CHUNK_BLOCKS) {
     ranges.push([start, Math.min(toBlock, start + CHUNK_BLOCKS - 1)]);
   }
-  const logBatches: RawLog[][] = [];
-  for (let i = 0; i < ranges.length; i += 2) {
-    const batch = await Promise.all(
-      ranges.slice(i, i + 2).map(([start, end]) =>
-        rpcCall(fetchImpl, "eth_getLogs", [
-          {
-            address: BASE_USDC,
-            topics: [TRANSFER_TOPIC, null, toTopic],
-            fromBlock: `0x${start.toString(16)}`,
-            toBlock: `0x${end.toString(16)}`,
-          },
-        ], input.rpcUrl) as Promise<RawLog[]>
-      )
-    );
-    logBatches.push(...batch);
-  }
-  for (const logs of logBatches) {
-    for (const log of logs ?? []) {
-      const fromTopic = log.topics?.[1];
-      if (!fromTopic || !log.data || !log.blockNumber) continue;
-      const payer = `0x${fromTopic.slice(-40)}`.toLowerCase();
-      const amountMicroUsd = Number(BigInt(log.data));
-      const blockNumber = parseInt(log.blockNumber, 16);
-      payments.push({
-        payer,
-        amountMicroUsd,
-        blockNumber,
-        txHash: log.transactionHash ?? "",
-        estimatedTimestamp: nowSec - (toBlock - blockNumber) * 2,
-      });
+  let chunksOk = 0;
+  let lastChunkError: Error | null = null;
+  for (const [start, end] of ranges) {
+    try {
+      const logs = (await rpcCall(fetchImpl, "eth_getLogs", [
+        {
+          address: BASE_USDC,
+          topics: [TRANSFER_TOPIC, null, toTopic],
+          fromBlock: `0x${start.toString(16)}`,
+          toBlock: `0x${end.toString(16)}`,
+        },
+      ], input.rpcUrl)) as RawLog[];
+      chunksOk++;
+      for (const log of logs ?? []) {
+        const fromTopic = log.topics?.[1];
+        if (!fromTopic || !log.data || !log.blockNumber) continue;
+        const payer = `0x${fromTopic.slice(-40)}`.toLowerCase();
+        const amountMicroUsd = Number(BigInt(log.data));
+        const blockNumber = parseInt(log.blockNumber, 16);
+        payments.push({
+          payer,
+          amountMicroUsd,
+          blockNumber,
+          txHash: log.transactionHash ?? "",
+          estimatedTimestamp: nowSec - (toBlock - blockNumber) * 2,
+        });
+      }
+    } catch (err) {
+      lastChunkError = err instanceof Error ? err : new Error(String(err));
     }
+    await new Promise((r) => setTimeout(r, 300));
   }
+  if (chunksOk === 0) {
+    throw lastChunkError ?? new Error("All Base RPC endpoints failed");
+  }
+  const coverage = { chunksOk, chunksTotal: ranges.length, complete: chunksOk === ranges.length };
   payments.sort((a, b) => a.blockNumber - b.blockNumber);
-  return { fromBlock, toBlock, payments };
+  return { fromBlock, toBlock, payments, coverage };
 }
 
 function esc(value: string): string {
