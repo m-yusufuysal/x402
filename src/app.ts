@@ -2991,7 +2991,7 @@ ${entries}
       version: CATALOG_VERSION,
       protocol: CATALOG_PROTOCOL,
       network: config.network,
-      paidEndpointCount: totalPaidEndpointCount || CATALOG_PAID_ENDPOINT_COUNT,
+      paidEndpointCount: CATALOG_PAID_ENDPOINT_COUNT,
       mcpToolCount: CATALOG_REMOTE_MCP_TOOL_COUNT,
       priceRange: CATALOG_PRICE_RANGE,
       paidEndpoint: {
@@ -3575,6 +3575,63 @@ ${entries}
     const ed25519Attestation = attestationSigner.signPayload(`/api/v1/cashback/${parsed.data}`, config.payTo, core);
     res.setHeader("Cache-Control", "public, max-age=30");
     res.json({ ...core, ed25519Attestation });
+  });
+
+  // Free lite tier: score + top-3 reasons, no key. Discovery funnel entry;
+  // full evidence chain stays in the paid audit / $29-$79 report.
+  app.get("/api/v1/lite", async (req: Request, res: Response) => {
+    const rawAddress = typeof req.query.address === "string" ? req.query.address : "";
+    const parsed = EvmAddressSchema.safeParse(rawAddress);
+    if (!parsed.success) {
+      res.status(400).json({ error: "INVALID_ADDRESS", message: "Provide ?address=0x... (EVM token contract).", example: `/api/v1/lite?address=${config.networkMeta.usdcAddress}` });
+      return;
+    }
+    if (req.query.chain !== undefined && !normalizeEvmChain(req.query.chain)) {
+      res.status(400).json({ error: "UNSUPPORTED_CHAIN", supportedChains: SUPPORTED_EVM_MAINNETS });
+      return;
+    }
+    const chain = normalizeEvmChain(req.query.chain) ?? config.network;
+    funnelTracker.track("lite_call", extractAttributionSource(req), "/api/v1/lite");
+    try {
+      const result = await auditContractRisk({
+        address: parsed.data, network: chain, paymentNetwork: config.network,
+        includeBytecodeMetrics: false, priceUsd: "$0", payer: null, inspector, cache,
+      });
+      const findings = ((result as unknown as Record<string, unknown>).findings as Array<Record<string, unknown>> | undefined) ?? [];
+      res.setHeader("Cache-Control", "public, max-age=60");
+      res.json({
+        mode: "FREE_LITE", address: result.target.address, chain: result.target.chain,
+        symbol: result.tokenMetadata.symbol, riskScore: result.risk.score, verdict: result.risk.verdict,
+        topReasons: findings.slice(0, 3).map((f) => ({ title: f.title ?? f.code ?? "finding", severity: f.severity ?? null })),
+        calibration: "Scores are uncalibrated (0/457 outcomes); informational only, not financial advice.",
+        upgrade: {
+          fullAudit: { method: "POST", url: `${config.publicBaseUrl}${PAID_ENDPOINT_PATH}`, priceUsd: config.priceUsd, protocol: "x402" },
+          report: `${config.publicBaseUrl}/report`,
+          note: "Full evidence chain, ownership/funding graph and signed attestation in the paid audit; Snapshot $29 / Signed Report $79.",
+        },
+      });
+    } catch {
+      res.status(502).json({ error: "LITE_FAILED", message: "Lite check could not be generated; try again." });
+    }
+  });
+
+  // Intent facade: the 6 task-shaped entry points agents should pick first.
+  app.get("/api/v1/facade", (req: Request, res: Response) => {
+    funnelTracker.track("facade_view", extractAttributionSource(req), "/api/v1/facade");
+    const b = config.publicBaseUrl;
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.json({
+      service: "BaseGuard", note: "Pick by task, not by catalog size. Free lite first, paid x402 for full evidence.",
+      tools: [
+        { intent: "before_buying_a_token", useWhen: "Use before buying/swapping into an unfamiliar token: honeypot, authority, holder and lookalike checks.", free: `${b}/api/v1/lite?address=0x...`, paid: { method: "POST", url: `${b}/api/v1/token-risk-audit`, priceUsd: "$0.004" }, notFor: "Price prediction or trade execution." },
+        { intent: "before_signing_a_transaction", useWhen: "Use before signing an approval/swap: delegation policy + pre-sign simulation.", paid: { method: "POST", url: `${b}/api/v1/delegation/check`, priceUsd: "pilot" }, page: `${b}/delegation` },
+        { intent: "verify_a_signed_report", useWhen: "Use to verify a BaseGuard signed report/receipt before trusting it.", free: `${b}/verify`, api: { method: "POST", url: `${b}/api/v1/verify` } },
+        { intent: "watch_a_token_for_changes", useWhen: "Use to register canary alerts on authority/LP changes.", page: `${b}/alerts`, api: { method: "POST", url: `${b}/api/v1/alerts/register` } },
+        { intent: "deep_signed_due_diligence", useWhen: "Use for listing/launch due diligence: signed evidence-chain report.", page: `${b}/report`, priceUsd: "$29 Snapshot / $79 Signed" },
+        { intent: "agent_mcp_tool_safety", useWhen: "Use before connecting an MCP server/x402 API: TLS, schema and fail-closed audit.", paid: { method: "POST", url: `${b}/api/v1/mcp-security-eval`, priceUsd: "$0.25" } },
+      ],
+      mcp: `${b}/mcp`, skill: "skills/baseguard-x402/SKILL.md", manifest: `${b}/.well-known/x402`,
+    });
   });
 
   app.get("/api/v1/preview", (req: Request, res: Response) => {

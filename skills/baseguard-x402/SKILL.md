@@ -7,7 +7,9 @@ description: Pay-per-call AI & crypto APIs across 10 chains (9 EVM + Solana): Op
 
 - **Base URL:** `https://baseguard.xyz`
 - **Remote MCP Endpoint (42 tools):** `https://baseguard.xyz/mcp`
-- **x402 Direct Settlement (6 Networks):** Base (`eip155:8453`, Coinbase CDP) + Solana (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`), Polygon (`eip155:137`), Arbitrum (`eip155:42161`), Avalanche (`eip155:43114`), and BSC (`eip155:56`) via PayAI Facilitator.
+- **x402 Direct Settlement (10 Networks):** Base, Solana, Polygon, Arbitrum, Avalanche, BSC, Ethereum, Optimism, Monad, World Chain (USDC, x402 v2).
+- **Free lite tier (no key):** `GET https://baseguard.xyz/api/v1/lite?address=0x...` — risk score + top-3 reasons; use before buying an unfamiliar token, then upgrade to the paid audit for the full evidence chain.
+- **Intent facade:** `GET https://baseguard.xyz/api/v1/facade` — 6 task-shaped entry points (before buying, before signing, verify report, watch token, deep due diligence, MCP safety).
 - **Prepaid API Keys (22 Multi-Chain Rails):** Deposit `USDC`, `USDT`, `ETH`, `BNB`, `POL`, `AVAX`, or `SOL` across Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche & Solana starting at `$1` (`/credits`).
 - **Paid-on-Proof:** upstream errors return HTTP 503 with `chargeOnError: false` — $0 settled.
 - **Signed receipts:** Ed25519-signed, verifiable at `https://baseguard.xyz/verify-receipt`.

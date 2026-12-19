@@ -174,7 +174,7 @@ export function buildAgentCard(config: AppConfig) {
     name: config.agentName,
     version: config.agentVersion,
     description:
-      "Institutional Pre-Execution Risk & Gas-Shield Engine on Base powered by the BaseGuard 6-layer evidence stack (own bytecode/simulation checks + named third-party sources: GoPlus, Honeypot.is, DexScreener, Blockscout) (L1_BYTECODE_VM, L2_PROXY_IMPL, L3_EVM_SIMULATION, L4_MEV_LIQUIDITY, L5_DEPLOYER_GRAPH, L6_THREAT_CONSENSUS). Pay-per-call via x402 (USDC EIP-3009) or Native ETH/WETH (X-PAYMENT-ETH-TX) with deterministic JSON verdicts, gasShield, mevAndFlashloanSignals, ownerJustification CFO receipts, and SHA-256 attestations.",
+      "Use before buying, paying, or signing: token-risk, honeypot, authority, holder and LP-lock checks with signed evidence. Institutional Pre-Execution Risk & Gas-Shield Engine powered by the BaseGuard 6-layer evidence stack (own bytecode/simulation checks + named third-party sources: GoPlus, Honeypot.is, DexScreener, Blockscout) (L1_BYTECODE_VM, L2_PROXY_IMPL, L3_EVM_SIMULATION, L4_MEV_LIQUIDITY, L5_DEPLOYER_GRAPH, L6_THREAT_CONSENSUS). Pay-per-call via x402 (USDC EIP-3009) or Native ETH/WETH (X-PAYMENT-ETH-TX) with deterministic JSON verdicts, gasShield, mevAndFlashloanSignals, ownerJustification CFO receipts, and SHA-256 attestations.",
     url: config.publicBaseUrl,
     documentationUrl: `${config.publicBaseUrl}/llms.txt`,
     active: true,
@@ -191,6 +191,12 @@ export function buildAgentCard(config: AppConfig) {
       payTo: config.payTo,
       defaultPriceUsd: config.priceUsd,
       facilitatorMode: config.facilitatorMode,
+      supportedNetworks: [
+        "eip155:8453", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "eip155:137",
+        "eip155:42161", "eip155:43114", "eip155:56", "eip155:1", "eip155:10",
+        "eip155:143", "eip155:480",
+      ],
+      supportedNetworkNames: ["Base", "Solana", "Polygon", "Arbitrum", "Avalanche", "BSC", "Ethereum", "Optimism", "Monad", "World Chain"],
     },
     endpoints: [
       {

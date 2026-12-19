@@ -7,7 +7,9 @@ export type FunnelEventName =
   | "radar_unlock"
   | "credits_topup_success"
   | "telegram_pro_activated"
-  | "report_purchase_success";
+  | "report_purchase_success"
+  | "lite_call"
+  | "facade_view";
 
 export interface FunnelCounters {
   page_view: number;
@@ -15,6 +17,8 @@ export interface FunnelCounters {
   credits_topup_success: number;
   telegram_pro_activated: number;
   report_purchase_success: number;
+  lite_call: number;
+  facade_view: number;
 }
 
 interface PersistedFunnelState {
@@ -31,6 +35,8 @@ function emptyCounters(): FunnelCounters {
     credits_topup_success: 0,
     telegram_pro_activated: 0,
     report_purchase_success: 0,
+    lite_call: 0,
+    facade_view: 0,
   };
 }
 
@@ -123,6 +129,8 @@ export class FunnelTracker {
         credits_topup_success: Number(parsed.totals.credits_topup_success) || 0,
         telegram_pro_activated: Number(parsed.totals.telegram_pro_activated) || 0,
         report_purchase_success: Number(parsed.totals.report_purchase_success) || 0,
+        lite_call: Number(parsed.totals.lite_call) || 0,
+        facade_view: Number(parsed.totals.facade_view) || 0,
       };
     }
     if (parsed.bySource && typeof parsed.bySource === "object") {
@@ -135,6 +143,8 @@ export class FunnelTracker {
             credits_topup_success: Number(counts.credits_topup_success) || 0,
             telegram_pro_activated: Number(counts.telegram_pro_activated) || 0,
             report_purchase_success: Number(counts.report_purchase_success) || 0,
+            lite_call: Number(counts.lite_call) || 0,
+            facade_view: Number(counts.facade_view) || 0,
           };
         }
       }

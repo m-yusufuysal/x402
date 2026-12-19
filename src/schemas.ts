@@ -561,24 +561,24 @@ export const BASE_GAS_ORACLE_DESCRIPTION =
 export const URL_PHISHING_DESCRIPTION =
   "SSRF-hardened Web3 dApp & URL phishing/drainer verifier ($0.005 USDC via x402 or ETH/WETH). Checks HTTPS/HSTS/CSP headers, punycode/lookalike Web3 brand spoofing, and wallet-drainer HTML script patterns with SHA-256 attestation. Try free real sample: GET https://baseguard.xyz/api/v1/samples.";
 export const TX_FIREWALL_DESCRIPTION =
-  "Multi-chain pre-sign transaction calldata & approval drainer firewall across 9 EVM chains (Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche; $0.005 USDC via 6-chain x402). Decodes approve/setApprovalForAll/permit, recognizes canonical DEX routers, screens spenders via L6 Threat Consensus, and runs live eth_call revert simulation.";
+  "Use before signing a transaction or approval: multi-chain pre-sign transaction calldata & approval drainer firewall across 9 EVM chains (9 EVM chains incl. Monad/World; $0.005 USDC via x402 (10 networks)). Decodes approve/setApprovalForAll/permit, recognizes canonical DEX routers, screens spenders via L6 Threat Consensus, and runs live eth_call revert simulation.";
 export const LAUNCH_RADAR_DESCRIPTION =
-  "Multi-chain new token safety radar across 9 EVM chains (Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Monad, World Chain) + Solana ($0.008 USDC via 6-chain x402). Returns liquidity-filtered active launches with flashloan trap screening and safety verdicts.";
+  "Multi-chain new token safety radar across 9 EVM chains + Solana ($0.008 USDC via x402 (10 networks)). Returns liquidity-filtered active launches with flashloan trap screening and safety verdicts.";
 export const X402_TRUST_DESCRIPTION =
-  "Third-party x402 endpoint trust & compliance verifier ($0.005 USDC via 6-chain x402). Probes SSRF-safe public URLs for HTTP 402 x402 schema validity, latency, and payTo wallet sanctions screening before your agent sends funds.";
+  "Use before your agent pays an unknown x402 endpoint: third-party x402 endpoint trust & compliance verifier ($0.005 USDC via x402 (10 networks)). Probes SSRF-safe public URLs for HTTP 402 x402 schema validity, latency, and payTo wallet sanctions screening before your agent sends funds.";
 export const CLEAN_EXTRACT_DESCRIPTION =
-  "Token-saving SSRF-safe HTML-to-clean-text web extractor ($0.005 USDC via 6-chain x402). Strips scripts, styles, SVGs, and boilerplate, returning clean LLM-ready text, prompt-injection screening, and exact token savings telemetry.";
+  "Token-saving SSRF-safe HTML-to-clean-text web extractor ($0.005 USDC via x402 (10 networks)). Strips scripts, styles, SVGs, and boilerplate, returning clean LLM-ready text, prompt-injection screening, and exact token savings telemetry.";
 export const WALLET_ALPHA_DESCRIPTION =
-  "Multi-chain smart-money, whale, and smart-account wallet profiler across 9 EVM chains + Solana ($0.008 USDC via 6-chain x402). Returns live balances, outbound nonce, contract detection, walletTier classification, and sanctions flags.";
+  "Multi-chain smart-money, whale, and smart-account wallet profiler across 9 EVM chains + Solana ($0.008 USDC via x402 (10 networks)). Returns live balances, outbound nonce, contract detection, walletTier classification, and sanctions flags.";
 
 export const COMPLIANCE_ENDPOINT_DESCRIPTION =
-  "Real-time OFAC sanctions, cybercrime, phishing, mixer, and malicious-deployer screening via L6_THREAT_CONSENSUS across 9 EVM chains + Solana ($0.005 USDC via 6-chain x402). Returns SHA-256 attestation and ownerJustification CFO receipt.";
+  "Use before paying a wallet: real-time OFAC sanctions, cybercrime, phishing, mixer, and malicious-deployer screening via L6_THREAT_CONSENSUS across 9 EVM chains + Solana ($0.005 USDC via x402 (10 networks)). Returns SHA-256 attestation and ownerJustification CFO receipt.";
 export const PAID_ENDPOINT_DESCRIPTION =
-  "Deterministic multi-chain pre-execution risk & gas-shield audit across 9 EVM chains (Base, ETH, BSC, ARB, POL, OP, AVAX; $0.004 USDC via 6-chain x402). Runs L1_BYTECODE_VM + L2_PROXY_IMPL (EIP-1967 proxy scan, SELFDESTRUCT/DELEGATECALL, privileged selectors, gasShield) with Ed25519 attestation.";
+  "Use before buying or paying a token: deterministic multi-chain pre-execution risk & gas-shield audit across 9 EVM chains (9 EVM chains incl. Monad/World; $0.004 USDC via x402 (10 networks)). Runs L1_BYTECODE_VM + L2_PROXY_IMPL (EIP-1967 proxy scan, SELFDESTRUCT/DELEGATECALL, privileged selectors, gasShield) with Ed25519 attestation.";
 export const DEEP_ENDPOINT_DESCRIPTION =
-  "6-layer multi-chain honeypot & token risk audit across 9 EVM chains (Base, ETH, BSC, ARB, POL, OP, AVAX; $0.01 USDC via 6-chain x402). Runs live V2 DEX buy/sell simulation + GoPlus, Honeypot.is, DexScreener & L1-L6 consensus with Ed25519 attestation.";
+  "Use before buying when honeypot/sell-tax risk matters: 6-layer multi-chain honeypot & token risk audit across 9 EVM chains (9 EVM chains incl. Monad/World; $0.01 USDC via x402 (10 networks)). Runs live V2 DEX buy/sell simulation + GoPlus, Honeypot.is, DexScreener & L1-L6 consensus with Ed25519 attestation.";
 export const BATCH_ENDPOINT_DESCRIPTION =
-  "High-throughput parallel batch pre-execution risk audit for up to 10 contracts across 9 EVM chains in one x402 call ($0.02 USDC — 50% discount vs individual calls, 6-chain x402 settlement). Built for automated agents needing <30ms cached verdicts.";
+  "High-throughput parallel batch pre-execution risk audit for up to 10 contracts across 9 EVM chains in one x402 call ($0.02 USDC — 50% discount vs individual calls, x402 settlement on 10 networks). Built for automated agents needing <30ms cached verdicts.";
 
 export const BATCH_ENDPOINT_INPUT_SCHEMA: NonNullable<PaymentMiddlewareConfig["inputSchema"]> = {
   bodyType: "json",
