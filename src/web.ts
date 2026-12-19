@@ -794,6 +794,7 @@ export function renderShell(params: {
         <a href="/ledger?src=home-nav">Ledger</a>
         <a href="/verify-receipt?src=home-nav">Verify Receipt</a>
         <a href="/trading-bots">Agent Integration</a>
+        <a href="/wall" style="color:var(--caramel-gold);font-weight:700;">Agent Wall</a>
         <a href="/directory">Directory</a>
         <a href="/docs">Docs</a>
         <a href="/guides">Guides</a>
