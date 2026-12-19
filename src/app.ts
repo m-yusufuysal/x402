@@ -139,6 +139,23 @@ import {
   runOpenAiChatCompletions,
 } from "./competitor-suite.js";
 import {
+  DEEP_RESEARCH_DESCRIPTION,
+  DEEP_RESEARCH_PATH,
+  DEEP_RESEARCH_PRICE_USD,
+  DeepResearchRequestSchema,
+  DOMAIN_INTEL_DESCRIPTION,
+  DOMAIN_INTEL_PATH,
+  DOMAIN_INTEL_PRICE_USD,
+  DomainIntelRequestSchema,
+  SCRAPE_STRUCTURED_DESCRIPTION,
+  SCRAPE_STRUCTURED_PATH,
+  SCRAPE_STRUCTURED_PRICE_USD,
+  ScrapeStructuredRequestSchema,
+  runDeepResearch,
+  runDomainIntel,
+  runScrapeStructured,
+} from "./general-agent-services.js";
+import {
   PRE_TRADE_BUNDLE_ATOMIC_USDC,
   PRE_TRADE_BUNDLE_PATH,
   PRE_TRADE_BUNDLE_PRICE_USD,
@@ -707,6 +724,9 @@ export function createApp(options: CreateAppOptions): {
     [ACTION_GATE_PATH]: 10_000,
     [INSPECT_GET_PATH]: 5_000,
     [MULTICHAIN_RPC_PATH]: 2_000,
+    [DEEP_RESEARCH_PATH]: 50_000,
+    [SCRAPE_STRUCTURED_PATH]: 20_000,
+    [DOMAIN_INTEL_PATH]: 15_000,
     ...Object.fromEntries(UTILITY_AI_SPECS.map((s) => [s.path, s.priceAtomicUsdc])),
   };
   const totalPaidEndpointCount = Object.keys(paidMicroUsdcMap).length;
@@ -4313,6 +4333,9 @@ ${entries}
     [ACTION_GATE_PATH]: ACTION_GATE_PRICE_USD,
     [INSPECT_GET_PATH]: INSPECT_GET_PRICE_USD,
     [MULTICHAIN_RPC_PATH]: MULTICHAIN_RPC_PRICE_USD,
+    [DEEP_RESEARCH_PATH]: DEEP_RESEARCH_PRICE_USD,
+    [SCRAPE_STRUCTURED_PATH]: SCRAPE_STRUCTURED_PRICE_USD,
+    [DOMAIN_INTEL_PATH]: DOMAIN_INTEL_PRICE_USD,
     ...Object.fromEntries(UTILITY_AI_SPECS.map((s) => [s.path, s.priceUsd])),
   };
 
@@ -4938,6 +4961,58 @@ ${entries}
             },
           },
           resource: `${config.publicBaseUrl}${MULTICHAIN_RPC_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${DEEP_RESEARCH_PATH}`]: {
+        price: DEEP_RESEARCH_PRICE_USD,
+        network: config.network,
+        config: {
+          description: DEEP_RESEARCH_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 300,
+          discoverable: true,
+          inputSchema: {
+            bodyType: "json" as const,
+            bodyFields: {
+              query: { type: "string", required: true, description: "Research question" },
+              maxSources: { type: "number", required: false, description: "1-6 sources" },
+            },
+          },
+          resource: `${config.publicBaseUrl}${DEEP_RESEARCH_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${SCRAPE_STRUCTURED_PATH}`]: {
+        price: SCRAPE_STRUCTURED_PRICE_USD,
+        network: config.network,
+        config: {
+          description: SCRAPE_STRUCTURED_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 300,
+          discoverable: true,
+          inputSchema: {
+            bodyType: "json" as const,
+            bodyFields: {
+              url: { type: "string", required: true, description: "Public https:// URL" },
+            },
+          },
+          resource: `${config.publicBaseUrl}${SCRAPE_STRUCTURED_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${DOMAIN_INTEL_PATH}`]: {
+        price: DOMAIN_INTEL_PRICE_USD,
+        network: config.network,
+        config: {
+          description: DOMAIN_INTEL_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 300,
+          discoverable: true,
+          inputSchema: {
+            bodyType: "json" as const,
+            bodyFields: {
+              domainOrUrl: { type: "string", required: true, description: "Domain or https:// URL" },
+            },
+          },
+          resource: `${config.publicBaseUrl}${DOMAIN_INTEL_PATH}` as `${string}://${string}`,
         },
       },
       ...Object.fromEntries(
@@ -8083,6 +8158,95 @@ ${entries}
       }
       res.status(200).json(out.data);
     } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // High-Ticket General AI Agent Services ($0.015-$0.05 USDC across 10 chains)
+  // ---------------------------------------------------------------------------
+  app.post(DEEP_RESEARCH_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = DeepResearchRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Deep Research request failed validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const result = await runDeepResearch({
+        input: parsed.data,
+        paymentNetwork: config.network,
+        payer,
+        paymentRail,
+        dnsLookup: options.dnsLookup,
+        fetchImpl: options.outboundFetch,
+      });
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post(SCRAPE_STRUCTURED_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = ScrapeStructuredRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Structured Scrape request failed validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const result = await runScrapeStructured({
+        input: parsed.data,
+        paymentNetwork: config.network,
+        payer,
+        paymentRail,
+        dnsLookup: options.dnsLookup,
+        fetchImpl: options.outboundFetch,
+      });
+      res.status(200).json(result);
+    } catch (err) {
+      if (err instanceof SsrfBlockedError) {
+        res.status(400).json({ error: "SSRF_BLOCKED", message: `${err.message}; payment was not settled.` });
+        return;
+      }
+      next(err);
+    }
+  });
+
+  app.post(DOMAIN_INTEL_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = DomainIntelRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Domain Intel request failed validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const result = await runDomainIntel({
+        input: parsed.data,
+        paymentNetwork: config.network,
+        payer,
+        paymentRail,
+        dnsLookup: options.dnsLookup,
+        fetchImpl: options.outboundFetch,
+      });
+      res.status(200).json(result);
+    } catch (err) {
+      if (err instanceof SsrfBlockedError) {
+        res.status(400).json({ error: "SSRF_BLOCKED", message: `${err.message}; payment was not settled.` });
+        return;
+      }
       next(err);
     }
   });

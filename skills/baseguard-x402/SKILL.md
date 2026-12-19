@@ -1,6 +1,6 @@
 ---
 name: baseguard-x402
-description: Pay-per-call security, OpenAI chat/completions, 10-chain RPC & market-risk APIs for AI agents across 9 EVM chains + Solana. 63 x402 v2 endpoints (10-chain direct USDC) + 42 Remote MCP tools, Paid-on-Proof, 26 deposit rails from $1.
+description: Pay-per-call AI & crypto APIs across 10 chains (9 EVM + Solana): OpenAI chat, deep-research, structured scrape, domain-intel, action-gate, 10-chain RPC & token security. 66 x402 v2 endpoints + 42 MCP tools, Paid-on-Proof.
 ---
 
 # BaseGuard v2.5.1 — Multi-Chain Security & Market-Risk Data for Agents

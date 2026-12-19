@@ -54,6 +54,17 @@ import {
   MULTICHAIN_RPC_PRICE_USD,
 } from "./competitor-suite.js";
 import {
+  DEEP_RESEARCH_DESCRIPTION,
+  DEEP_RESEARCH_PATH,
+  DEEP_RESEARCH_PRICE_USD,
+  DOMAIN_INTEL_DESCRIPTION,
+  DOMAIN_INTEL_PATH,
+  DOMAIN_INTEL_PRICE_USD,
+  SCRAPE_STRUCTURED_DESCRIPTION,
+  SCRAPE_STRUCTURED_PATH,
+  SCRAPE_STRUCTURED_PRICE_USD,
+} from "./general-agent-services.js";
+import {
   PERP_LIQUIDATION_RADAR_ATOMIC_USDC,
   PERP_LIQUIDATION_RADAR_PATH,
   PERP_LIQUIDATION_RADAR_PRICE_USD,
@@ -1337,6 +1348,87 @@ export function buildBazaarManifest(config: AppConfig) {
             chain: { type: "string", required: false, description: "base | ethereum | bsc | arbitrum | polygon | optimism | avalanche | monad | world | solana" },
             method: { type: "string", required: true, description: "Read-only JSON-RPC method (e.g. eth_blockNumber, eth_call, eth_getBalance, getBalance, getSlot)" },
             params: { type: "array", required: false, description: "JSON-RPC params array" },
+          },
+        },
+      },
+      {
+        resource: `${config.publicBaseUrl}${DEEP_RESEARCH_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description: DEEP_RESEARCH_DESCRIPTION,
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: DEEP_RESEARCH_PRICE_USD,
+          maxAmountRequired: "50000",
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: false, typicalLatencyMs: 2500, attestation: "ed25519" },
+        inputSchema: {
+          type: "http",
+          method: "POST",
+          bodyType: "json",
+          bodyFields: {
+            query: { type: "string", required: true, description: "Research question to investigate across live web sources" },
+            maxSources: { type: "number", required: false, description: "Number of sources to extract (1-6, default 4)" },
+            synthesize: { type: "boolean", required: false, description: "Include cited LLM synthesis (default true)" },
+          },
+        },
+      },
+      {
+        resource: `${config.publicBaseUrl}${SCRAPE_STRUCTURED_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description: SCRAPE_STRUCTURED_DESCRIPTION,
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: SCRAPE_STRUCTURED_PRICE_USD,
+          maxAmountRequired: "20000",
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 900, attestation: "ed25519" },
+        inputSchema: {
+          type: "http",
+          method: "POST",
+          bodyType: "json",
+          bodyFields: {
+            url: { type: "string", required: true, description: "Public https:// URL to scrape into structured JSON" },
+            maxChars: { type: "number", required: false, description: "Max clean content chars (default 8000)" },
+          },
+        },
+      },
+      {
+        resource: `${config.publicBaseUrl}${DOMAIN_INTEL_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description: DOMAIN_INTEL_DESCRIPTION,
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: DOMAIN_INTEL_PRICE_USD,
+          maxAmountRequired: "15000",
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 800, attestation: "ed25519" },
+        inputSchema: {
+          type: "http",
+          method: "POST",
+          bodyType: "json",
+          bodyFields: {
+            domainOrUrl: { type: "string", required: true, description: "Domain name or https:// URL to profile (DNS, SPF/DMARC, phishing & AI readiness)" },
           },
         },
       },
@@ -2991,6 +3083,63 @@ export function buildOpenApiSpec(config: AppConfig) {
           },
         },
       },
+      [DEEP_RESEARCH_PATH]: {
+        post: {
+          operationId: "deepResearch",
+          summary: "Multi-Source Live Web Research & Cited Synthesis ($0.05 USDC across 10 chains)",
+          description: DEEP_RESEARCH_DESCRIPTION,
+          tags: ["Search", "AI"],
+          "x-x402-pricing": {
+            priceUsd: DEEP_RESEARCH_PRICE_USD,
+            maxAmountRequired: "50000",
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          responses: {
+            "200": { description: "Cited multi-source research brief" },
+            "402": { description: "HTTP 402 Payment Required" },
+          },
+        },
+      },
+      [SCRAPE_STRUCTURED_PATH]: {
+        post: {
+          operationId: "scrapeStructured",
+          summary: "SSRF-Hardened Structured Web Scraper for AI & RAG ($0.02 USDC)",
+          description: SCRAPE_STRUCTURED_DESCRIPTION,
+          tags: ["Utility", "AI"],
+          "x-x402-pricing": {
+            priceUsd: SCRAPE_STRUCTURED_PRICE_USD,
+            maxAmountRequired: "20000",
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          responses: {
+            "200": { description: "Structured headings, links, metadata & clean markdown" },
+            "402": { description: "HTTP 402 Payment Required" },
+          },
+        },
+      },
+      [DOMAIN_INTEL_PATH]: {
+        post: {
+          operationId: "domainIntel",
+          summary: "Live Domain DNS, SPF/DMARC, Phishing & AI-Readiness Intel ($0.015 USDC)",
+          description: DOMAIN_INTEL_DESCRIPTION,
+          tags: ["Security", "Utility"],
+          "x-x402-pricing": {
+            priceUsd: DOMAIN_INTEL_PRICE_USD,
+            maxAmountRequired: "15000",
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          responses: {
+            "200": { description: "Domain DNS, email auth, phishing & AI discovery intelligence" },
+            "402": { description: "HTTP 402 Payment Required" },
+          },
+        },
+      },
       "/api/v1/public/crypto/price/BTC": {
         get: {
           operationId: "publicCryptoPrice",
@@ -3273,6 +3422,21 @@ export function buildWellKnownX402(config: AppConfig) {
       whenToUse: "USE WHEN an agent needs API-key-free read-only JSON-RPC calls (eth_call, eth_getBalance, getBalance, getSlot) across 10 chains ($0.002).",
       exampleRequest: { chain: "base", method: "eth_blockNumber", params: [] },
       exampleResponse: { service: "multichain-rpc", chain: "base", result: "0x..." },
+    },
+    [DEEP_RESEARCH_PATH]: {
+      whenToUse: "USE WHEN a research or analyst agent needs multi-source live web search, clean page extraction, prompt-injection screening, and a cited synthesis ($0.05).",
+      exampleRequest: { query: "x402 protocol multi-chain adoption 2026", maxSources: 4 },
+      exampleResponse: { service: "deep-research", sourceCount: 4, synthesis: "..." },
+    },
+    [SCRAPE_STRUCTURED_PATH]: {
+      whenToUse: "USE WHEN a RAG or browser agent needs structured headings, links, metadata, and clean markdown from a public web page ($0.02).",
+      exampleRequest: { url: `${config.publicBaseUrl}/docs`, maxChars: 8000 },
+      exampleResponse: { service: "scrape-structured", headings: [], links: [] },
+    },
+    [DOMAIN_INTEL_PATH]: {
+      whenToUse: "USE WHEN verifying a domain's DNS, SPF/DMARC email auth, phishing risk, and AI/x402/A2A agent-readiness endpoints ($0.015).",
+      exampleRequest: { domainOrUrl: "baseguard.xyz" },
+      exampleResponse: { service: "domain-intel", domain: "baseguard.xyz", agentReadiness: { x402Manifest: true } },
     },
     ...Object.fromEntries(
       UTILITY_AI_SPECS.map((spec) => [
