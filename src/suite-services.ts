@@ -1571,9 +1571,10 @@ export async function runUrlPhishingCheck(params: {
   priceUsd: string;
   payer: string | null;
   paymentRail: "x402-usdc" | "eth-tx" | "weth-tx";
+  dnsLookup?: DnsLookupFn;
 }) {
   const startedAt = Date.now();
-  const safeUrl = await assertSafePublicUrlWithDns(params.url);
+  const safeUrl = await assertSafePublicUrlWithDns(params.url, params.dnsLookup);
   const host = safeUrl.hostname.toLowerCase();
 
   let score = 0;
@@ -1617,14 +1618,18 @@ export async function runUrlPhishingCheck(params: {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 4_500);
   try {
-    const { res, finalUrl } = await safePublicFetch(safeUrl.toString(), {
-      method: "GET",
-      signal: controller.signal,
-      headers: {
-        Accept: "text/html,application/xhtml+xml,text/plain",
-        "User-Agent": "BaseGuard-PhishingShield/1.3",
+    const { res, finalUrl } = await safePublicFetch(
+      safeUrl.toString(),
+      {
+        method: "GET",
+        signal: controller.signal,
+        headers: {
+          Accept: "text/html,application/xhtml+xml,text/plain",
+          "User-Agent": "BaseGuard-PhishingShield/1.3",
+        },
       },
-    });
+      { dnsLookup: params.dnsLookup }
+    );
     reachable = true;
     httpStatus = res.status;
     finalUrlStr = finalUrl.toString();

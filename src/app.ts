@@ -214,12 +214,15 @@ import { registerWebhookEngine, type WebhookStore } from "./webhooks.js";
 import { SharedRedeemedTxStore, resolvePersistentFilePath } from "./storage.js";
 import {
   AgentWallStore,
+  WALL_RESERVATION_CLOCK_SKEW_MS,
   buildWallJson,
   buildWallLlmsSection,
+  formatExactUsd,
+  parseTipMicroUsd,
   renderWallHtml,
   validateWallClaimInput,
+  validateWallTipInput,
   wallPriceMicroUsdForSoldCount,
-  wallSignMessage,
 } from "./agent-wall.js";
 import type { PaymentLedger } from "./payment-ledger.js";
 import {
@@ -3080,6 +3083,7 @@ ${entries}
         soldTiles: agentWallStore.soldCount,
         goalUsd: 1000000,
         sponsored: true,
+        claim: "POST /api/v1/wall/precheck reserves a tile for 60 minutes with a unique exact USDC amount; pay it on Base from any wallet/exchange (no wallet connect, no signature), then POST /api/v1/wall/claim {reservationId, txHash}.",
         note: "Advertising tiles only; zero effect on risk scores, rankings or verification. Not counted in the 66 pay-per-call x402 APIs.",
       },
       discovery: {
@@ -3285,9 +3289,10 @@ ${entries}
 
 
   // ---- Agent Wall: 100,000 sponsored tiles, tiers sum to exactly $1,000,000.
-  // Advertising only; zero effect on scores/rankings. Claim checkout mirrors
-  // /report/purchase (USDC tx + payer signature), not an x402 paid API, so
-  // the 66 pay-per-call count is unchanged.
+  // Advertising only; zero effect on scores/rankings. Hash-only checkout:
+  // precheck reserves the tile with a unique exact amount, claim verifies
+  // that exact payment inside the reservation window. No wallet connect,
+  // no signature. Not an x402 paid API, so the 66 count is unchanged.
   const wallScreenUrl = async (url: string) => {
     try {
       const check = await runUrlPhishingCheck({
@@ -3296,6 +3301,7 @@ ${entries}
         priceUsd: "$0",
         payer: null,
         paymentRail: "x402-usdc",
+        dnsLookup: options.dnsLookup,
       });
       const hardFindings = check.findings.filter((f) =>
         /DRAINER|SEED_PHRASE|LOOKALIKE|PUNYCODE/.test(f)
@@ -3338,13 +3344,9 @@ ${entries}
       return;
     }
     const { input } = validation;
-    if (input.tileIndex !== null && agentWallStore.getTile(input.tileIndex)) {
-      res.status(409).json({ error: "TILE_TAKEN", message: `Tile #${input.tileIndex} is already sold. Pick another or omit tileIndex for auto-assign.` });
-      return;
-    }
-    const priceMicroUsd = wallPriceMicroUsdForSoldCount(agentWallStore.soldCount);
-    if (priceMicroUsd === null) {
-      res.status(409).json({ error: "WALL_SOLD_OUT", message: "All 100,000 Agent Wall tiles are sold." });
+    const tip = parseTipMicroUsd((req.body ?? {}).tipUsd, { required: false });
+    if (!tip.ok) {
+      res.status(400).json({ error: tip.code, message: tip.message });
       return;
     }
     const screen = await wallScreenUrl(input.url);
@@ -3356,85 +3358,135 @@ ${entries}
       });
       return;
     }
+    // Hash-only flow: reserve tile + tier price for 60 minutes with a
+    // unique exact payment amount. No wallet connect, no signature.
+    const created = await withWallClaimLock(async () =>
+      agentWallStore.createReservation({ ...input, tipMicroUsd: tip.tipMicroUsd })
+    );
+    if (!created.ok) {
+      const message =
+        created.reason === "WALL_SOLD_OUT"
+          ? "All 100,000 Agent Wall tiles are sold or reserved."
+          : created.reason === "TILE_TAKEN"
+            ? `Tile #${input.tileIndex} is already sold. Pick another or omit tileIndex for auto-assign.`
+            : `Tile #${input.tileIndex} is reserved by another buyer for up to 60 minutes. Pick another or omit tileIndex for auto-assign.`;
+      res.status(409).json({ error: created.reason, message });
+      return;
+    }
+    const r = created.reservation;
     res.json({
       ok: true,
       sponsored: true,
+      reservationId: r.id,
+      tileIndex: r.tileIndex,
       soldTiles: agentWallStore.soldCount,
-      priceMicroUsd,
-      priceUsd: priceMicroUsd / 1_000_000,
+      priceMicroUsd: r.priceMicroUsd,
+      priceUsd: r.priceMicroUsd / 1_000_000,
+      tipMicroUsd: r.tipMicroUsd,
+      tipUsd: r.tipMicroUsd / 1_000_000,
+      amountMicroUsd: r.amountMicroUsd,
+      amountUsdExact: formatExactUsd(r.amountMicroUsd),
+      tailMicroUsd: r.amountMicroUsd - r.priceMicroUsd - r.tipMicroUsd,
       payTo: config.payTo,
       usdcAddress: config.networkMeta.usdcAddress,
       network: "base",
       chainId: 8453,
-      eip681: `ethereum:${config.networkMeta.usdcAddress}@8453/transfer?address=${config.payTo}&uint256=${priceMicroUsd}`,
-      signMessageTemplate: wallSignMessage(input.name, input.url, "<txHash>"),
+      eip681: `ethereum:${config.networkMeta.usdcAddress}@8453/transfer?address=${config.payTo}&uint256=${r.amountMicroUsd}`,
+      expiresAt: r.expiresAt,
       screen,
-      note: "Pay the exact USDC amount on Base, sign signMessageTemplate with <txhash> replaced by your payment tx hash (EIP-191), then POST /api/v1/wall/claim. Price is set by sold-tile count at claim time; claim promptly after paying.",
+      note: "No wallet connect, no signature. Send the EXACT amountUsdExact USDC on Base from any wallet or exchange within 60 minutes — the unique tail binds the payment to your reservation. Then POST /api/v1/wall/claim with {reservationId, txHash}.",
     });
   });
 
-  app.post("/api/v1/wall/claim", async (req: Request, res: Response) => {
-    const validation = validateWallClaimInput((req.body ?? {}) as Record<string, unknown>);
-    const txHash = typeof req.body?.txHash === "string" ? req.body.txHash.trim() : "";
-    const signature = typeof req.body?.signature === "string" ? req.body.signature.trim() : "";
+  app.post("/api/v1/wall/tip/precheck", async (req: Request, res: Response) => {
+    const validation = validateWallTipInput((req.body ?? {}) as Record<string, unknown>);
     if (!validation.ok) {
       res.status(400).json({ error: validation.code, message: validation.message });
       return;
     }
-    if (!txHash || !signature) {
-      res.status(400).json({ error: "INVALID_REQUEST", message: "Provide txHash and payer signature. Run POST /api/v1/wall/precheck first." });
+    const { input } = validation;
+    if (input.url) {
+      const screen = await wallScreenUrl(input.url);
+      if (!screen.ok) {
+        res.status(422).json({
+          error: "URL_REJECTED",
+          message: "This URL failed the phishing/drainer screen and cannot be shown with a tip. Do not pay.",
+          screen,
+        });
+        return;
+      }
+    }
+    const created = await withWallClaimLock(async () => agentWallStore.createTipReservation(input));
+    const r = created.reservation;
+    res.json({
+      ok: true,
+      sponsored: true,
+      kind: "tip",
+      reservationId: r.id,
+      tipMicroUsd: r.tipMicroUsd,
+      tipUsd: r.tipMicroUsd / 1_000_000,
+      amountMicroUsd: r.amountMicroUsd,
+      amountUsdExact: formatExactUsd(r.amountMicroUsd),
+      tailMicroUsd: r.amountMicroUsd - r.tipMicroUsd,
+      payTo: config.payTo,
+      usdcAddress: config.networkMeta.usdcAddress,
+      network: "base",
+      chainId: 8453,
+      eip681: `ethereum:${config.networkMeta.usdcAddress}@8453/transfer?address=${config.payTo}&uint256=${r.amountMicroUsd}`,
+      expiresAt: r.expiresAt,
+      note: "No wallet connect, no signature. Send the EXACT amountUsdExact USDC on Base within 60 minutes, then POST /api/v1/wall/claim with {reservationId, txHash}. Tips are separate from the $1,000,000 tile math and have zero effect on scores or rankings.",
+    });
+  });
+
+  app.post("/api/v1/wall/claim", async (req: Request, res: Response) => {
+    const reservationId = typeof req.body?.reservationId === "string" ? req.body.reservationId.trim() : "";
+    const txHash = typeof req.body?.txHash === "string" ? req.body.txHash.trim() : "";
+    if (!reservationId || !txHash) {
+      res.status(400).json({
+        error: "INVALID_REQUEST",
+        message: "Provide reservationId and txHash. Run POST /api/v1/wall/precheck first to reserve a tile and get your exact amount.",
+      });
       return;
     }
-    const { input } = validation;
-
-    const verifyPayment = async (priceMicroUsd: number) => {
-      const verification = await verifyBaseUsdcDepositTx({ txHash, payTo: config.payTo, fetchImpl: options.outboundFetch });
-      if (!verification.ok) {
-        res.status(402).json({ error: verification.code, message: verification.message, payTo: config.payTo });
-        return null;
-      }
-      if (verification.depositedMicroUsd < priceMicroUsd) {
-        res.status(402).json({
-          error: "UNDERPAID",
-          message: `Tile costs $${priceMicroUsd / 1_000_000} USDC at the current tier; payment was below that. Email support@baseguard.xyz with the tx hash.`,
-        });
-        return null;
-      }
-      const sigCheck = await verifyPayerOwnershipSignature({
-        payer: verification.payer,
-        txHash,
-        signature,
-        message: wallSignMessage(input.name, input.url, txHash),
-      });
-      if (!sigCheck.ok) {
-        res.status(403).json({ error: sigCheck.code, message: sigCheck.message });
-        return null;
-      }
-      return { payer: verification.payer, depositedMicroUsd: verification.depositedMicroUsd };
-    };
 
     await withWallClaimLock(async () => {
       try {
-        // Idempotent replay: same tx already claimed a tile.
+        const reservation = agentWallStore.getReservation(reservationId);
+        if (!reservation) {
+          res.status(404).json({
+            error: "RESERVATION_NOT_FOUND",
+            message: "Unknown reservationId. Run POST /api/v1/wall/precheck to reserve a tile first; do not pay before reserving.",
+          });
+          return;
+        }
+
+        // Idempotent replay: same tx already claimed this tile/tip.
         const existing = agentWallStore.getByTxHash(txHash);
         if (existing) {
-          if (existing.name !== input.name || existing.url !== input.url) {
+          if (reservation.kind !== "tile" || existing.index !== reservation.tileIndex || existing.name !== reservation.name) {
             res.status(409).json({ error: "TX_BOUND_TO_OTHER_TILE", message: "This payment already claimed a different tile." });
             return;
-          }
-          const payment = await verifyPayment(existing.priceMicroUsd);
-          if (!payment) return;
-          if (!sharedRedeemedTxStore.isRedeemed(txHash)) {
-            sharedRedeemedTxStore.markRedeemed(txHash, "wall", payment.payer, {
-              amountMicroUsd: payment.depositedMicroUsd,
-              metadata: { tileIndex: existing.index, name: existing.name },
-            });
           }
           res.status(200).json({ ok: true, replayed: true, tile: existing, wall: `${config.publicBaseUrl}/wall` });
           return;
         }
+        const existingTip = agentWallStore.getTipByTxHash(txHash);
+        if (existingTip) {
+          if (reservation.kind !== "tip" || existingTip.name !== reservation.name) {
+            res.status(409).json({ error: "TX_BOUND_TO_OTHER_TILE", message: "This payment already recorded a different tip." });
+            return;
+          }
+          res.status(200).json({ ok: true, replayed: true, tip: existingTip, wall: `${config.publicBaseUrl}/wall` });
+          return;
+        }
+        if (reservation.status === "claimed") {
+          res.status(409).json({ error: "RESERVATION_ALREADY_CLAIMED", message: "This reservation was already claimed with a different tx hash." });
+          return;
+        }
 
-        const screen = await wallScreenUrl(input.url);
+        const screen = reservation.url
+          ? await wallScreenUrl(reservation.url)
+          : { ok: true, score: 0, verdict: "SAFE", findings: [] as string[] };
         if (!screen.ok) {
           res.status(422).json({
             error: "URL_REJECTED",
@@ -3443,23 +3495,14 @@ ${entries}
           });
           return;
         }
-
-        const priceMicroUsd = wallPriceMicroUsdForSoldCount(agentWallStore.soldCount);
-        if (priceMicroUsd === null) {
-          res.status(409).json({ error: "WALL_SOLD_OUT", message: "All 100,000 Agent Wall tiles are sold. Email support@baseguard.xyz with the tx hash for a refund review." });
-          return;
-        }
-        const tileIndex = input.tileIndex ?? agentWallStore.nextFreeIndex();
-        if (tileIndex === null) {
-          res.status(409).json({ error: "WALL_SOLD_OUT", message: "All 100,000 Agent Wall tiles are sold." });
-          return;
-        }
-        if (agentWallStore.getTile(tileIndex)) {
-          res.status(409).json({ error: "TILE_TAKEN", message: `Tile #${tileIndex} is already sold. Retry without tileIndex for auto-assign; your payment tx is not burned.` });
+        if (reservation.kind === "tile" && reservation.tileIndex !== null && agentWallStore.getTile(reservation.tileIndex)) {
+          res.status(409).json({ error: "TILE_TAKEN", message: "This tile was already sold. Email support@baseguard.xyz with the tx hash for a refund review." });
           return;
         }
 
-        const txLock = sharedRedeemedTxStore.tryAcquireTxLock(txHash, { purpose: "wall" });
+        const txLock = sharedRedeemedTxStore.tryAcquireTxLock(txHash, {
+          purpose: reservation.kind === "tip" ? "wall-tip" : "wall",
+        });
         if (!txLock.ok) {
           res.status(409).json({ error: txLock.reason === "IN_PROGRESS" ? "TX_ALREADY_IN_PROGRESS" : "TX_ALREADY_REDEEMED", message: "This payment has already been redeemed or is being verified." });
           return;
@@ -3469,28 +3512,116 @@ ${entries}
             res.status(409).json({ error: "TX_ALREADY_REDEEMED", message: "This payment has already been redeemed." });
             return;
           }
-          const payment = await verifyPayment(priceMicroUsd);
-          if (!payment) return;
+          const verification = await verifyBaseUsdcDepositTx({
+            txHash,
+            payTo: config.payTo,
+            fetchImpl: options.outboundFetch,
+          });
+          if (!verification.ok) {
+            res.status(402).json({ error: verification.code, message: verification.message, payTo: config.payTo });
+            return;
+          }
+          if (verification.depositedMicroUsd !== reservation.amountMicroUsd) {
+            res.status(402).json({
+              error: "AMOUNT_MISMATCH",
+              message: `This reservation requires exactly ${formatExactUsd(reservation.amountMicroUsd)} USDC (${reservation.kind === "tip" ? "tip" : "tile price" + (reservation.tipMicroUsd > 0 ? " + tip" : "")} + unique tail); the tx paid ${formatExactUsd(verification.depositedMicroUsd)} USDC. The exact amount is how we bind the payment to you without a wallet signature. Email support@baseguard.xyz with the tx hash if you paid the wrong amount.`,
+            });
+            return;
+          }
+          const blockMs = (verification.blockTimestamp ?? 0) * 1000;
+          const windowStart = Date.parse(reservation.createdAt) - WALL_RESERVATION_CLOCK_SKEW_MS;
+          const windowEnd = Date.parse(reservation.expiresAt) + WALL_RESERVATION_CLOCK_SKEW_MS;
+          if (!verification.blockTimestamp || blockMs < windowStart || blockMs > windowEnd) {
+            res.status(402).json({
+              error: "PAYMENT_OUTSIDE_RESERVATION_WINDOW",
+              message: "The payment block time is outside this reservation's 60-minute window. Reserve again for a fresh exact amount, or email support@baseguard.xyz with the tx hash.",
+            });
+            return;
+          }
+
+          if (reservation.kind === "tip") {
+            const recorded = agentWallStore.recordTip({
+              name: reservation.name,
+              message: reservation.message,
+              url: reservation.url || null,
+              tipMicroUsd: reservation.tipMicroUsd,
+              payer: verification.payer,
+              txHash,
+            });
+            if (!recorded.ok) {
+              res.status(409).json({ error: recorded.reason, message: "Payment already used." });
+              return;
+            }
+            agentWallStore.markReservationClaimed(reservation.id, txHash);
+            const settledTip = sharedRedeemedTxStore.markRedeemed(txHash, "wall-tip", verification.payer, {
+              amountMicroUsd: verification.depositedMicroUsd,
+              metadata: { name: reservation.name, tipMicroUsd: reservation.tipMicroUsd, ref: extractAttributionSource(req) },
+            });
+            if (!settledTip && !sharedRedeemedTxStore.isRedeemed(txHash)) {
+              res.status(502).json({ error: "WALL_SETTLE_FAILED", message: "Tip stored but settlement failed; retry the same request." });
+              return;
+            }
+            funnelTracker.track("agent_wall_claim", extractAttributionSource(req), "/wall");
+            res.status(201).json({
+              ok: true,
+              tip: recorded.tip,
+              totalTipsUsd: agentWallStore.totalTipsMicroUsd / 1_000_000,
+              wall: `${config.publicBaseUrl}/wall`,
+              wallJson: `${config.publicBaseUrl}/api/v1/wall.json`,
+            });
+            return;
+          }
 
           // Persist tile BEFORE settling the ledger claim (report pattern):
           // a crash in between replays from the stored tile.
           const claimed = agentWallStore.claimTile({
-            index: tileIndex,
-            name: input.name,
-            url: input.url,
-            tagline: input.tagline,
-            logoUrl: input.logoUrl,
-            payer: payment.payer,
+            index: reservation.tileIndex as number,
+            name: reservation.name,
+            url: reservation.url,
+            tagline: reservation.tagline,
+            logoUrl: reservation.logoUrl,
+            payer: verification.payer,
             txHash,
-            priceMicroUsd,
+            priceMicroUsd: reservation.priceMicroUsd,
+            tipMicroUsd: reservation.tipMicroUsd,
           });
           if (!claimed.ok) {
             res.status(409).json({ error: claimed.reason, message: "Tile or payment already used." });
             return;
           }
-          const settled = sharedRedeemedTxStore.markRedeemed(txHash, "wall", payment.payer, {
-            amountMicroUsd: payment.depositedMicroUsd,
-            metadata: { tileIndex, name: input.name, ref: extractAttributionSource(req) },
+          agentWallStore.markReservationClaimed(reservation.id, txHash);
+          const settled = sharedRedeemedTxStore.markRedeemed(txHash, "wall", verification.payer, {
+            amountMicroUsd: verification.depositedMicroUsd,
+            metadata: {
+              tileIndex: reservation.tileIndex,
+              name: reservation.name,
+              tipMicroUsd: reservation.tipMicroUsd,
+              ref: extractAttributionSource(req),
+            },
+            ...(reservation.tipMicroUsd > 0
+              ? {
+                  entries: [
+                    {
+                      account: "asset:base_usdc",
+                      direction: "DEBIT" as const,
+                      amountMicroUsd: verification.depositedMicroUsd,
+                      note: `wall settlement (${txHash.toLowerCase()})`,
+                    },
+                    {
+                      account: "revenue:agent_wall",
+                      direction: "CREDIT" as const,
+                      amountMicroUsd: verification.depositedMicroUsd - reservation.tipMicroUsd,
+                      note: `wall tile beneficiary (${verification.payer})`,
+                    },
+                    {
+                      account: "revenue:agent_wall_tips",
+                      direction: "CREDIT" as const,
+                      amountMicroUsd: reservation.tipMicroUsd,
+                      note: `wall tip beneficiary (${verification.payer})`,
+                    },
+                  ],
+                }
+              : {}),
           });
           if (!settled && !sharedRedeemedTxStore.isRedeemed(txHash)) {
             res.status(502).json({ error: "WALL_SETTLE_FAILED", message: "Tile stored but settlement failed; retry the same request to receive it." });
@@ -3502,6 +3633,7 @@ ${entries}
             tile: claimed.tile,
             soldTiles: agentWallStore.soldCount,
             collectedUsd: agentWallStore.collectedMicroUsd / 1_000_000,
+            totalTipsUsd: agentWallStore.totalTipsMicroUsd / 1_000_000,
             wall: `${config.publicBaseUrl}/wall`,
             wallJson: `${config.publicBaseUrl}/api/v1/wall.json`,
           });
