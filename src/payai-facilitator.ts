@@ -75,6 +75,8 @@ export const PAYAI_SECONDARY_NETWORKS: readonly PayAiNetworkSpec[] = [
     eip712Extra: { name: "USD Coin", version: "2" },
   },
   {
+    // BSC Binance-Peg USDC (18 dec) does not implement EIP-3009 transferWithAuthorization;
+    // PayAI settles eip155:56 via Permit2 (verified live against facilitator.payai.network/verify).
     caip2: "eip155:56",
     aliases: ["bsc", "bnb", "eip155:56"],
     chainSlug: "bsc",
@@ -83,6 +85,7 @@ export const PAYAI_SECONDARY_NETWORKS: readonly PayAiNetworkSpec[] = [
     decimals: 18,
     isSolana: false,
     facilitator: "payai",
+    assetTransferMethod: "permit2",
     eip712Extra: { name: "USD Coin", version: "2" },
   },
   {
