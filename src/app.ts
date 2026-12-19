@@ -109,6 +109,14 @@ import {
   runMcpSecurityEval,
 } from "./mcp-eval.js";
 import {
+  LIST_REQUESTED_SERVICES_PATH,
+  REQUEST_SERVICE_PATH,
+  SERVICE_REQUESTS_PAGE_PATH,
+  ServiceRequestInputSchema,
+  ServiceRequestStore,
+  renderServiceRequestsPageHtml,
+} from "./service-requests.js";
+import {
   ACTION_GATE_DESCRIPTION,
   ACTION_GATE_PATH,
   ACTION_GATE_PRICE_USD,
@@ -710,6 +718,13 @@ export function createApp(options: CreateAppOptions): {
     (methodUpper === "POST" || (methodUpper === "GET" && paidGetPaths.has(normalizedPath))) &&
     normalizedPath in paidMicroUsdcMap;
   const utilityAiSpecByPath = new Map(UTILITY_AI_SPECS.map((s) => [s.path, s]));
+  const serviceRequestStore = new ServiceRequestStore(
+    resolvePersistentFilePath(
+      process.env.SERVICE_REQUESTS_STATE_PATH,
+      "service-requests.json",
+      dataDir
+    )
+  );
   const sharedRedeemedTxStore =
     options.sharedRedeemedTxStore ??
     (options.paymentLedger
@@ -8138,6 +8153,50 @@ ${entries}
 
   app.get("/api/v1/public/chains", (_req: Request, res: Response) => {
     res.status(200).json(buildPublicChainsDirectory(config.publicBaseUrl));
+  });
+
+  // ---------------------------------------------------------------------------
+  // Agent Service-on-Demand (POST /api/v1/request-service, GET /api/v1/requested-services, GET /requests)
+  // ---------------------------------------------------------------------------
+  app.post(REQUEST_SERVICE_PATH, (req: Request, res: Response) => {
+    const parsed = ServiceRequestInputSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({
+        error: "INVALID_SERVICE_REQUEST",
+        message: "Provide title (4-120 chars), description (10-1000 chars), optional chain, category, maxPriceUsd, callerWallet.",
+        issues: parsed.error.issues,
+      });
+      return;
+    }
+    const { record, deduplicated } = serviceRequestStore.submit(parsed.data);
+    res.status(deduplicated ? 200 : 201).json({
+      ok: true,
+      deduplicated,
+      message: deduplicated
+        ? "Existing matching request upvoted; priority increased."
+        : "Agent capability request recorded on BaseGuard Service-on-Demand board.",
+      boardUrl: `${config.publicBaseUrl}${SERVICE_REQUESTS_PAGE_PATH}`,
+      record,
+    });
+  });
+
+  app.get(LIST_REQUESTED_SERVICES_PATH, (req: Request, res: Response) => {
+    const rawLimit = Number(req.query.limit ?? 50);
+    const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(200, Math.floor(rawLimit))) : 50;
+    res.status(200).json({
+      schemaVersion: "1.0.0",
+      total: serviceRequestStore.count(),
+      submitEndpoint: `${config.publicBaseUrl}${REQUEST_SERVICE_PATH}`,
+      boardUrl: `${config.publicBaseUrl}${SERVICE_REQUESTS_PAGE_PATH}`,
+      requests: serviceRequestStore.list(limit),
+    });
+  });
+
+  app.get(SERVICE_REQUESTS_PAGE_PATH, (_req: Request, res: Response) => {
+    res
+      .status(200)
+      .type("text/html; charset=utf-8")
+      .send(renderServiceRequestsPageHtml(config.publicBaseUrl, serviceRequestStore.list(100)));
   });
 
   // Feature-flagged MoR Card Checkout (disabled by default: CARD_CHECKOUT_ENABLED=false)

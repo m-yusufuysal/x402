@@ -3346,6 +3346,11 @@ export function buildWellKnownX402(config: AppConfig) {
       recentFeed: `${config.publicBaseUrl}/feed/recent`,
       apiCatalog: `${config.publicBaseUrl}/.well-known/api-catalog`,
       ledger: `${config.publicBaseUrl}/api/v1/ledger`,
+      serviceRequests: {
+        submit: `${config.publicBaseUrl}/api/v1/request-service`,
+        list: `${config.publicBaseUrl}/api/v1/requested-services`,
+        board: `${config.publicBaseUrl}/requests`,
+      },
     },
   };
 }
