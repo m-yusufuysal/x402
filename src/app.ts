@@ -3369,7 +3369,7 @@ ${entries}
       eip681: `ethereum:${config.networkMeta.usdcAddress}@8453/transfer?address=${config.payTo}&uint256=${priceMicroUsd}`,
       signMessageTemplate: wallSignMessage(input.name, input.url, "<txHash>"),
       screen,
-      note: "Pay the exact USDC amount on Base, sign signMessageTemplate with <txHash> replaced by your payment tx hash (EIP-191), then POST /api/v1/wall/claim. Price is set by sold-tile count at claim time; claim promptly after paying.",
+      note: "Pay the exact USDC amount on Base, sign signMessageTemplate with <txhash> replaced by your payment tx hash (EIP-191), then POST /api/v1/wall/claim. Price is set by sold-tile count at claim time; claim promptly after paying.",
     });
   });
 
