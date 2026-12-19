@@ -16,6 +16,21 @@ export const CATALOG_PAYMENT_CAIP2 = "eip155:8453" as const;
 export const CATALOG_PROTOCOL = "x402 v2" as const;
 
 /**
+ * Single human price ladder (2026-12-19 max upgrade). Every human-facing
+ * surface derives from this: Lite $0 -> Snapshot $29 -> Signed Report
+ * $79 (hero) -> Due Diligence $249 -> Partner API $199/mo or 30-50%
+ * revenue share. The $79 Verified Snapshot is the same hero price point
+ * applied to seller-revenue verification, not a second ladder.
+ */
+export const PRICE_LADDER = Object.freeze([
+  { id: "lite", label: "Lite preview", priceUsd: 0, note: "Free headline verdict + top reasons" },
+  { id: "snapshot", label: "Snapshot", priceUsd: 29, note: "Full token-risk audit, instant JSON" },
+  { id: "signed", label: "Signed Report", priceUsd: 79, note: "Deep audit + Ed25519-signed attestation (hero)" },
+  { id: "due-diligence", label: "Due Diligence", priceUsd: 249, note: "Signed deep-dive for buyers, partners, marketplaces" },
+  { id: "partner-api", label: "Partner API", priceUsd: 199, note: "Per month, or 30-50% revenue share instead" },
+] as const);
+
+/**
  * Canonical default USD price string for every paid `/api/v1/...` route.
  * Matches `paidRoutePriceMap` / `paidMicroUsdcMap` in `src/app.ts` with 0 drift.
  */

@@ -12,7 +12,13 @@ export type FunnelEventName =
   | "facade_view"
   | "inbound_check"
   | "seller_scorecard_view"
-  | "verified_page_view";
+  | "verified_page_view"
+  | "report_preview"
+  | "report_checkout_start"
+  | "audit_mcp_view"
+  | "brand_watch_view"
+  | "telegram_view"
+  | "x_view";
 
 export interface FunnelCounters {
   page_view: number;
@@ -25,6 +31,12 @@ export interface FunnelCounters {
   inbound_check: number;
   seller_scorecard_view: number;
   verified_page_view: number;
+  report_preview: number;
+  report_checkout_start: number;
+  audit_mcp_view: number;
+  brand_watch_view: number;
+  telegram_view: number;
+  x_view: number;
 }
 
 interface PersistedFunnelState {
@@ -46,6 +58,12 @@ function emptyCounters(): FunnelCounters {
     inbound_check: 0,
     seller_scorecard_view: 0,
     verified_page_view: 0,
+    report_preview: 0,
+    report_checkout_start: 0,
+    audit_mcp_view: 0,
+    brand_watch_view: 0,
+    telegram_view: 0,
+    x_view: 0,
   };
 }
 
@@ -143,6 +161,12 @@ export class FunnelTracker {
         inbound_check: Number(parsed.totals.inbound_check) || 0,
         seller_scorecard_view: Number(parsed.totals.seller_scorecard_view) || 0,
         verified_page_view: Number(parsed.totals.verified_page_view) || 0,
+        report_preview: Number(parsed.totals.report_preview) || 0,
+        report_checkout_start: Number(parsed.totals.report_checkout_start) || 0,
+        audit_mcp_view: Number(parsed.totals.audit_mcp_view) || 0,
+        brand_watch_view: Number(parsed.totals.brand_watch_view) || 0,
+        telegram_view: Number(parsed.totals.telegram_view) || 0,
+        x_view: Number(parsed.totals.x_view) || 0,
       };
     }
     if (parsed.bySource && typeof parsed.bySource === "object") {
@@ -160,6 +184,12 @@ export class FunnelTracker {
             inbound_check: Number(counts.inbound_check) || 0,
             seller_scorecard_view: Number(counts.seller_scorecard_view) || 0,
             verified_page_view: Number(counts.verified_page_view) || 0,
+            report_preview: Number(counts.report_preview) || 0,
+            report_checkout_start: Number(counts.report_checkout_start) || 0,
+            audit_mcp_view: Number(counts.audit_mcp_view) || 0,
+            brand_watch_view: Number(counts.brand_watch_view) || 0,
+            telegram_view: Number(counts.telegram_view) || 0,
+            x_view: Number(counts.x_view) || 0,
           };
         }
       }
