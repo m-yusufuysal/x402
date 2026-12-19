@@ -3755,7 +3755,7 @@ ${entries}
     const cached = sellerScorecardCache.get(key);
     if (cached && Date.now() - cached.at < 3_600_000) return cached.card;
     const { fromBlock, toBlock, payments } = await fetchSellerPayments({
-      seller: address, windowDays: days, fetchImpl: options.outboundFetch,
+      seller: address, windowDays: days, fetchImpl: options.outboundFetch, rpcUrl: config.rpcUrl,
     });
     const card = buildSellerScorecard({
       seller: address, windowDays: days, fromBlock, toBlock, payments,
