@@ -1105,17 +1105,104 @@ export async function runCleanExtract(params: {
 // ============================================================================
 export async function runWalletAlphaProfile(params: {
   address: string;
-  network: SupportedEvmChain;
+  network: SupportedEvmChain | "solana";
   paymentNetwork: SupportedBaseNetwork;
   priceUsd: string;
   payer: string | null;
   paymentRail: "x402-usdc" | "eth-tx" | "weth-tx";
   rpcUrl?: string;
+  fetchImpl?: typeof fetch;
 }) {
   const startedAt = Date.now();
+  if (params.network === "solana") {
+    const fetcher = params.fetchImpl ?? fetch;
+    const solAddr = params.address.trim();
+    const solRpc = "https://api.mainnet-beta.solana.com";
+    const rpcCall = async (method: string, rpcParams: unknown[]) => {
+      const r = await fetcher(solRpc, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: rpcParams }),
+        signal: AbortSignal.timeout(6_000),
+      });
+      if (!r.ok) return null;
+      const j = (await r.json()) as { result?: unknown };
+      return j.result ?? null;
+    };
+    const [balRes, usdcRes, sigsRes, compliance] = await Promise.all([
+      rpcCall("getBalance", [solAddr]).catch(() => null),
+      rpcCall("getTokenAccountsByOwner", [
+        solAddr,
+        { mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" },
+        { encoding: "jsonParsed" },
+      ]).catch(() => null),
+      rpcCall("getSignaturesForAddress", [solAddr, { limit: 100 }]).catch(() => null),
+      fetchWalletComplianceIntel(solAddr, 0).catch(() => ({ isSanctioned: false, riskFlags: [] as string[] })),
+    ]);
+    const solNum = Number((balRes as { value?: number } | null)?.value ?? 0) / 1e9;
+    const usdcAccts = ((usdcRes as { value?: Array<{ account?: { data?: { parsed?: { info?: { tokenAmount?: { uiAmount?: number } } } } } }> } | null)?.value ?? []);
+    const usdcNum = usdcAccts.reduce((s, a) => s + Number(a.account?.data?.parsed?.info?.tokenAmount?.uiAmount ?? 0), 0);
+    const recentTxCount = Array.isArray(sigsRes) ? sigsRes.length : 0;
+
+    let walletTier: "ILLICIT_FLAGGED" | "WHALE" | "ACTIVE_TRADER" | "SMART_ACCOUNT" | "FRESH_WALLET" | "STANDARD";
+    if (compliance.isSanctioned || compliance.riskFlags.length > 0) {
+      walletTier = "ILLICIT_FLAGGED";
+    } else if (solNum >= 100 || usdcNum >= 25_000) {
+      walletTier = "WHALE";
+    } else if (recentTxCount >= 50) {
+      walletTier = "ACTIVE_TRADER";
+    } else if (recentTxCount < 10) {
+      walletTier = "FRESH_WALLET";
+    } else {
+      walletTier = "STANDARD";
+    }
+
+    const corePayload = {
+      tier: "wallet-alpha-profile" as const,
+      target: {
+        address: solAddr,
+        chain: "solana" as const,
+        chainId: null,
+        accountType: "SOLANA_ACCOUNT",
+      },
+      profile: {
+        walletTier,
+        nativeBalance: solNum.toFixed(6),
+        nativeSymbol: "SOL",
+        ethBalance: "0.000000",
+        usdcBalance: usdcNum.toFixed(2),
+        outboundTxNonce: recentTxCount,
+        isSanctioned: compliance.isSanctioned,
+        riskFlags: compliance.riskFlags,
+      },
+    };
+    const payloadHash = sha256Payload(corePayload);
+    return {
+      schemaVersion: "1.0.0" as const,
+      deterministic: true as const,
+      ...corePayload,
+      attestation: { algorithm: "sha256" as const, payloadHash, auditedAt: new Date().toISOString() },
+      ownerJustification: {
+        costUsd: params.priceUsd,
+        protectedAgainst: ["copy-trading-sybil-wallets", "sanctioned-counterparties"],
+        humanReadableReason: `Paid ${params.priceUsd} to profile Solana wallet ${solAddr.slice(0, 10)}... (tier: ${walletTier}, recentTxs: ${recentTxCount}, SOL: ${solNum.toFixed(3)}, USDC: $${usdcNum.toFixed(2)}).`,
+        attestationRef: payloadHash,
+      },
+      billing: {
+        protocol: "x402" as const,
+        paymentRail: params.paymentRail,
+        network: params.paymentNetwork,
+        costUsd: params.priceUsd,
+        latencyMs: Date.now() - startedAt,
+        payer: params.payer,
+      },
+    };
+  }
+
   const checksummed = getAddress(params.address);
   const netMeta = EVM_CHAIN_CONFIGS[params.network];
   const client = makeClient(params.network, params.rpcUrl);
+  const usdcDecimals = params.network === "bsc" ? 18 : 6;
 
   const [ethBal, nonce, code, usdcBal, compliance] = await Promise.all([
     client.getBalance({ address: checksummed }).catch(() => 0n),
@@ -1133,7 +1220,7 @@ export async function runWalletAlphaProfile(params: {
   ]);
 
   const ethNum = Number(formatEther(ethBal));
-  const usdcNum = Number(formatUnits(usdcBal, 6));
+  const usdcNum = Number(formatUnits(usdcBal, usdcDecimals));
   const isSmartContract = Boolean(code && code !== "0x");
 
   let walletTier: "ILLICIT_FLAGGED" | "WHALE" | "ACTIVE_TRADER" | "SMART_ACCOUNT" | "FRESH_WALLET" | "STANDARD";
@@ -2481,9 +2568,9 @@ interface InternalMarketPair {
 }
 
 async function fetchBaseMarketPairs(
-  checksummed: Address,
+  tokenAddress: string,
   fetcher: typeof fetch,
-  chain: SupportedEvmChain = "base"
+  chain: SupportedEvmChain | "solana" = "base"
 ): Promise<{
   pairs: InternalMarketPair[];
   symbol: string;
@@ -2492,19 +2579,21 @@ async function fetchBaseMarketPairs(
   totalLiquidityUsd: number;
   volume24hUsd: number;
 }> {
-  const chainCfg = EVM_CHAIN_CONFIGS[chain];
+  const isSolana = chain === "solana";
+  const chainCfg = isSolana ? null : EVM_CHAIN_CONFIGS[chain];
+  const dexSlug = isSolana ? "solana" : chainCfg!.dexScreenerSlug;
   const pairs: InternalMarketPair[] = [];
   let symbol = "TOKEN";
-  let name = `${chainCfg.displayName} Token`;
+  let name = isSolana ? "Solana Token" : `${chainCfg!.displayName} Token`;
   let priceUsd: number | null = null;
   let totalLiquidityUsd = 0;
   let volume24hUsd = 0;
 
-  // Source 1: Primary Base DEX market aggregator
+  // Source 1: Primary Multi-Chain DEX market aggregator
   const primaryController = new AbortController();
   const primaryTimer = setTimeout(() => primaryController.abort(), 3_500);
   try {
-    const res = await fetcher(`https://api.dexscreener.com/latest/dex/tokens/${checksummed}`, {
+    const res = await fetcher(`https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(tokenAddress)}`, {
       signal: primaryController.signal,
       headers: { Accept: "application/json" },
     });
@@ -2528,7 +2617,7 @@ async function fetchBaseMarketPairs(
         }>;
       };
       const basePairs = (data.pairs ?? []).filter(
-        (p) => p.chainId?.toLowerCase() === chainCfg.dexScreenerSlug
+        (p) => p.chainId?.toLowerCase() === dexSlug
       );
       basePairs.sort((a, b) => Number(b.liquidity?.usd ?? 0) - Number(a.liquidity?.usd ?? 0));
       for (const p of basePairs) {
@@ -2562,7 +2651,7 @@ async function fetchBaseMarketPairs(
       if (pairs.length > 0) {
         const primaryPair =
           pairs.find(
-            (p) => !p.baseTokenAddress || p.baseTokenAddress.toLowerCase() === checksummed.toLowerCase()
+            (p) => !p.baseTokenAddress || p.baseTokenAddress.toLowerCase() === tokenAddress.toLowerCase()
           ) ?? pairs[0];
         symbol = primaryPair.symbol;
         name = primaryPair.name;
@@ -2575,13 +2664,15 @@ async function fetchBaseMarketPairs(
     clearTimeout(primaryTimer);
   }
 
-  // Source 2: Secondary EVM token market feed fallback
+  // Source 2: Secondary Multi-Chain token market feed fallback
   if (pairs.length === 0) {
     const backupController = new AbortController();
     const backupTimer = setTimeout(() => backupController.abort(), 3_500);
+    const geckoSlug = isSolana ? "solana" : chainCfg!.geckoTerminalSlug;
+    const geckoToken = isSolana ? tokenAddress : tokenAddress.toLowerCase();
     try {
       const backupRes = await fetcher(
-        `https://api.geckoterminal.com/api/v2/networks/${chainCfg.geckoTerminalSlug}/tokens/${checksummed.toLowerCase()}`,
+        `https://api.geckoterminal.com/api/v2/networks/${geckoSlug}/tokens/${encodeURIComponent(geckoToken)}`,
         {
           signal: backupController.signal,
           headers: { Accept: "application/json" },
@@ -2833,7 +2924,7 @@ export async function runBasenameResolve(params: {
 export async function runDexLiquidityQuote(params: {
   tokenAddress: string;
   tradeSizeUsd: number;
-  network: SupportedEvmChain;
+  network: SupportedEvmChain | "solana";
   paymentNetwork: SupportedBaseNetwork;
   priceUsd: string;
   payer: string | null;
@@ -2842,9 +2933,10 @@ export async function runDexLiquidityQuote(params: {
 }) {
   const startedAt = Date.now();
   const fetcher = params.fetchImpl ?? fetch;
-  const checksummed = getAddress(params.tokenAddress);
-  const netMeta = EVM_CHAIN_CONFIGS[params.network];
-  const cacheKey = `dexquote:${params.network}:${checksummed.toLowerCase()}:${params.tradeSizeUsd}`;
+  const isSolana = params.network === "solana";
+  const normalizedAddr = isSolana ? params.tokenAddress.trim() : getAddress(params.tokenAddress);
+  const netMeta = params.network === "solana" ? null : EVM_CHAIN_CONFIGS[params.network];
+  const cacheKey = `dexquote:${params.network}:${isSolana ? normalizedAddr : normalizedAddr.toLowerCase()}:${params.tradeSizeUsd}`;
 
   const cached = hotCacheGet<{ corePayload: any; payloadHash: string }>(cacheKey);
   if (cached) {
@@ -2877,11 +2969,11 @@ export async function runDexLiquidityQuote(params: {
     };
   }
 
-  const marketData = await fetchBaseMarketPairs(checksummed, fetcher, params.network);
+  const marketData = await fetchBaseMarketPairs(normalizedAddr, fetcher, params.network);
   if (marketData.pairs.length === 0 || marketData.totalLiquidityUsd <= 0 || marketData.priceUsd === null) {
     throw new UpstreamDataUnavailableError(
       "dex-liquidity-quote",
-      "Live Base DEX pool liquidity data is currently unavailable for the requested token; payment was not settled."
+      `Live ${params.network} DEX pool liquidity data is currently unavailable for the requested token; payment was not settled.`
     );
   }
 
@@ -2912,11 +3004,11 @@ export async function runDexLiquidityQuote(params: {
   const corePayload = {
     tier: "dex-liquidity-quote" as const,
     target: {
-      tokenAddress: checksummed,
+      tokenAddress: normalizedAddr,
       symbol: marketData.symbol,
       name: marketData.name,
       chain: params.network,
-      chainId: netMeta.chainId,
+      chainId: netMeta ? netMeta.chainId : null,
     },
     tradeSizeUsd: params.tradeSizeUsd,
     priceUsd: marketData.priceUsd,
@@ -2966,7 +3058,7 @@ export async function runDexLiquidityQuote(params: {
 // ============================================================================
 export async function runWhaleFlowSignal(params: {
   tokenAddress: string;
-  network: SupportedEvmChain;
+  network: SupportedEvmChain | "solana";
   paymentNetwork: SupportedBaseNetwork;
   priceUsd: string;
   payer: string | null;
@@ -2975,9 +3067,10 @@ export async function runWhaleFlowSignal(params: {
 }) {
   const startedAt = Date.now();
   const fetcher = params.fetchImpl ?? fetch;
-  const checksummed = getAddress(params.tokenAddress);
-  const netMeta = EVM_CHAIN_CONFIGS[params.network];
-  const cacheKey = `whaleflow:${params.network}:${checksummed.toLowerCase()}`;
+  const isSolana = params.network === "solana";
+  const normalizedAddr = isSolana ? params.tokenAddress.trim() : getAddress(params.tokenAddress);
+  const netMeta = params.network === "solana" ? null : EVM_CHAIN_CONFIGS[params.network];
+  const cacheKey = `whaleflow:${params.network}:${isSolana ? normalizedAddr : normalizedAddr.toLowerCase()}`;
 
   const cached = hotCacheGet<{ corePayload: any; payloadHash: string }>(cacheKey);
   if (cached) {
@@ -3010,11 +3103,11 @@ export async function runWhaleFlowSignal(params: {
     };
   }
 
-  const marketData = await fetchBaseMarketPairs(checksummed, fetcher, params.network);
+  const marketData = await fetchBaseMarketPairs(normalizedAddr, fetcher, params.network);
   if (marketData.pairs.length === 0 || marketData.priceUsd === null) {
     throw new UpstreamDataUnavailableError(
       "whale-flow-signal",
-      "Live Base market order-flow telemetry is currently unavailable for the requested token; payment was not settled."
+      `Live ${params.network} market order-flow telemetry is currently unavailable for the requested token; payment was not settled.`
     );
   }
 
@@ -3108,11 +3201,11 @@ export async function runWhaleFlowSignal(params: {
   const corePayload = {
     tier: "whale-flow-signal" as const,
     target: {
-      tokenAddress: checksummed,
+      tokenAddress: normalizedAddr,
       symbol: marketData.symbol,
       name: marketData.name,
       chain: params.network,
-      chainId: netMeta.chainId,
+      chainId: netMeta ? netMeta.chainId : null,
     },
     signal,
     whaleActivityScore,

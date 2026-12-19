@@ -26,14 +26,14 @@ Support: support@baseguard.xyz
 
 ---
 
-BaseGuard **v2.5.1** exposes **59 pay-per-request endpoints** (`$0.001–$0.25 USDC`) and **42 Remote MCP tools** (all annotated with `title`, `annotations`, and `outputSchema`). Coverage spans **8 chains** (**7 EVM mainnets**: Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche + **Solana**), with pay-per-call `HTTP 402` (`x402 v2` direct USDC settlement across **6 networks**: Base via Coinbase CDP + Solana, Polygon, Arbitrum, Avalanche, and BSC via PayAI), **22 multi-chain deposit rails** for prepaid API keys (USDC, USDT, ETH, BNB, POL, AVAX, SOL starting at `$1`), or Apify Store — with **Paid-on-Proof HTTP 503** (`chargeOnError: false` — `$0` settled on upstream errors) and **RFC 8785 JCS + Ed25519** signed receipts.
+BaseGuard **v2.5.1** exposes **59 pay-per-request endpoints** (`$0.001–$0.25 USDC`) and **42 Remote MCP tools** (all annotated with `title`, `annotations`, and `outputSchema`). Coverage spans **10 chains** (**9 EVM mainnets**: Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Monad, World Chain + **Solana**), with pay-per-call `HTTP 402` (`x402 v2` direct USDC settlement across **10 networks** via 4 facilitators: Coinbase CDP, PayAI, Dexter & Daydreams), **25+ multi-chain deposit rails** for prepaid API keys (`USDC, USDT, ETH, BNB, POL, AVAX, MON, SOL` starting at `$1`), or Apify Store — with **Paid-on-Proof HTTP 503** (`chargeOnError: false` — `$0` settled on upstream errors) and **RFC 8785 JCS + Ed25519** signed receipts.
 
 ```
 Agent / Application / LLM
-  ├── x402 v2 Direct (6 Chains: Base/SOL/POL/ARB/AVAX/BSC) ──┐
-  ├── 22 Multi-Chain Credit Rails (7 EVM + Solana)         ──┼──▶ https://baseguard.xyz ──▶ 59 APIs + 42 MCP Tools (8 Chains)
-  ├── APIHub / PayAPI / Apify Store                        ──┤                                  ├── Paid-on-Proof (503 = $0)
-  └── Remote MCP (/mcp)                                    ──┘                                  └── RFC 8785 Ed25519 Receipts
+  ├── x402 v2 Direct (10 Chains: Base/SOL/POL/ARB/AVAX/BSC/ETH/OP/MON/WLD) ──┐
+  ├── 25+ Multi-Chain Credit Rails (9 EVM + Solana, from $1)               ──┼──▶ https://baseguard.xyz ──▶ 59 APIs + 42 MCP Tools (10 Chains)
+  ├── APIHub / PayAPI / Apify Store                                        ──┤                                  ├── Paid-on-Proof (503 = $0)
+  └── Remote MCP (/mcp)                                                    ──┘                                  └── RFC 8785 Ed25519 Receipts
 ```
 
 ## Quick Connect

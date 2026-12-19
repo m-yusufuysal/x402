@@ -5916,11 +5916,73 @@ ${entries}
     };
   }
 
+  const SOLANA_BASE58_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+  function extractSolanaTargetFromBody(body: unknown): string | null {
+    if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+    const obj = body as Record<string, unknown>;
+    const rawAddr = obj.address ?? obj.tokenAddress ?? obj.mint ?? obj.mintAddress ?? obj.wallet ?? obj.contractAddress;
+    if (typeof rawAddr !== "string") return null;
+    const trimmed = rawAddr.trim();
+    if (!SOLANA_BASE58_RE.test(trimmed)) return null;
+    const rawChain = typeof obj.chain === "string" ? obj.chain.trim().toLowerCase() : "";
+    if (rawChain && rawChain !== "solana" && rawChain !== "sol" && rawChain !== "solana-mainnet") {
+      return null;
+    }
+    return trimmed;
+  }
+
   // ---------------------------------------------------------------------------
-  // Paid Endpoint: POST /api/v1/token-risk-audit ($0.01 USDC or ETH/WETH)
+  // Paid Endpoint: POST /api/v1/token-risk-audit ($0.004 USDC across 10 chains)
   // ---------------------------------------------------------------------------
   app.post(PAID_ENDPOINT_PATH, async (req: Request, res: Response, next: NextFunction) => {
     try {
+      const solMint = extractSolanaTargetFromBody(req.body);
+      if (solMint) {
+        const { payer, paymentRail } = resolvePaymentContext(req, res);
+        const solResult = await runSolanaTokenAudit(
+          { mint: solMint },
+          { fetchImpl: options.outboundFetch }
+        );
+        const mappedVerdict =
+          solResult.riskVerdict === "HIGH"
+            ? "HIGH_RISK"
+            : solResult.riskVerdict === "MEDIUM"
+              ? "CAUTION"
+              : solResult.riskVerdict;
+        const recommendedAction =
+          mappedVerdict === "CRITICAL"
+            ? "BLOCK"
+            : mappedVerdict === "HIGH_RISK" || mappedVerdict === "CAUTION"
+              ? "REQUIRE_MANUAL_REVIEW"
+              : "ALLOW";
+        const unifiedRisk = {
+          score: solResult.riskScore,
+          verdict: mappedVerdict,
+          recommendedAction,
+        };
+        try {
+          scoreLedger.record({
+            service: "token-risk-audit",
+            subject: solMint,
+            chain: "solana",
+            riskScore: solResult.riskScore,
+            verdict: mapToLedgerVerdict(mappedVerdict),
+            requestInput: { address: solMint, chain: "solana" },
+          });
+        } catch {
+          // Non-blocking ledger write
+        }
+        res.status(200).json({
+          schemaVersion: "1.0.0",
+          deterministic: true,
+          target: { address: solMint, chain: "solana", chainId: null, accountType: "SPL_MINT" },
+          risk: unifiedRisk,
+          solanaAudit: solResult,
+          billing: { protocol: "x402", paymentRail, network: config.network, costUsd: config.priceUsd, payer },
+        });
+        return;
+      }
+
       const parsed = TokenRiskAuditRequestSchema.safeParse(req.body);
       if (!parsed.success) {
         // Returning 400 causes x402-express to skip settlement so the agent is NOT charged!
@@ -5983,6 +6045,59 @@ ${entries}
   // ---------------------------------------------------------------------------
   app.post(DEEP_ENDPOINT_PATH, async (req: Request, res: Response, next: NextFunction) => {
     try {
+      const solMint = extractSolanaTargetFromBody(req.body);
+      if (solMint) {
+        const { payer, paymentRail } = resolvePaymentContext(req, res);
+        const solResult = await runSolanaTokenAudit(
+          { mint: solMint },
+          { fetchImpl: options.outboundFetch }
+        );
+        const mappedVerdict =
+          solResult.riskVerdict === "HIGH"
+            ? "HIGH_RISK"
+            : solResult.riskVerdict === "MEDIUM"
+              ? "CAUTION"
+              : solResult.riskVerdict;
+        const recommendedAction =
+          mappedVerdict === "CRITICAL"
+            ? "BLOCK"
+            : mappedVerdict === "HIGH_RISK" || mappedVerdict === "CAUTION"
+              ? "REQUIRE_MANUAL_REVIEW"
+              : "ALLOW";
+        const unifiedRisk = {
+          score: solResult.riskScore,
+          verdict: mappedVerdict,
+          recommendedAction,
+        };
+        try {
+          scoreLedger.record({
+            service: "deep-honeypot-audit",
+            subject: solMint,
+            chain: "solana",
+            riskScore: solResult.riskScore,
+            verdict: mapToLedgerVerdict(mappedVerdict),
+            requestInput: { address: solMint, chain: "solana" },
+          });
+        } catch {
+          // Non-blocking ledger write
+        }
+        res.status(200).json({
+          schemaVersion: "1.0.0",
+          deterministic: true,
+          tier: "deep-honeypot",
+          target: { address: solMint, chain: "solana", chainId: null, accountType: "SPL_MINT" },
+          risk: unifiedRisk,
+          honeypotAnalysis: {
+            isLikelyHoneypot: solResult.authorities.freezeAuthority !== null || solResult.riskScore >= 75,
+            freezeAuthorityActive: solResult.authorities.freezeAuthority !== null,
+            mintAuthorityActive: solResult.authorities.mintAuthority !== null,
+          },
+          solanaAudit: solResult,
+          billing: { protocol: "x402", paymentRail, network: config.network, costUsd: config.deepPriceUsd, payer },
+        });
+        return;
+      }
+
       const parsed = TokenRiskAuditRequestSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({
@@ -6304,6 +6419,23 @@ ${entries}
   // ---------------------------------------------------------------------------
   app.post(WALLET_ALPHA_PATH, async (req: Request, res: Response, next: NextFunction) => {
     try {
+      const solWallet = extractSolanaTargetFromBody(req.body);
+      if (solWallet) {
+        const { payer, paymentRail } = resolvePaymentContext(req, res);
+        const result = await runWalletAlphaProfile({
+          address: solWallet,
+          network: "solana",
+          paymentNetwork: config.network,
+          priceUsd: config.walletAlphaPriceUsd,
+          payer,
+          paymentRail,
+          fetchImpl: options.outboundFetch,
+        });
+        res.setHeader("X-Oracle-Latency-Ms", String(result.billing.latencyMs));
+        res.status(200).json(result);
+        return;
+      }
+
       const parsed = TokenRiskAuditRequestSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({
@@ -6336,6 +6468,46 @@ ${entries}
   // ---------------------------------------------------------------------------
   app.post(QUICK_VET_PATH, async (req: Request, res: Response, next: NextFunction) => {
     try {
+      const solMint = extractSolanaTargetFromBody(req.body);
+      if (solMint) {
+        const { payer, paymentRail } = resolvePaymentContext(req, res);
+        const solResult = await runSolanaTokenAudit(
+          { mint: solMint },
+          { fetchImpl: options.outboundFetch }
+        );
+        const mappedVerdict =
+          solResult.riskVerdict === "HIGH"
+            ? "HIGH_RISK"
+            : solResult.riskVerdict === "MEDIUM"
+              ? "CAUTION"
+              : solResult.riskVerdict;
+        const recommendedAction =
+          mappedVerdict === "CRITICAL"
+            ? "BLOCK"
+            : mappedVerdict === "HIGH_RISK" || mappedVerdict === "CAUTION"
+              ? "REQUIRE_MANUAL_REVIEW"
+              : "ALLOW";
+        res.status(200).json({
+          schemaVersion: "1.0.0",
+          deterministic: true,
+          tier: "quick-vet",
+          target: { address: solMint, chain: "solana", chainId: null, accountType: "SPL_MINT" },
+          risk: {
+            score: solResult.riskScore,
+            verdict: mappedVerdict,
+            recommendedAction,
+          },
+          signals: {
+            mintAuthorityActive: solResult.authorities.mintAuthority !== null,
+            freezeAuthorityActive: solResult.authorities.freezeAuthority !== null,
+            flags: solResult.flags,
+          },
+          solanaAudit: solResult,
+          billing: { protocol: "x402", paymentRail, network: config.network, costUsd: "$0.003", payer },
+        });
+        return;
+      }
+
       const parsed = TokenRiskAuditRequestSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({

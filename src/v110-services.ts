@@ -13,12 +13,27 @@ export const AGENT_WEB_SEARCH_DESCRIPTION =
 export const PDF_TO_MARKDOWN_DESCRIPTION =
   "SSRF-protected remote PDF-to-Markdown extractor: downloads any public PDF (up to 4MB), decodes text streams, and returns clean LLM-ready Markdown with word & page counts.";
 
-export const SolanaTokenAuditRequestSchema = z.object({
-  mint: z
-    .string()
-    .trim()
-    .regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/, "Provide a valid Base58 Solana token mint address."),
-});
+export const SolanaTokenAuditRequestSchema = z.preprocess(
+  (raw) => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+    const obj = { ...(raw as Record<string, unknown>) };
+    if (obj.mint === undefined) {
+      for (const alias of ["mintAddress", "address", "tokenAddress", "token", "contractAddress"]) {
+        if (obj[alias] !== undefined) {
+          obj.mint = obj[alias];
+          break;
+        }
+      }
+    }
+    return obj;
+  },
+  z.object({
+    mint: z
+      .string()
+      .trim()
+      .regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/, "Provide a valid Base58 Solana token mint address."),
+  })
+);
 
 export const AgentWebSearchRequestSchema = z.object({
   query: z.string().trim().min(2).max(240),

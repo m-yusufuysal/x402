@@ -156,23 +156,59 @@ export const BasenameResolveRequestSchema = z.preprocess(
 
 export type BasenameResolveRequest = z.infer<typeof BasenameResolveRequestSchema>;
 
+const SOLANA_ADDR_REGEX = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const EvmOrSolanaAddressSchema = z
+  .string()
+  .trim()
+  .refine((val) => EVM_ADDR_REGEX.test(val) || SOLANA_ADDR_REGEX.test(val), {
+    message: "Must be a valid 0x EVM address or Base58 Solana address",
+  });
+const EvmOrSolanaChainSchema = z.preprocess((raw) => {
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  if (typeof raw === "string") {
+    const cleaned = raw.trim().toLowerCase();
+    if (cleaned === "solana" || cleaned === "sol" || cleaned === "solana-mainnet") return "solana";
+    const normalized = normalizeEvmChain(cleaned);
+    if (normalized) return normalized;
+  }
+  return raw;
+}, z.union([SupportedEvmChainSchema, z.literal("solana")]));
+
 export const DexLiquidityQuoteRequestSchema = z.preprocess(
-  withAliasField("tokenAddress", ["address", "token", "contractAddress"]),
-  z.object({
-    tokenAddress: EvmAddressSchema,
-    tradeSizeUsd: z.number().min(1).max(10_000_000).optional().default(1000),
-    chain: SupportedEvmChainSchema.optional().default("base"),
-  })
+  withAliasField("tokenAddress", ["address", "token", "contractAddress", "mint", "mintAddress"]),
+  z
+    .object({
+      tokenAddress: EvmOrSolanaAddressSchema,
+      tradeSizeUsd: z.number().min(1).max(10_000_000).optional().default(1000),
+      chain: EvmOrSolanaChainSchema.optional(),
+    })
+    .transform((d) => ({
+      ...d,
+      chain: d.chain ?? (SOLANA_ADDR_REGEX.test(d.tokenAddress) ? ("solana" as const) : ("base" as const)),
+    }))
+    .refine(
+      (d) => (d.chain === "solana" ? SOLANA_ADDR_REGEX.test(d.tokenAddress) : EVM_ADDR_REGEX.test(d.tokenAddress)),
+      { message: "Address format does not match target chain (use 0x for EVM or Base58 for Solana)." }
+    )
 );
 
 export type DexLiquidityQuoteRequest = z.infer<typeof DexLiquidityQuoteRequestSchema>;
 
 export const WhaleFlowSignalRequestSchema = z.preprocess(
-  withAliasField("tokenAddress", ["address", "token", "contractAddress"]),
-  z.object({
-    tokenAddress: EvmAddressSchema,
-    chain: SupportedEvmChainSchema.optional().default("base"),
-  })
+  withAliasField("tokenAddress", ["address", "token", "contractAddress", "mint", "mintAddress"]),
+  z
+    .object({
+      tokenAddress: EvmOrSolanaAddressSchema,
+      chain: EvmOrSolanaChainSchema.optional(),
+    })
+    .transform((d) => ({
+      ...d,
+      chain: d.chain ?? (SOLANA_ADDR_REGEX.test(d.tokenAddress) ? ("solana" as const) : ("base" as const)),
+    }))
+    .refine(
+      (d) => (d.chain === "solana" ? SOLANA_ADDR_REGEX.test(d.tokenAddress) : EVM_ADDR_REGEX.test(d.tokenAddress)),
+      { message: "Address format does not match target chain (use 0x for EVM or Base58 for Solana)." }
+    )
 );
 
 export type WhaleFlowSignalRequest = z.infer<typeof WhaleFlowSignalRequestSchema>;
