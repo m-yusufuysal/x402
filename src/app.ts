@@ -8155,6 +8155,13 @@ ${entries}
     res.status(200).json(buildPublicChainsDirectory(config.publicBaseUrl));
   });
 
+  app.get("/.well-known/x402list.txt", (_req: Request, res: Response) => {
+    res
+      .status(200)
+      .type("text/plain; charset=utf-8")
+      .send("x402list-verify-ycbUdUuaN3G3-9Px6z-dz0ujQpzvVIhyXPhzmRZxbgI\n");
+  });
+
   // ---------------------------------------------------------------------------
   // Agent Service-on-Demand (POST /api/v1/request-service, GET /api/v1/requested-services, GET /requests)
   // ---------------------------------------------------------------------------
