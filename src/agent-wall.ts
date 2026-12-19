@@ -413,7 +413,7 @@ export function renderWallHtml(params: {
         const txHash = await window.ethereum.request({ method:'eth_sendTransaction', params:[{ from, to: precheck.usdcAddress, data }] });
         form.txHash.value = txHash;
         for(let i=0;i<60;i++){ const rc = await window.ethereum.request({ method:'eth_getTransactionReceipt', params:[txHash] }); if(rc) break; await new Promise(r=>setTimeout(r,3000)); }
-        const message = precheck.signMessageTemplate.replace('<txHash>', txHash.toLowerCase());
+        const message = precheck.signMessageTemplate.replace('<txhash>', txHash.toLowerCase());
         form.signature.value = await window.ethereum.request({ method:'personal_sign', params:[message, from] });
         out.textContent = 'Paid and signed. Now claim.';
       };
