@@ -221,17 +221,22 @@ const RPC_URLS = [
   "https://base.llamarpc.com",
 ];
 const BLOCKS_PER_DAY = 43_200; // ~2s blocks
-const CHUNK_BLOCKS = 50_000;
+const CHUNK_BLOCKS = 10_000;
 
 type FetchImpl = typeof fetch;
 
 async function rpcCall(
   fetchImpl: FetchImpl,
   method: string,
-  params: unknown[]
+  params: unknown[],
+  preferredRpcUrl?: string
 ): Promise<unknown> {
   let lastError: Error | null = null;
-  for (const url of RPC_URLS) {
+  const urls = preferredRpcUrl
+    ? [preferredRpcUrl, ...RPC_URLS.filter((u) => u !== preferredRpcUrl)]
+    : RPC_URLS;
+  for (let attempt = 0; attempt < 3; attempt++) {
+   for (const url of urls) {
     try {
       const res = await fetchImpl(url, {
         method: "POST",
@@ -246,6 +251,9 @@ async function rpcCall(
     } catch (err) {
       lastError = err instanceof Error ? err : new Error(String(err));
     }
+   }
+   // Rate limits on public RPCs are transient; back off and retry.
+   await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
   }
   throw lastError ?? new Error("All Base RPC endpoints failed");
 }
@@ -261,24 +269,36 @@ export async function fetchSellerPayments(input: {
   seller: string;
   windowDays: number;
   fetchImpl?: FetchImpl;
+  rpcUrl?: string;
 }): Promise<{ fromBlock: number; toBlock: number; payments: SellerPayment[] }> {
   const fetchImpl = input.fetchImpl ?? fetch;
-  const headHex = (await rpcCall(fetchImpl, "eth_blockNumber", [])) as string;
+  const headHex = (await rpcCall(fetchImpl, "eth_blockNumber", [], input.rpcUrl)) as string;
   const toBlock = parseInt(headHex, 16);
   const fromBlock = Math.max(0, toBlock - input.windowDays * BLOCKS_PER_DAY);
   const toTopic = `0x${"0".repeat(24)}${input.seller.toLowerCase().slice(2)}`;
   const payments: SellerPayment[] = [];
   const nowSec = Math.floor(Date.now() / 1000);
+  const ranges: Array<[number, number]> = [];
   for (let start = fromBlock; start <= toBlock; start += CHUNK_BLOCKS) {
-    const end = Math.min(toBlock, start + CHUNK_BLOCKS - 1);
-    const logs = (await rpcCall(fetchImpl, "eth_getLogs", [
-      {
-        address: BASE_USDC,
-        topics: [TRANSFER_TOPIC, null, toTopic],
-        fromBlock: `0x${start.toString(16)}`,
-        toBlock: `0x${end.toString(16)}`,
-      },
-    ])) as RawLog[];
+    ranges.push([start, Math.min(toBlock, start + CHUNK_BLOCKS - 1)]);
+  }
+  const logBatches: RawLog[][] = [];
+  for (let i = 0; i < ranges.length; i += 4) {
+    const batch = await Promise.all(
+      ranges.slice(i, i + 4).map(([start, end]) =>
+        rpcCall(fetchImpl, "eth_getLogs", [
+          {
+            address: BASE_USDC,
+            topics: [TRANSFER_TOPIC, null, toTopic],
+            fromBlock: `0x${start.toString(16)}`,
+            toBlock: `0x${end.toString(16)}`,
+          },
+        ], input.rpcUrl) as Promise<RawLog[]>
+      )
+    );
+    logBatches.push(...batch);
+  }
+  for (const logs of logBatches) {
     for (const log of logs ?? []) {
       const fromTopic = log.topics?.[1];
       if (!fromTopic || !log.data || !log.blockNumber) continue;
