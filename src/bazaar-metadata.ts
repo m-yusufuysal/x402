@@ -24,6 +24,51 @@ function meta(serviceName: string, tags: string[], description: string): BazaarR
 }
 
 export const BAZAAR_ROUTE_META: Readonly<Record<string, BazaarRouteMeta>> = Object.freeze({
+  "/api/v1/deep-research": meta(
+    "Deep Research with Citations",
+    ["deep-research", "research", "web-search", "citations", "ai"],
+    "Deep research for a question: live web search, clean source extraction with prompt-injection screening and a concise cited synthesis with source excerpts. $0.05 USDC per call via x402, no API key."
+  ),
+  "/api/v1/chat/completions": meta(
+    "OpenAI-Compatible LLM Chat Completions",
+    ["llm", "chat-completions", "openai-compatible", "inference", "ai"],
+    "OpenAI-compatible chat completions endpoint for agent frameworks: messages in, model completion and usage out, paid per call in USDC. $0.01 USDC per call via x402, no API key."
+  ),
+  "/api/v1/llm-chat": meta(
+    "LLM Chat Inference",
+    ["llm", "chat", "inference", "ai", "deepseek"],
+    "LLM chat inference for agents: multi-provider routing (DeepSeek first when configured) returning completion content, model and token usage. $0.003 USDC per call via x402, no API key."
+  ),
+  "/api/v1/agent-web-search": meta(
+    "Live Web Search for Agents",
+    ["web-search", "search", "research", "rag", "ai"],
+    "Live web search returning ranked results with title, URL, domain and snippet, formatted for research and RAG agents. $0.003 USDC per call via x402, no API key."
+  ),
+  "/api/v1/web-extract-md": meta(
+    "Web Page to Markdown Extract",
+    ["web-extract", "markdown", "scraping", "rag", "ai"],
+    "Web page extraction to clean LLM-ready Markdown with headings, links, token-savings telemetry and prompt-injection screening. $0.002 USDC per call via x402, no API key."
+  ),
+  "/api/v1/scrape-structured": meta(
+    "Structured Web Scraper for RAG",
+    ["web-scrape", "structured-data", "markdown", "rag", "ai"],
+    "Structured web scraping for a public URL: metadata, headings, links, clean Markdown content, token savings and prompt-injection risk flags. $0.02 USDC per call via x402, no API key."
+  ),
+  "/api/v1/perp-liquidation-radar": meta(
+    "Perp Liquidation & Squeeze Radar",
+    ["perpetuals", "liquidation", "funding", "open-interest", "market-data"],
+    "Perpetual futures liquidation radar: funding, open interest, liquidation risk score, squeeze direction and estimated long/short liquidation clusters per symbol. $0.008 USDC per call via x402, no API key."
+  ),
+  "/api/v1/prediction-market-odds": meta(
+    "Prediction Market Odds Search",
+    ["prediction-markets", "odds", "forecasting", "probability", "market-data"],
+    "Prediction market odds search: live implied yes/no probabilities and 24h volume for a topic query. $0.003 USDC per call via x402, no API key."
+  ),
+  "/api/v1/crypto-catalyst-signal": meta(
+    "Crypto News Catalyst Signal",
+    ["catalyst", "news", "sentiment", "market-data", "crypto"],
+    "Crypto news catalyst signal: recent headlines classified by ticker, bullish/bearish direction, impact score and catalyst type. $0.008 USDC per call via x402, no API key."
+  ),
   "/api/v1/token-risk-audit": meta(
     "Token Risk & Honeypot Check",
     ["honeypot", "rug-check", "token-safety", "token-risk", "base"],
@@ -92,7 +137,7 @@ export const BAZAAR_ROUTE_META: Readonly<Record<string, BazaarRouteMeta>> = Obje
   "/api/v1/live-token-price": meta(
     "Token Price & Liquidity Check",
     ["price", "liquidity", "dex", "market-data", "base"],
-    "Live token price, 24h change/volume and deepest DEX liquidity for a Base token. $0.002 USDC per call via x402."
+    "Live token price, 24h change/volume and deepest DEX liquidity for a Base token. $0.002 USDC per call via x402, no API key."
   ),
   "/api/v1/dex-liquidity-quote": meta(
     "DEX Slippage & Liquidity Quote",
@@ -112,7 +157,7 @@ export const BAZAAR_ROUTE_META: Readonly<Record<string, BazaarRouteMeta>> = Obje
   "/api/v1/whale-flow-signal": meta(
     "Whale Buy/Sell Flow Signal",
     ["whale", "order-flow", "accumulation", "market-data", "base"],
-    "Whale order-flow signal for a token: 5m/1h/24h buy-sell pressure and accumulation/distribution reading. $0.003 USDC per call via x402."
+    "Whale order-flow signal for a token: 5m/1h/24h buy-sell pressure and accumulation/distribution reading. $0.003 USDC per call via x402, no API key."
   ),
   "/api/v1/smart-money-pnl": meta(
     "Smart Money Wallet PnL Profile",

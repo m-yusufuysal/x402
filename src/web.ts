@@ -34,6 +34,13 @@ import {
   X402_TRUST_PATH,
 } from "./schemas.js";
 import { LLM_CHAT_PATH, LLM_CHAT_PRICE_USD } from "./llm-router.js";
+import {
+  DEEP_RESEARCH_PATH,
+  DEEP_RESEARCH_PRICE_USD,
+  SCRAPE_STRUCTURED_PATH,
+  SCRAPE_STRUCTURED_PRICE_USD,
+} from "./general-agent-services.js";
+import { CHAT_COMPLETIONS_PATH, CHAT_COMPLETIONS_PRICE_USD } from "./competitor-suite.js";
 import { UTILITY_AI_SPECS } from "./utility-ai-services.js";
 import {
   AGENT_WEB_SEARCH_PATH,
@@ -975,6 +982,10 @@ export function renderLandingHtml(
   }
 
   const catalogItems: CatalogItem[] = [
+    // Paid agent services (LLM, research, data) — equal billing with security
+    { method: "POST", path: DEEP_RESEARCH_PATH, name: "Deep Research with Citations", price: DEEP_RESEARCH_PRICE_USD, category: "ai", categoryLabel: "AI & LLM", desc: "Live web search, clean source extraction with prompt-injection screening and a concise cited synthesis with source excerpts.", featured: true, sampleBody: { query: "x402 agent payment adoption", maxSources: 4 } },
+    { method: "POST", path: CHAT_COMPLETIONS_PATH, name: "OpenAI-Compatible LLM Chat Completions", price: CHAT_COMPLETIONS_PRICE_USD, category: "ai", categoryLabel: "AI & LLM", desc: "Drop-in chat-completions endpoint for agent frameworks: messages in, model completion and usage out, paid per call in USDC, no API key.", featured: true, sampleBody: { messages: [{ role: "user", content: "Summarize x402 in one sentence." }] } },
+    { method: "POST", path: SCRAPE_STRUCTURED_PATH, name: "Structured Web Scraper for RAG", price: SCRAPE_STRUCTURED_PRICE_USD, category: "data", categoryLabel: "RPC & Data", desc: "Metadata, headings, links, clean Markdown, token savings and prompt-injection risk flags from any public URL.", featured: true, sampleBody: { url: baseUrl, maxChars: 8000 } },
     // Security & Pre-Trade
     { method: "POST", path: PRE_TRADE_BUNDLE_PATH, name: "Atomic Pre-Trade Safety & Market Bundle", price: PRE_TRADE_BUNDLE_PRICE_USD, category: "security", categoryLabel: "Security", desc: "4-in-1 parallel pre-trade gate (Live Price + Token Risk/Honeypot Audit + DEX Slippage + Whale Flow) with single Ed25519 ALLOW/CAUTION/BLOCK verdict.", featured: true, sampleBody: { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", chain: "base", tradeSizeUsd: 1000 } },
     { method: "POST", path: QUICK_VET_PATH, name: "Quick-Vet Pre-Trade Gate", price: "$0.003", category: "security", categoryLabel: "Security", desc: "Ultra-fast ALLOW/CAUTION/BLOCK verdict with proxy, mint & blacklist flags.", featured: true, sampleBody: { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", chain: "base" } },
@@ -1006,7 +1017,7 @@ export function renderLandingHtml(
     { method: "POST", path: MCP_SECURITY_EVAL_PATH, name: "Self-Serve MCP & x402 Security Evaluator", price: MCP_SECURITY_EVAL_PRICE_USD, category: "security", categoryLabel: "Security", desc: "Audits any public MCP server or x402 API for TLS/headers, RFC 9727 API Catalog, /.well-known/x402.json, MCP schema/annotations & HTTP 402 fail-closed posture (Ed25519 attested).", featured: true, sampleBody: { targetUrl: `${baseUrl}/mcp`, tier: "standard" } },
     // AI, LLM & Web/PDF Data
     { method: "POST", path: LLM_CHAT_PATH, name: "Multi-Provider LLM Chat Router", price: LLM_CHAT_PRICE_USD, category: "ai", categoryLabel: "AI & LLM", desc: "API-key-free DeepSeek + free fallback LLM chat completions with Paid-on-Proof 503 protection.", featured: true, sampleBody: { model: "deepseek-chat", messages: [{ role: "user", content: "Summarize x402 in 1 sentence." }] } },
-    { method: "POST", path: AGENT_WEB_SEARCH_PATH, name: "Agent Web Search", price: "$0.003", category: "data", categoryLabel: "RPC & Data", desc: "Live clean web search results formatted for autonomous research & RAG agents.", sampleBody: { query: "Base mainnet x402 protocol", maxResults: 5 } },
+    { method: "POST", path: AGENT_WEB_SEARCH_PATH, name: "Agent Web Search", price: "$0.003", category: "data", categoryLabel: "RPC & Data", desc: "Live clean web search results formatted for autonomous research & RAG agents.", featured: true, sampleBody: { query: "Base mainnet x402 protocol", maxResults: 5 } },
     { method: "POST", path: WEB_EXTRACT_MD_PATH, name: "Web-to-Markdown Extractor", price: "$0.002", category: "data", categoryLabel: "RPC & Data", desc: "SSRF-safe HTML-to-Markdown converter with headings, links, token savings & prompt-injection defense.", sampleBody: { url: baseUrl } },
     { method: "POST", path: PDF_TO_MARKDOWN_PATH, name: "PDF-to-Markdown Extractor", price: "$0.003", category: "data", categoryLabel: "RPC & Data", desc: "Extracts clean LLM-ready Markdown from public PDFs with page count & token telemetry.", sampleBody: { url: "https://bitcoin.org/bitcoin.pdf", maxChars: 4000 } },
     { method: "POST", path: CLEAN_EXTRACT_PATH, name: "Clean Web Text Extractor", price: "$0.005", category: "data", categoryLabel: "RPC & Data", desc: "Strips scripts, styles & boilerplate from web pages with indirect prompt-injection screening.", sampleBody: { url: baseUrl } },

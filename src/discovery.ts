@@ -174,7 +174,7 @@ export function buildAgentCard(config: AppConfig) {
     name: config.agentName,
     version: config.agentVersion,
     description:
-      "Token risk and honeypot checks with signed evidence: authority, holder concentration, LP lock and lookalike detection across 9 EVM mainnets and Solana. 66 pay-per-call x402 APIs and 42 MCP tools, USDC settlement across 10 networks, no API key. Human signed reports at baseguard.xyz/report ($29 Snapshot, $79 Signed Report).",
+      "Pay-per-call agent services: LLM chat, deep research with citations, live web search, structured scraping and market data, plus token risk and honeypot checks with signed evidence across 9 EVM mainnets and Solana. 66 pay-per-call x402 APIs and 42 MCP tools, USDC settlement across 10 networks, no API key. Human signed reports at baseguard.xyz/report ($29 Snapshot, $79 Signed Report).",
     url: config.publicBaseUrl,
     documentationUrl: `${config.publicBaseUrl}/llms.txt`,
     active: true,
@@ -502,7 +502,7 @@ export function buildAgentRegistration(config: AppConfig) {
     type: "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
     name: "BaseGuard",
     description:
-      "Pay-per-call token-risk, honeypot, mint/freeze authority, holder-concentration and LP-lock checks with signed, evidence-linked verdicts. x402 USDC micropayments (no API key) over MCP and HTTP across 10 networks; human signed reports at " +
+      "Pay-per-call LLM chat, deep research with citations, live web search, structured scraping and market data, plus token-risk, honeypot, mint/freeze authority, holder-concentration and LP-lock checks with signed, evidence-linked verdicts. x402 USDC micropayments (no API key) over MCP and HTTP across 10 networks; human signed reports at " +
       `${base}/report. Consent-based inbound lite check: POST ${base}/api/v1/inbound/check. ` +
       "Risk scores are rule-engine outputs and are not yet calibration-validated; treat the evidence chain, not the score alone, as the product.",
     image: `${base}/logo.png?v=3`,
@@ -1547,9 +1547,17 @@ export function buildBazaarManifest(config: AppConfig) {
 export function buildLlmsTxt(config: AppConfig): string {
   return `# ${config.agentName} (v${config.agentVersion})
 
-> Token risk, honeypot and verification checks with signed evidence across 9 EVM mainnets and Solana.
+> Pay-per-call agent services — LLM chat, deep research with citations, live web search, structured scraping and market data — plus token risk, honeypot and verification checks with signed evidence across 9 EVM mainnets and Solana.
 > **${CATALOG_PAID_ENDPOINT_COUNT} pay-per-call x402 APIs and ${CATALOG_REMOTE_MCP_TOOL_COUNT} MCP tools** (${CATALOG_PRICE_RANGE}), USDC settlement across **10 networks** (Base, Solana, Polygon, Arbitrum, Avalanche, BSC, Ethereum, Optimism, Monad, World Chain) via Coinbase CDP, PayAI, Dexter and Daydreams facilitators. Zero API keys. Bad input returns HTTP 400 with no charge; upstream failure returns 503 with no charge (Paid-on-Proof).
 > Human price ladder: Lite preview $0, Snapshot $29, Signed Report $79, Due Diligence $249, Partner API $199/mo or 30-50% revenue share.
+
+## Paid Agent Services (LLM, Research, Data)
+USE WHEN an agent needs inference, live information or market data without an API key or credit card. Every service below is pay-per-call in USDC via x402 across 10 networks; bad input returns HTTP 400 with no charge, upstream failure returns 503 with no charge (Paid-on-Proof).
+- **Deep Research with Citations ($0.05 USDC):** USE WHEN a question needs a sourced answer, not a guess. \`POST ${config.publicBaseUrl}/api/v1/deep-research\` with \`{"query":"x402 agent payment adoption","maxSources":4}\` — live search, clean source extraction with prompt-injection screening, cited synthesis and source excerpts.
+- **OpenAI-Compatible LLM Chat ($0.01 USDC):** USE WHEN an agent framework expects a chat-completions endpoint. \`POST ${config.publicBaseUrl}/api/v1/chat/completions\` with \`{"messages":[{"role":"user","content":"Summarize x402 in one sentence."}]}\` — drop-in messages-in/completion-out shape, paid per call. Lower-cost variant: \`POST ${config.publicBaseUrl}/api/v1/llm-chat\` ($0.003 USDC) with the same messages body.
+- **Live Web Search + Page Extract ($0.003 + $0.002 USDC):** USE WHEN an agent needs current web facts or clean page text for RAG. \`POST ${config.publicBaseUrl}/api/v1/agent-web-search\` with \`{"query":"Base mainnet x402 protocol","maxResults":5}\`, then \`POST ${config.publicBaseUrl}/api/v1/web-extract-md\` with \`{"url":"https://example.com/article"}\` for LLM-ready Markdown with prompt-injection screening.
+- **Structured Web Scraper ($0.02 USDC):** USE WHEN a public URL must become structured RAG input. \`POST ${config.publicBaseUrl}/api/v1/scrape-structured\` with \`{"url":"https://example.com","maxChars":8000}\` — metadata, headings, links, clean Markdown, token savings and prompt-injection risk flags.
+- **Market Data Bundle ($0.002-$0.008 USDC):** USE WHEN a trading or research agent needs live crypto market readings. \`POST ${config.publicBaseUrl}/api/v1/live-token-price\` ($0.002, price/liquidity), \`POST ${config.publicBaseUrl}/api/v1/whale-flow-signal\` ($0.003, buy/sell pressure), \`POST ${config.publicBaseUrl}/api/v1/perp-liquidation-radar\` ($0.008, funding/liquidation clusters), \`POST ${config.publicBaseUrl}/api/v1/prediction-market-odds\` ($0.003, implied probabilities), \`POST ${config.publicBaseUrl}/api/v1/crypto-catalyst-signal\` ($0.008, news catalyst direction/impact).
 
 ## Why Agents and Developers Use BaseGuard for Risk Checks
 - **Gas-Shield & MEV Protection**: Every \`token-risk-audit\` and \`deep-honeypot-audit\` returns deterministic \`gasShield\` (\`revertProbability\` — an uncalibrated heuristic score, NOT_MEASURED as a probability; see Honesty below — \`estimatedSavedGasUsd\`, \`blockFailedExecution\`) and \`mevAndFlashloanSignals\` (\`thinLiquidityTrap\`, \`poolImbalanceRisk\`, \`sandwichSlippageRisk\`, \`delegateCallRisk\`, \`callbackReentrancyRisk\`, \`flashloanManipulationRisk\`).
@@ -3779,7 +3787,7 @@ export function buildMcpServerCard(config: AppConfig) {
     displayName: config.agentName,
     version: config.agentVersion,
     description:
-      "66 pay-per-call x402 APIs and 42 MCP tools across 10 networks: token risk and honeypot checks, wallet sanctions screening, MCP security evaluation, market data and AI utilities. USDC settlement, no API key.",
+      "66 pay-per-call x402 APIs and 42 MCP tools across 10 networks: LLM chat, deep research with citations, live web search, structured scraping, market data, token risk and honeypot checks, wallet sanctions screening and MCP security evaluation. USDC settlement, no API key.",
     homepage: config.publicBaseUrl,
     documentation: `${config.publicBaseUrl}/llms.txt`,
     transport: {

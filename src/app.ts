@@ -3011,6 +3011,15 @@ ${entries}
       paidEndpointCount: CATALOG_PAID_ENDPOINT_COUNT,
       mcpToolCount: CATALOG_REMOTE_MCP_TOOL_COUNT,
       priceRange: CATALOG_PRICE_RANGE,
+      description:
+        "Pay-per-call agent services across 10 networks, no API key: LLM chat, deep research with citations, live web search, structured scraping and market data, plus token risk and honeypot checks with signed evidence.",
+      featuredPaidServices: [
+        { method: "POST", path: DEEP_RESEARCH_PATH, priceUsd: DEEP_RESEARCH_PRICE_USD, asset: "USDC" },
+        { method: "POST", path: CHAT_COMPLETIONS_PATH, priceUsd: CHAT_COMPLETIONS_PRICE_USD, asset: "USDC" },
+        { method: "POST", path: AGENT_WEB_SEARCH_PATH, priceUsd: "$0.003", asset: "USDC" },
+        { method: "POST", path: SCRAPE_STRUCTURED_PATH, priceUsd: SCRAPE_STRUCTURED_PRICE_USD, asset: "USDC" },
+        { method: "POST", path: LIVE_TOKEN_PRICE_PATH, priceUsd: "$0.002", asset: "USDC" },
+      ],
       paidEndpoint: {
         method: "POST",
         path: PAID_ENDPOINT_PATH,
