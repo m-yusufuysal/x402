@@ -87,6 +87,14 @@ export function renderReportHtml(config: {
         ${cardButtons}
       </section>
     </div>
+
+    <section class="card">
+      <span class="cat-tag">One price ladder</span>
+      <h3>Lite $0 → Snapshot $29 → Signed Report $79 → Due Diligence $249</h3>
+      <p class="muted">Free lite preview for a headline verdict. $29 Snapshot for the full audit. <b>$79 Signed Report</b> is the shareable, Ed25519-signed deep audit. $249 Due Diligence adds cross-checks for buyers and partners (see <a href="/verified">/verified</a>). Partner API: $199/mo or 30–50% revenue share (<a href="/partners">/partners</a>).</p>
+      <p class="muted">Pay from a mobile wallet: <a id="deeplink29" href="#">Pay $29 (wallet deeplink)</a> · <a id="deeplink79" href="#">Pay $79 (wallet deeplink)</a> · <button id="copyPay" type="button">Copy payment address</button></p>
+      <p class="muted"><img id="payQr" alt="USDC payment QR (Base, $79 Signed Report)" width="180" height="180" loading="lazy"></p>
+    </section>
     <p class="muted">${cardNote} Payment goes to <code>${config.payTo}</code> on Base. After paying, your wallet signs a short message binding the payment to your report; the report is delivered in this page.${refCode ? ` Referred by partner <code>${escapeAttr(refCode)}</code> — your purchase credits their revenue share at no extra cost to you.` : ""} Run a Telegram group? <a href="/partners">Earn 30–50% revenue share</a>. Verify a signed report at <a href="/verify">/verify</a>.</p>
     <p class="muted">Need to pay with USDT, ETH, BNB, POL, or AVAX on another chain? Top up a $1+ prepaid key at <a href="/credits?src=report-multichain">/credits?src=report-multichain</a>.</p>
     <pre id="out" hidden></pre>
@@ -142,18 +150,36 @@ export function renderReportHtml(config: {
     canonicalUrl: `${config.publicBaseUrl}/report`,
     baseUrl: config.publicBaseUrl,
     network: config.network ?? "base",
-    jsonLd: [],
+    jsonLd: [{
+      "@context": "https://schema.org",
+      "@type": "Product",
+      name: "BaseGuard Signed Token Risk Report",
+      description: "Deep honeypot and token-risk audit with Ed25519-signed attestation, delivered instantly. Free preview, $29 Snapshot, $79 Signed Report, $249 Due Diligence.",
+      brand: { "@type": "Brand", name: "BaseGuard" },
+      offers: [
+        { "@type": "Offer", name: "Snapshot", priceCurrency: "USD", price: "29", availability: "https://schema.org/InStock", url: `${config.publicBaseUrl}/report` },
+        { "@type": "Offer", name: "Signed Report", priceCurrency: "USD", price: "79", availability: "https://schema.org/InStock", url: `${config.publicBaseUrl}/report` },
+        { "@type": "Offer", name: "Due Diligence", priceCurrency: "USD", price: "249", availability: "https://schema.org/InStock", url: `${config.publicBaseUrl}/verified` },
+      ],
+    }],
     bodyHtml: bodyHtml + `
 <script>
 const PAY_TO=${JSON.stringify(config.payTo)},USDC=${JSON.stringify(USDC_BASE)},REF=${JSON.stringify(refCode)};
 const $=id=>document.getElementById(id);
+function beacon(event){try{fetch("/api/v1/funnel/event",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({event,src:REF||undefined}),keepalive:true})}catch(e){}}
+function eip681(price){return "ethereum:"+USDC+"@8453/transfer?address="+PAY_TO+"&uint256="+(price*1000000)}
+$("deeplink29").href=eip681(29);$("deeplink79").href=eip681(79);
+$("payQr").src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&data="+encodeURIComponent(eip681(79));
+$("copyPay").onclick=async()=>{try{await navigator.clipboard.writeText(PAY_TO);$("copyPay").textContent="Copied: "+PAY_TO}catch(e){$("copyPay").textContent=PAY_TO}};
+const tierParam=new URLSearchParams(location.search).get("tier");
+if(tierParam==="signed"||tierParam==="snapshot"){const b=document.querySelector('[data-tier="'+tierParam+'"]');if(b){b.scrollIntoView({behavior:"smooth",block:"center"});b.focus()}}
 function selectedChain(){const el=$("chain");return el&&el.value?el.value:"base"}
 function show(el,obj){el.hidden=false;el.textContent=typeof obj==="string"?obj:JSON.stringify(obj,null,2)}
-$("previewBtn").onclick=async()=>{const a=$("addr").value.trim(),chain=selectedChain();show($("previewOut"),"Running preview...");
+$("previewBtn").onclick=async()=>{beacon("report_preview");const a=$("addr").value.trim(),chain=selectedChain();show($("previewOut"),"Running preview...");
  try{const r=await fetch("/api/v1/report/preview",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({address:a,chain,ref:REF||undefined})});
  show($("previewOut"),await r.json())}catch(e){show($("previewOut"),String(e))}};
 function transferData(to,amountMicro){const sel="a9059cbb";const t=to.toLowerCase().replace("0x","").padStart(64,"0");const v=BigInt(amountMicro).toString(16).padStart(64,"0");return "0x"+sel+t+v}
-async function pay(tier,price){
+async function pay(tier,price){beacon("report_checkout_start");
  const a=$("addr").value.trim(),chain=selectedChain();
  if(!/^0x[a-fA-F0-9]{40}$/.test(a)){show($("out"),"Enter the token contract address first (free preview box).");return}
  if(!window.ethereum){show($("out"),"No wallet found. Install MetaMask or another EVM wallet, or email support@baseguard.xyz.");return}

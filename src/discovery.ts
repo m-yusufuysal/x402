@@ -174,7 +174,7 @@ export function buildAgentCard(config: AppConfig) {
     name: config.agentName,
     version: config.agentVersion,
     description:
-      "Use before buying, paying, or signing: token-risk, honeypot, authority, holder and LP-lock checks with signed evidence. Institutional Pre-Execution Risk & Gas-Shield Engine powered by the BaseGuard 6-layer evidence stack (own bytecode/simulation checks + named third-party sources: GoPlus, Honeypot.is, DexScreener, Blockscout) (L1_BYTECODE_VM, L2_PROXY_IMPL, L3_EVM_SIMULATION, L4_MEV_LIQUIDITY, L5_DEPLOYER_GRAPH, L6_THREAT_CONSENSUS). Pay-per-call via x402 (USDC EIP-3009) or Native ETH/WETH (X-PAYMENT-ETH-TX) with deterministic JSON verdicts, gasShield, mevAndFlashloanSignals, ownerJustification CFO receipts, and SHA-256 attestations.",
+      "Token risk and honeypot checks with signed evidence: authority, holder concentration, LP lock and lookalike detection across 9 EVM mainnets and Solana. 66 pay-per-call x402 APIs and 42 MCP tools, USDC settlement across 10 networks, no API key. Human signed reports at baseguard.xyz/report ($29 Snapshot, $79 Signed Report).",
     url: config.publicBaseUrl,
     documentationUrl: `${config.publicBaseUrl}/llms.txt`,
     active: true,
@@ -502,7 +502,7 @@ export function buildAgentRegistration(config: AppConfig) {
     type: "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
     name: "BaseGuard",
     description:
-      "Use before buying, paying, or signing: pay-per-call token-risk, honeypot, mint/freeze authority, holder-concentration and LP-lock checks with signed, evidence-linked verdicts. x402 USDC micropayments (no API key) over MCP and HTTP; human signed reports at " +
+      "Pay-per-call token-risk, honeypot, mint/freeze authority, holder-concentration and LP-lock checks with signed, evidence-linked verdicts. x402 USDC micropayments (no API key) over MCP and HTTP across 10 networks; human signed reports at " +
       `${base}/report. Consent-based inbound lite check: POST ${base}/api/v1/inbound/check. ` +
       "Risk scores are rule-engine outputs and are not yet calibration-validated; treat the evidence chain, not the score alone, as the product.",
     image: `${base}/logo.png?v=3`,
@@ -1547,9 +1547,9 @@ export function buildBazaarManifest(config: AppConfig) {
 export function buildLlmsTxt(config: AppConfig): string {
   return `# ${config.agentName} (v${config.agentVersion})
 
-> Institutional Pre-Execution Risk & Gas-Shield Engine on Base (Chain ID ${config.networkMeta.chainId}).
-> Powered by the **BaseGuard 6-layer evidence stack (own bytecode/simulation checks + named third-party sources: GoPlus, Honeypot.is, DexScreener, Blockscout)** (\`L1_BYTECODE_VM\`, \`L2_PROXY_IMPL\`, \`L3_EVM_SIMULATION\`, \`L4_MEV_LIQUIDITY\`, \`L5_DEPLOYER_GRAPH\`, \`L6_THREAT_CONSENSUS\`).
-> Dual-rail settlement on Base: Primary **${CATALOG_PROTOCOL} (Base USDC EIP-3009)** + Secondary **Native ETH / WETH (\`X-PAYMENT-ETH-TX\`)**. Audits & data cover Base, EVM & Solana. Zero API keys.
+> Token risk, honeypot and verification checks with signed evidence across 9 EVM mainnets and Solana.
+> **${CATALOG_PAID_ENDPOINT_COUNT} pay-per-call x402 APIs and ${CATALOG_REMOTE_MCP_TOOL_COUNT} MCP tools** (${CATALOG_PRICE_RANGE}), USDC settlement across **10 networks** (Base, Solana, Polygon, Arbitrum, Avalanche, BSC, Ethereum, Optimism, Monad, World Chain) via Coinbase CDP, PayAI, Dexter and Daydreams facilitators. Zero API keys. Bad input returns HTTP 400 with no charge; upstream failure returns 503 with no charge (Paid-on-Proof).
+> Human price ladder: Lite preview $0, Snapshot $29, Signed Report $79, Due Diligence $249, Partner API $199/mo or 30-50% revenue share.
 
 ## Why Agents and Developers Use BaseGuard for Risk Checks
 - **Gas-Shield & MEV Protection**: Every \`token-risk-audit\` and \`deep-honeypot-audit\` returns deterministic \`gasShield\` (\`revertProbability\` — an uncalibrated heuristic score, NOT_MEASURED as a probability; see Honesty below — \`estimatedSavedGasUsd\`, \`blockFailedExecution\`) and \`mevAndFlashloanSignals\` (\`thinLiquidityTrap\`, \`poolImbalanceRisk\`, \`sandwichSlippageRisk\`, \`delegateCallRisk\`, \`callbackReentrancyRisk\`, \`flashloanManipulationRisk\`).
@@ -1574,6 +1574,9 @@ ${RESEARCH_ARTICLES.map((a) => `  - ${a.shortTitle}: \`${config.publicBaseUrl}/r
 - Free Address Preview: \`GET ${config.publicBaseUrl}/api/v1/preview?address=${config.networkMeta.usdcAddress}\`
 - Retry Safety: Pass \`Idempotency-Key: <key>\` on any paid POST to replay the exact SHA-256 response without double-charging.
 - Spec Library: \`GET ${config.publicBaseUrl}/spec\` — machine specs, payment rails, receipt format and scoring rubric in one page.
+- MCP/x402 Payment-Flow Audit: \`GET ${config.publicBaseUrl}/audit-mcp\` — fixed-price $499-$1,499 audit with signed report and retest; self-serve evaluation \`POST ${config.publicBaseUrl}/api/v1/mcp-security-eval\` ($0.25).
+- Brand Watch: \`GET ${config.publicBaseUrl}/brand-watch\` — impersonation/phishing monitoring $149-$299/mo, signed takedown evidence pack $79.
+- Telegram Group Bot: \`GET ${config.publicBaseUrl}/telegram\` (@BaseGuardRadarBot, free group scans, 30-50% admin revenue share). X: \`GET ${config.publicBaseUrl}/x\` (@baseguardx).
 - Verify a Signed Report/Receipt: \`GET ${config.publicBaseUrl}/verify\` (paste JSON) or \`POST ${config.publicBaseUrl}/api/v1/verify\`; public keys at \`GET ${config.publicBaseUrl}/.well-known/jwks.json\`.
 
 ## Token Risk Report (Human Checkout, USDC on Base)
@@ -1627,9 +1630,10 @@ ${RESEARCH_ARTICLES.map((a) => `  - ${a.shortTitle}: \`${config.publicBaseUrl}/r
 22. **Parallel Batch Audit (${config.batchPriceUsd} USDC — up to 10 tokens):** \`POST ${config.publicBaseUrl}${BATCH_ENDPOINT_PATH}\` — Concurrent batch scanning (20% unit discount, <30ms cached).
 23. **Full ${CATALOG_PAID_ENDPOINT_COUNT}-Endpoint & ${CATALOG_REMOTE_MCP_TOOL_COUNT}-Tool Suite:** Includes CEX Arbitrage / Perp Funding / Technical Signals / Macro Pulse ($0.002–$0.003), Pre-Trade Bundle ($0.006), Polymarket Arb Detector ($0.01), Perp Liquidation Radar ($0.008), MEV Slippage Simulator ($0.008), Smart-Money Activity Profiler ($0.015), Crypto Catalyst Signal ($0.008), Institutional Signed Compliance Certificate & Signed Price Attestation ($0.05 Ed25519 JCS), Self-Serve MCP & x402 Security Evaluator ($0.25 Ed25519), plus AI/NLP/Solana/Utility endpoints. See \`GET ${config.publicBaseUrl}/.well-known/x402\` and \`POST ${config.publicBaseUrl}/mcp\` for all ${CATALOG_PAID_ENDPOINT_COUNT} paid endpoints and ${CATALOG_REMOTE_MCP_TOOL_COUNT} MCP tools.
 
-## Dual Payment Rails (\`${config.network}\`, Chain ID \`${config.networkMeta.chainId}\`)
-- **Rail 1 (Primary — ${CATALOG_PROTOCOL} Base USDC):** Sign EIP-3009 \`TransferWithAuthorization\` for USDC (\`${config.networkMeta.usdcAddress}\`) to \`${config.payTo}\` via \`PAYMENT-SIGNATURE\` / \`X-PAYMENT\` header (Coinbase CDP Facilitator).
-- **Rail 2 (Secondary — Native ETH / WETH):** For agents holding only ETH or WETH (\`0x4200000000000000000000000000000000000006\`), transfer the USD-equivalent ETH or WETH to \`${config.payTo}\` on Base and pass the confirmed tx hash in the \`X-PAYMENT-ETH-TX\` header (replay-protected, single-use).
+## Payment Rails (10 networks)
+- **Primary — ${CATALOG_PROTOCOL} USDC across 10 networks:** Base, Solana, Polygon, Arbitrum, Avalanche, BSC, Ethereum, Optimism, Monad and World Chain, via Coinbase CDP, PayAI, Dexter and Daydreams facilitators. The HTTP 402 response lists every accepted network with task-language service name, tags and price; bad input returns 400 with no charge.
+- **Secondary — Native ETH / WETH on Base:** transfer the USD-equivalent ETH or WETH to \`${config.payTo}\` on Base and pass the confirmed tx hash in the \`X-PAYMENT-ETH-TX\` header (replay-protected, single-use).
+- **Prepaid credits:** deposit $1+ across 26 multi-chain rails for an instant X-API-Key at \`${config.publicBaseUrl}/credits\`.
 
 ### Request Body
 \`\`\`json
@@ -3709,6 +3713,10 @@ export function buildSitemapXml(config: AppConfig): string {
     { loc: `${config.publicBaseUrl}/report`, priority: "0.95" },
     { loc: `${config.publicBaseUrl}/partners`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/verified`, priority: "0.95" },
+    { loc: `${config.publicBaseUrl}/audit-mcp`, priority: "0.95" },
+    { loc: `${config.publicBaseUrl}/brand-watch`, priority: "0.95" },
+    { loc: `${config.publicBaseUrl}/telegram`, priority: "0.9" },
+    { loc: `${config.publicBaseUrl}/x`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/verify`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/spec`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/delegation`, priority: "0.9" },
@@ -3771,7 +3779,7 @@ export function buildMcpServerCard(config: AppConfig) {
     displayName: config.agentName,
     version: config.agentVersion,
     description:
-      "Autonomous x402 pay-per-call Base token security, EIP-1967 proxy, deployer rug-history, holder concentration + linked-cluster evidence, OFAC wallet compliance, and honeypot simulation oracle.",
+      "66 pay-per-call x402 APIs and 42 MCP tools across 10 networks: token risk and honeypot checks, wallet sanctions screening, MCP security evaluation, market data and AI utilities. USDC settlement, no API key.",
     homepage: config.publicBaseUrl,
     documentation: `${config.publicBaseUrl}/llms.txt`,
     transport: {
@@ -3812,6 +3820,25 @@ export function buildMcpServerCard(config: AppConfig) {
       { name: "defi_yield_radar", priceUsd: "$0.004" },
       { name: "arb_simulate", priceUsd: "$0.001" },
       { name: "mcp_security_eval", priceUsd: MCP_SECURITY_EVAL_PRICE_USD },
+      { name: "pre_trade_bundle", priceUsd: "$0.006" },
+      { name: "cex_arb_scanner", priceUsd: "$0.003" },
+      { name: "perp_funding_radar", priceUsd: "$0.003" },
+      { name: "polymarket_arb_detector", priceUsd: "$0.01" },
+      { name: "perp_liquidation_radar", priceUsd: "$0.008" },
+      { name: "mev_slippage_simulator", priceUsd: "$0.008" },
+      { name: "smart_money_pnl", priceUsd: "$0.015" },
+      { name: "crypto_catalyst_signal", priceUsd: "$0.008" },
+      { name: "signed_compliance_certificate", priceUsd: "$0.05" },
+      { name: "signed_price_attestation", priceUsd: "$0.05" },
+      { name: "market_technical_signals", priceUsd: "$0.003" },
+      { name: "crypto_macro_pulse", priceUsd: "$0.002" },
+      { name: "solana_token_audit", priceUsd: "$0.004" },
+      { name: "solana_newpairs_alpha", priceUsd: "$0.003" },
+      { name: "agent_web_search", priceUsd: "$0.003" },
+      { name: "pdf_to_markdown", priceUsd: "$0.003" },
+      { name: "llm_chat", priceUsd: "$0.003" },
     ],
+    toolCount: CATALOG_REMOTE_MCP_TOOL_COUNT,
+    paidEndpointCount: CATALOG_PAID_ENDPOINT_COUNT,
   };
 }

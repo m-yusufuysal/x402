@@ -58,6 +58,8 @@ import {
   normalizeEvmChain,
 } from "./evm-chains.js";
 import { RAVEN_LOGO_PNG } from "./logo-data.js";
+import { bazaarMetaForPath } from "./bazaar-metadata.js";
+import { renderAuditMcpHtml, renderBrandWatchHtml, renderTelegramHtml, renderXHtml } from "./growth-pages.js";
 import { buildInboundReplyText, parseInboundCheckRequest, verifyInboundSecret } from "./inbound.js";
 import {
   buildSellerScorecard,
@@ -3229,7 +3231,47 @@ ${entries}
     res.send(renderPartnersHtml(config));
   });
 
+  app.get("/audit-mcp", (req: Request, res: Response) => {
+    funnelTracker.track("audit_mcp_view", extractAttributionSource(req), "/audit-mcp");
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(renderAuditMcpHtml(config.publicBaseUrl));
+  });
+
+  app.get("/brand-watch", (req: Request, res: Response) => {
+    funnelTracker.track("brand_watch_view", extractAttributionSource(req), "/brand-watch");
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(renderBrandWatchHtml(config.publicBaseUrl));
+  });
+
+  app.get("/telegram", (req: Request, res: Response) => {
+    funnelTracker.track("telegram_view", extractAttributionSource(req), "/telegram");
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(renderTelegramHtml(config.publicBaseUrl));
+  });
+
+  app.get("/x", (req: Request, res: Response) => {
+    funnelTracker.track("x_view", extractAttributionSource(req), "/x");
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(renderXHtml(config.publicBaseUrl));
+  });
+
+  // Client funnel beacon (allowlisted events only; preview -> checkout -> paid).
+  app.post("/api/v1/funnel/event", (req: Request, res: Response) => {
+    const event = typeof req.body?.event === "string" ? req.body.event : "";
+    if (event !== "report_preview" && event !== "report_checkout_start") {
+      res.status(400).json({ error: "UNKNOWN_EVENT" });
+      return;
+    }
+    funnelTracker.track(event, extractAttributionSource(req), "/report");
+    res.json({ ok: true });
+  });
+
   app.post("/api/v1/report/preview", async (req: Request, res: Response) => {
+    funnelTracker.track("report_preview", extractAttributionSource(req), "/report");
     const address = typeof req.body?.address === "string" ? req.body.address.trim() : "";
     if (!/^0x[a-fA-F0-9]{40}$/.test(address)) {
       res.status(400).json({ error: "INVALID_ADDRESS", message: "Provide an EVM token contract address (0x...)." });
@@ -6156,15 +6198,8 @@ ${entries}
           };
           const matchedUtilitySpec = utilityAiSpecByPath.get(normalizedPath);
           const isGetPaidRoute = paidGetPaths.has(normalizedPath);
-          const routeTags: string[] = matchedUtilitySpec?.tags ?? (
-            normalizedPath.includes("llm")
-              ? ["ai", "llm", "chat", "deepseek"]
-              : normalizedPath.includes("price") || normalizedPath.includes("arb") || normalizedPath.includes("liquidity") || normalizedPath.includes("whale") || normalizedPath.includes("prediction")
-                ? ["trading", "crypto", "defi", "multichain", "base", "solana", "polygon", "arbitrum", "bsc"]
-                : normalizedPath.includes("search") || normalizedPath.includes("extract") || normalizedPath.includes("pdf")
-                  ? ["ai", "utility", "search", "markdown", "multichain"]
-                  : ["crypto", "security", "defi", "multichain", "base", "solana", "polygon", "arbitrum", "bsc"]
-          );
+          const bazaarMeta = bazaarMetaForPath(normalizedPath, tierPriceUsd);
+          const routeTags: string[] = bazaarMeta.tags;
           const solanaFeePayer =
             process.env.X402_SOLANA_FEE_PAYER?.trim() || payAiClient.getCachedSolanaFeePayer();
           const rawV1Error = typeof b.error === "string" ? b.error.trim() : "";
@@ -6197,9 +6232,9 @@ ${entries}
             chargeOnError: false,
             resource: {
               url: v2ResourceUrl,
-              description: String(first.description || ""),
+              description: bazaarMeta.description,
               mimeType: String(first.mimeType || "application/json"),
-              serviceName: config.agentName,
+              serviceName: bazaarMeta.serviceName,
               iconUrl: `${config.publicBaseUrl}/logo.png?v=3`,
               tags: routeTags,
             },
