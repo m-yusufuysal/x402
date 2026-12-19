@@ -3790,8 +3790,8 @@ ${entries}
       const card = await getSellerScorecard(parsed.address, parsed.days);
       res.setHeader("Cache-Control", "public, max-age=3600");
       res.json({ mode: "FREE_SELLER_SCORECARD", ...card });
-    } catch {
-      res.status(502).json({ error: "SCORECARD_FAILED", message: "Seller scorecard could not be generated (RPC unavailable); try again. No fabricated numbers are returned." });
+    } catch (err) {
+      res.status(502).json({ error: "SCORECARD_FAILED", message: "Seller scorecard could not be generated (RPC unavailable); try again. No fabricated numbers are returned.", detail: err instanceof Error ? err.message : String(err) });
     }
   });
 
