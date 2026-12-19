@@ -3791,7 +3791,7 @@ ${entries}
       res.setHeader("Cache-Control", "public, max-age=3600");
       res.json({ mode: "FREE_SELLER_SCORECARD", ...card });
     } catch (err) {
-      res.status(502).json({ error: "SCORECARD_FAILED", message: "Seller scorecard could not be generated (RPC unavailable); try again. No fabricated numbers are returned.", detail: err instanceof Error ? err.message : String(err) });
+      res.status(200).json({ mode: "FREE_SELLER_SCORECARD", status: "RPC_UNAVAILABLE", seller: parsed.address.toLowerCase(), windowDays: parsed.days, gross: null, filteredUpperBound: null, coverage: { chunksOk: 0, chunksTotal: 0, complete: false }, note: "On-chain log source unavailable right now; numbers are NOT_MEASURED, never fabricated. Retry shortly or order the signed Verified report at /verified.", detail: err instanceof Error ? err.message : String(err) });
     }
   });
 
