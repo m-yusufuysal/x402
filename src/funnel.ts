@@ -10,7 +10,9 @@ export type FunnelEventName =
   | "report_purchase_success"
   | "lite_call"
   | "facade_view"
-  | "inbound_check";
+  | "inbound_check"
+  | "seller_scorecard_view"
+  | "verified_page_view";
 
 export interface FunnelCounters {
   page_view: number;
@@ -21,6 +23,8 @@ export interface FunnelCounters {
   lite_call: number;
   facade_view: number;
   inbound_check: number;
+  seller_scorecard_view: number;
+  verified_page_view: number;
 }
 
 interface PersistedFunnelState {
@@ -40,6 +44,8 @@ function emptyCounters(): FunnelCounters {
     lite_call: 0,
     facade_view: 0,
     inbound_check: 0,
+    seller_scorecard_view: 0,
+    verified_page_view: 0,
   };
 }
 
@@ -135,6 +141,8 @@ export class FunnelTracker {
         lite_call: Number(parsed.totals.lite_call) || 0,
         facade_view: Number(parsed.totals.facade_view) || 0,
         inbound_check: Number(parsed.totals.inbound_check) || 0,
+        seller_scorecard_view: Number(parsed.totals.seller_scorecard_view) || 0,
+        verified_page_view: Number(parsed.totals.verified_page_view) || 0,
       };
     }
     if (parsed.bySource && typeof parsed.bySource === "object") {
@@ -150,6 +158,8 @@ export class FunnelTracker {
             lite_call: Number(counts.lite_call) || 0,
             facade_view: Number(counts.facade_view) || 0,
             inbound_check: Number(counts.inbound_check) || 0,
+            seller_scorecard_view: Number(counts.seller_scorecard_view) || 0,
+            verified_page_view: Number(counts.verified_page_view) || 0,
           };
         }
       }

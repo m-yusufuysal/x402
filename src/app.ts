@@ -60,6 +60,12 @@ import {
 import { RAVEN_LOGO_PNG } from "./logo-data.js";
 import { buildInboundReplyText, parseInboundCheckRequest, verifyInboundSecret } from "./inbound.js";
 import {
+  buildSellerScorecard,
+  fetchSellerPayments,
+  renderSellerPageHtml,
+  renderVerifiedPageHtml,
+} from "./seller-verified.js";
+import {
   BASEGUARD_CREDIT_PLANS,
   DEFAULT_SPEND_SAFETY_METADATA,
   PrepaidCreditStore,
@@ -3604,7 +3610,7 @@ ${entries}
       calibration: "Scores are uncalibrated (0/457 outcomes); informational only, not financial advice.",
       upgrade: {
         fullAudit: { method: "POST", url: `${config.publicBaseUrl}${PAID_ENDPOINT_PATH}`, priceUsd: config.priceUsd, protocol: "x402" },
-        report: `${config.publicBaseUrl}/report`,
+        report: `${config.publicBaseUrl}/report?address=${result.target.address}&src=lite`,
         note: "Full evidence chain, ownership/funding graph and signed attestation in the paid audit; Snapshot $29 / Signed Report $79.",
       },
     };
@@ -3731,11 +3737,89 @@ ${entries}
         { intent: "verify_a_signed_report", useWhen: "Use to verify a BaseGuard signed report/receipt before trusting it.", free: `${b}/verify`, api: { method: "POST", url: `${b}/api/v1/verify` } },
         { intent: "watch_a_token_for_changes", useWhen: "Use to register canary alerts on authority/LP changes.", page: `${b}/alerts`, api: { method: "POST", url: `${b}/api/v1/alerts/register` } },
         { intent: "deep_signed_due_diligence", useWhen: "Use for listing/launch due diligence: signed evidence-chain report.", page: `${b}/report`, priceUsd: "$29 Snapshot / $79 Signed" },
+        { intent: "verify_seller_revenue", useWhen: "Use before trusting an x402 seller revenue claim, listing a seller, or buying an agent product: wash-filtered scorecard separating sampler/self-pay/burst volume from repeat payers.", free: `${b}/api/v1/seller-scorecard?address=0x...&days=7`, page: `${b}/verified`, priceUsd: "$79 Verified Snapshot / $249 Due Diligence", notFor: "Proving organic demand from receipts alone; filtered volume is an upper bound." },
         { intent: "agent_mcp_tool_safety", useWhen: "Use before connecting an MCP server/x402 API: TLS, schema and fail-closed audit.", paid: { method: "POST", url: `${b}/api/v1/mcp-security-eval`, priceUsd: "$0.25" } },
       ],
       inbound: { method: "POST", url: `${b}/api/v1/inbound/check`, useWhen: "Use when a user explicitly asks in your app/mention flow: send {address} or {cast:{text}} and publish replyText yourself; BaseGuard never posts outbound.", consentModel: "explicit_request_only_no_outbound" },
       mcp: `${b}/mcp`, skill: "skills/baseguard-x402/SKILL.md", manifest: `${b}/.well-known/x402`,
     });
+  });
+
+
+  // BaseGuard Verified: wash-filtered seller scorecard (free) + signed
+  // due-diligence surface. Filtered volume is an upper bound, never sold
+  // as proven organic revenue.
+  const sellerScorecardCache = new Map<string, { at: number; card: ReturnType<typeof buildSellerScorecard> }>();
+  const getSellerScorecard = async (address: string, days: number) => {
+    const key = `${address.toLowerCase()}:${days}`;
+    const cached = sellerScorecardCache.get(key);
+    if (cached && Date.now() - cached.at < 3_600_000) return cached.card;
+    const { fromBlock, toBlock, payments } = await fetchSellerPayments({
+      seller: address, windowDays: days, fetchImpl: options.outboundFetch,
+    });
+    const card = buildSellerScorecard({
+      seller: address, windowDays: days, fromBlock, toBlock, payments,
+      publicBaseUrl: config.publicBaseUrl,
+    });
+    sellerScorecardCache.set(key, { at: Date.now(), card });
+    return card;
+  };
+  const parseSellerQuery = (req: Request): { address: string; days: number } | null => {
+    const address = typeof req.query.address === "string" ? req.query.address.trim() : "";
+    if (!/^0x[a-fA-F0-9]{40}$/.test(address)) return null;
+    const daysRaw = typeof req.query.days === "string" ? Number(req.query.days) : 7;
+    const days = daysRaw === 30 ? 30 : 7;
+    return { address, days };
+  };
+
+  app.get("/verified", (req: Request, res: Response) => {
+    funnelTracker.track("verified_page_view", extractAttributionSource(req), "/verified");
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(renderVerifiedPageHtml(config.publicBaseUrl, config.payTo));
+  });
+
+  app.get("/api/v1/seller-scorecard", async (req: Request, res: Response) => {
+    const parsed = parseSellerQuery(req);
+    if (!parsed) {
+      res.status(400).json({ error: "INVALID_ADDRESS", message: "Provide ?address=0x... (seller payTo wallet) and optional days=7|30.", example: `/api/v1/seller-scorecard?address=${config.payTo}&days=7` });
+      return;
+    }
+    funnelTracker.track("seller_scorecard_view", extractAttributionSource(req), "/api/v1/seller-scorecard");
+    try {
+      const card = await getSellerScorecard(parsed.address, parsed.days);
+      res.setHeader("Cache-Control", "public, max-age=3600");
+      res.json({ mode: "FREE_SELLER_SCORECARD", ...card });
+    } catch {
+      res.status(502).json({ error: "SCORECARD_FAILED", message: "Seller scorecard could not be generated (RPC unavailable); try again. No fabricated numbers are returned." });
+    }
+  });
+
+  app.get("/seller", (req: Request, res: Response) => {
+    const address = typeof req.query.address === "string" ? req.query.address.trim() : "";
+    if (!/^0x[a-fA-F0-9]{40}$/.test(address)) {
+      res.redirect(302, "/verified");
+      return;
+    }
+    res.redirect(302, `/seller/${address}`);
+  });
+
+  app.get("/seller/:address", async (req: Request, res: Response) => {
+    const address = String(req.params.address ?? "").trim();
+    if (!/^0x[a-fA-F0-9]{40}$/.test(address)) {
+      res.status(400).send("Invalid seller wallet address.");
+      return;
+    }
+    const days = req.query.days === "30" ? 30 : 7;
+    funnelTracker.track("seller_scorecard_view", extractAttributionSource(req), "/seller");
+    try {
+      const card = await getSellerScorecard(address, days);
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader("Cache-Control", "public, max-age=3600");
+      res.send(renderSellerPageHtml(card, config.publicBaseUrl));
+    } catch {
+      res.status(502).send("Seller scorecard temporarily unavailable (RPC). No fabricated numbers are shown. Try again shortly.");
+    }
   });
 
   app.get("/api/v1/preview", (req: Request, res: Response) => {
