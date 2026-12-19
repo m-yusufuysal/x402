@@ -1582,6 +1582,13 @@ ${RESEARCH_ARTICLES.map((a) => `  - ${a.shortTitle}: \`${config.publicBaseUrl}/r
 - Signed Report — **$79 USDC**: deep honeypot audit + Ed25519-signed receipt (\`x402-receipt-v1\`, RFC 8785 JCS) verifiable at \`${config.publicBaseUrl}/verify\` against \`/.well-known/jwks.json\`.
 - Purchase: \`POST ${config.publicBaseUrl}/api/v1/report/purchase\` with \`{"tier":"snapshot"|"signed","address":"0x...","chain":"base","txHash":"0x...","signature":"0x..."}\` where the payer wallet signs \`BaseGuard Report <tier> <address-lowercase>: <txHash-lowercase>\` (EIP-191). The report is generated and stored bound to the payment tx before the payment is settled as redeemed; if generation fails the tx is not burned and the same request can be retried, and a retry after success returns the same stored report.
 
+## BaseGuard Verified — Wash-Filtered Seller Revenue (Free Scorecard + Signed Due Diligence)
+- USE WHEN verifying an x402 seller revenue claim before listing, partnering, or buying an agent product. Gross receipts are inflated by catalog samplers, monitors, quest traffic and self-pay; Verified separates them.
+- Free Scorecard: \`GET ${config.publicBaseUrl}/api/v1/seller-scorecard?address=0x...&days=7\` (days 7 or 30) — gross vs filtered upper bound, excluded self-pay/burst/sampler-like volume, repeat payer rate, top-payer concentration, methodology and NOT_MEASURED limitations. Page: \`GET ${config.publicBaseUrl}/verified\`, shareable seller page \`GET ${config.publicBaseUrl}/seller/0x...\`.
+- Verified Snapshot — **$79 USDC**: 30-day wash-filtered analysis with payer-classification evidence and Ed25519-signed JSON verifiable at \`${config.publicBaseUrl}/verify\`.
+- Due Diligence — **$249 USDC**: Snapshot plus cross-seller sweep checks, funding-source review and signed attestation for buyers/partners/marketplaces.
+- Honesty: filtered volume is an UPPER BOUND, not proven organic revenue; payer intent from receipts alone is NOT_MEASURED.
+
 ## Verification Layer (Delegation, Alerts, Passport, Proof, Calibration)
 - Delegation Policy Check: \`GET ${config.publicBaseUrl}/delegation\`, \`POST ${config.publicBaseUrl}/api/v1/delegation/check\` with \`{"policy":{"owner":"0x...","agent":"0x...","allowedContracts":["0x..."],"maxSpendUsdPerTx":50,"maxSpendUsdPerDay":200},"proposal":{"to":"0x...","valueUsd":25}}\` — ALLOW/DENY + reasons + Ed25519-signed receipt. Pilot free while measuring demand; production $99/mo pilot or $0.01-$0.05/call planned. Pair with paid tx-firewall. No keys held, no on-chain enforcement.
 - Lookalike/Canary Alerts: \`GET ${config.publicBaseUrl}/alerts\`, \`POST ${config.publicBaseUrl}/api/v1/alerts/register\` — free pilot watch registration; paid monitoring $19-$49/mo per token planned; coverage NOT_MEASURED.
@@ -3701,6 +3708,7 @@ export function buildSitemapXml(config: AppConfig): string {
     { loc: `${config.publicBaseUrl}/radar`, priority: "0.95" },
     { loc: `${config.publicBaseUrl}/report`, priority: "0.95" },
     { loc: `${config.publicBaseUrl}/partners`, priority: "0.9" },
+    { loc: `${config.publicBaseUrl}/verified`, priority: "0.95" },
     { loc: `${config.publicBaseUrl}/verify`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/spec`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/delegation`, priority: "0.9" },

@@ -19,10 +19,10 @@ describe("agent discovery funnel: lite + facade", () => {
   });
   afterAll(async () => { await new Promise<void>((r) => server.close(() => r())); rmSync(tempDir, { recursive: true, force: true }); });
 
-  it("facade lists 6 task-shaped intents", async () => {
+  it("facade lists 7 task-shaped intents", async () => {
     const res = await fetch(`${baseUrl}/api/v1/facade`); expect(res.status).toBe(200);
     const body = await res.json() as { tools: Array<{ intent: string; useWhen: string }>; inbound: { url: string } };
-    expect(body.tools).toHaveLength(6);
+    expect(body.tools).toHaveLength(7);
     expect(body.tools[0].intent).toBe("before_buying_a_token");
     expect(body.tools.every((t) => t.useWhen.startsWith("Use "))).toBe(true);
     expect(body.inbound.url).toContain("/api/v1/inbound/check");
