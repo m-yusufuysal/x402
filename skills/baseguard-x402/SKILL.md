@@ -1,6 +1,6 @@
 ---
 name: baseguard-x402
-description: Pay-per-call security and market-risk data for AI agents across 7 EVM chains (Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche) + Solana — token contract risk checks, honeypot/proxy audits, wallet compliance, liquidation/funding alerts, and MCP evals. 59 x402 v2 endpoints + 42 Remote MCP tools, Paid-on-Proof, 22 deposit rails from $1.
+description: Pay-per-call security, OpenAI chat/completions, 10-chain RPC & market-risk APIs for AI agents across 9 EVM chains + Solana. 63 x402 v2 endpoints (10-chain direct USDC) + 42 Remote MCP tools, Paid-on-Proof, 26 deposit rails from $1.
 ---
 
 # BaseGuard v2.5.1 — Multi-Chain Security & Market-Risk Data for Agents

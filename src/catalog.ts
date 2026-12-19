@@ -8,7 +8,7 @@
  */
 
 export const CATALOG_VERSION = "2.5.1" as const;
-export const CATALOG_PAID_ENDPOINT_COUNT = 59 as const;
+export const CATALOG_PAID_ENDPOINT_COUNT = 63 as const;
 export const CATALOG_REMOTE_MCP_TOOL_COUNT = 42 as const;
 export const CATALOG_PRICE_RANGE = "$0.001–$0.25 USDC" as const;
 export const CATALOG_PAYMENT_NETWORK = "base" as const;
@@ -79,6 +79,10 @@ export const CANONICAL_ENDPOINT_PRICES: Readonly<Record<string, string>> = Objec
   "/api/v1/perp-funding-radar": "$0.003",
   "/api/v1/market-technical-signals": "$0.003",
   "/api/v1/crypto-macro-pulse": "$0.002",
+  "/api/v1/chat/completions": "$0.01",
+  "/api/v1/action-gate": "$0.01",
+  "/api/v1/inspect": "$0.005",
+  "/api/v1/rpc": "$0.002",
 });
 
 function parsePriceToMicroUsdc(priceStr: string): number {

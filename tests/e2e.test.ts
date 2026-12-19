@@ -6633,7 +6633,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     expect(oaRes.status).toBe(200);
     const oaJson = (await oaRes.json()) as { info: { version: string; description: string } };
     expect(oaJson.info.version).toBe(CATALOG_VERSION);
-    expect(oaJson.info.description).toContain("59 pay-per-call");
+    expect(oaJson.info.description).toContain("63 pay-per-call");
     expect(oaJson.info.description).toContain("42 Remote MCP tools");
 
     // (2) Data Honesty & dataAgeMs on P2 Smart-Money SWR and CEX SWR

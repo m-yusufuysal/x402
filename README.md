@@ -26,12 +26,12 @@ Support: support@baseguard.xyz
 
 ---
 
-BaseGuard **v2.5.1** exposes **59 pay-per-request endpoints** (`$0.001–$0.25 USDC`) and **42 Remote MCP tools** (all annotated with `title`, `annotations`, and `outputSchema`). Coverage spans **10 chains** (**9 EVM mainnets**: Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Monad, World Chain + **Solana**), with pay-per-call `HTTP 402` (`x402 v2` direct USDC settlement across **10 networks** via 4 facilitators: Coinbase CDP, PayAI, Dexter & Daydreams), **25+ multi-chain deposit rails** for prepaid API keys (`USDC, USDT, ETH, BNB, POL, AVAX, MON, SOL` starting at `$1`), or Apify Store — with **Paid-on-Proof HTTP 503** (`chargeOnError: false` — `$0` settled on upstream errors) and **RFC 8785 JCS + Ed25519** signed receipts.
+BaseGuard **v2.5.1** exposes **63 pay-per-request endpoints** (`$0.001–$0.25 USDC`) and **42 Remote MCP tools** (all annotated with `title`, `annotations`, and `outputSchema`). Coverage spans **10 chains** (**9 EVM mainnets**: Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Monad, World Chain + **Solana**), with pay-per-call `HTTP 402` (`x402 v2` direct USDC settlement across **10 networks** via 4 facilitators: Coinbase CDP, PayAI, Dexter & Daydreams), **25+ multi-chain deposit rails** for prepaid API keys (`USDC, USDT, ETH, BNB, POL, AVAX, MON, SOL` starting at `$1`), or Apify Store — with **Paid-on-Proof HTTP 503** (`chargeOnError: false` — `$0` settled on upstream errors) and **RFC 8785 JCS + Ed25519** signed receipts.
 
 ```
 Agent / Application / LLM
   ├── x402 v2 Direct (10 Chains: Base/SOL/POL/ARB/AVAX/BSC/ETH/OP/MON/WLD) ──┐
-  ├── 25+ Multi-Chain Credit Rails (9 EVM + Solana, from $1)               ──┼──▶ https://baseguard.xyz ──▶ 59 APIs + 42 MCP Tools (10 Chains)
+  ├── 25+ Multi-Chain Credit Rails (9 EVM + Solana, from $1)               ──┼──▶ https://baseguard.xyz ──▶ 63 APIs + 42 MCP Tools (10 Chains)
   ├── APIHub / PayAPI / Apify Store                                        ──┤                                  ├── Paid-on-Proof (503 = $0)
   └── Remote MCP (/mcp)                                                    ──┘                                  └── RFC 8785 Ed25519 Receipts
 ```
@@ -84,7 +84,7 @@ curl -s -X POST https://baseguard.xyz/api/v1/pre-trade-bundle \
 | `POST /api/v1/solana-token-audit` | `$0.004` | Solana SPL mint/freeze authority & liquidity rug audit |
 
 <details>
-<summary><strong>View all 59 paid endpoints (Security, AI, RPC & Utilities)</strong></summary>
+<summary><strong>View all 63 paid endpoints (Security, AI, RPC & Utilities)</strong></summary>
 
 - **Security & Compliance:** `/api/v1/mcp-security-eval` (`$0.25`), `/api/v1/deep-honeypot-audit` (`$0.01`), `/api/v1/batch-risk-audit` (`$0.02`), `/api/v1/tx-firewall` (`$0.005`), `/api/v1/wallet-compliance-check` (`$0.005`), `/api/v1/wallet-alpha-profile` (`$0.008`), `/api/v1/url-phishing-check` (`$0.005`), `/api/v1/quick-vet` (`$0.003`), `/api/v1/x402-trust-check` (`$0.005`).
 - **Market-Risk Data:** `/api/v1/prediction-market-odds` (`$0.003`), `/api/v1/solana-newpairs-alpha` (`$0.003`), `/api/v1/launch-radar` (`$0.008`), `/api/v1/crypto-macro-pulse` (`$0.002`), `/api/v1/dex-liquidity-quote` (`$0.002`), `/api/v1/whale-flow-signal` (`$0.003`), `/api/v1/arb-spread-scanner` (`$0.003`), `/api/v1/defi-yield-radar` (`$0.004`), `/api/v1/arb-simulate` (`$0.001`).

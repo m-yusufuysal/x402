@@ -109,6 +109,28 @@ import {
   runMcpSecurityEval,
 } from "./mcp-eval.js";
 import {
+  ACTION_GATE_DESCRIPTION,
+  ACTION_GATE_PATH,
+  ACTION_GATE_PRICE_USD,
+  ActionGateRequestSchema,
+  CHAT_COMPLETIONS_DESCRIPTION,
+  CHAT_COMPLETIONS_PATH,
+  CHAT_COMPLETIONS_PRICE_USD,
+  ChatCompletionsRequestSchema,
+  INSPECT_GET_DESCRIPTION,
+  INSPECT_GET_PATH,
+  INSPECT_GET_PRICE_USD,
+  MULTICHAIN_RPC_DESCRIPTION,
+  MULTICHAIN_RPC_PATH,
+  MULTICHAIN_RPC_PRICE_USD,
+  MultiChainRpcRequestSchema,
+  buildPublicChainsDirectory,
+  fetchPublicSpotPrice,
+  runAgentActionGate,
+  runMultiChainRpcPassthrough,
+  runOpenAiChatCompletions,
+} from "./competitor-suite.js";
+import {
   PRE_TRADE_BUNDLE_ATOMIC_USDC,
   PRE_TRADE_BUNDLE_PATH,
   PRE_TRADE_BUNDLE_PRICE_USD,
@@ -673,10 +695,17 @@ export function createApp(options: CreateAppOptions): {
     [SIGNED_COMPLIANCE_CERTIFICATE_PATH]: SIGNED_COMPLIANCE_CERTIFICATE_ATOMIC_USDC,
     [SIGNED_PRICE_ATTESTATION_PATH]: SIGNED_PRICE_ATTESTATION_ATOMIC_USDC,
     [MCP_SECURITY_EVAL_PATH]: MCP_SECURITY_EVAL_ATOMIC_USDC,
+    [CHAT_COMPLETIONS_PATH]: 10_000,
+    [ACTION_GATE_PATH]: 10_000,
+    [INSPECT_GET_PATH]: 5_000,
+    [MULTICHAIN_RPC_PATH]: 2_000,
     ...Object.fromEntries(UTILITY_AI_SPECS.map((s) => [s.path, s.priceAtomicUsdc])),
   };
   const totalPaidEndpointCount = Object.keys(paidMicroUsdcMap).length;
-  const paidGetPaths = new Set(UTILITY_AI_SPECS.filter((s) => s.method === "GET").map((s) => s.path));
+  const paidGetPaths = new Set([
+    INSPECT_GET_PATH,
+    ...UTILITY_AI_SPECS.filter((s) => s.method === "GET").map((s) => s.path),
+  ]);
   const isPaidRouteMatch = (methodUpper: string, normalizedPath: string): boolean =>
     (methodUpper === "POST" || (methodUpper === "GET" && paidGetPaths.has(normalizedPath))) &&
     normalizedPath in paidMicroUsdcMap;
@@ -4265,6 +4294,10 @@ ${entries}
     [SIGNED_COMPLIANCE_CERTIFICATE_PATH]: SIGNED_COMPLIANCE_CERTIFICATE_PRICE_USD,
     [SIGNED_PRICE_ATTESTATION_PATH]: SIGNED_PRICE_ATTESTATION_PRICE_USD,
     [MCP_SECURITY_EVAL_PATH]: MCP_SECURITY_EVAL_PRICE_USD,
+    [CHAT_COMPLETIONS_PATH]: CHAT_COMPLETIONS_PRICE_USD,
+    [ACTION_GATE_PATH]: ACTION_GATE_PRICE_USD,
+    [INSPECT_GET_PATH]: INSPECT_GET_PRICE_USD,
+    [MULTICHAIN_RPC_PATH]: MULTICHAIN_RPC_PRICE_USD,
     ...Object.fromEntries(UTILITY_AI_SPECS.map((s) => [s.path, s.priceUsd])),
   };
 
@@ -4823,6 +4856,73 @@ ${entries}
             },
           },
           resource: `${config.publicBaseUrl}${MCP_SECURITY_EVAL_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${CHAT_COMPLETIONS_PATH}`]: {
+        price: CHAT_COMPLETIONS_PRICE_USD,
+        network: config.network,
+        config: {
+          description: CHAT_COMPLETIONS_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 300,
+          discoverable: true,
+          inputSchema: {
+            bodyType: "json" as const,
+            bodyFields: {
+              model: { type: "string", required: false, description: "OpenAI-compatible model ID" },
+              messages: { type: "array", required: true, description: "OpenAI chat messages array" },
+            },
+          },
+          resource: `${config.publicBaseUrl}${CHAT_COMPLETIONS_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${ACTION_GATE_PATH}`]: {
+        price: ACTION_GATE_PRICE_USD,
+        network: config.network,
+        config: {
+          description: ACTION_GATE_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 300,
+          discoverable: true,
+          inputSchema: {
+            bodyType: "json" as const,
+            bodyFields: {
+              actionType: { type: "string", required: false, description: "swap | transfer | approve | fetch_url | pay_x402 | call_contract" },
+              target: { type: "string", required: true, description: "Target URL, 0x EVM address, or Solana address" },
+              chain: { type: "string", required: false, description: "Target chain across 10 networks" },
+            },
+          },
+          resource: `${config.publicBaseUrl}${ACTION_GATE_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`GET ${INSPECT_GET_PATH}`]: {
+        price: INSPECT_GET_PRICE_USD,
+        network: config.network,
+        config: {
+          description: INSPECT_GET_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 300,
+          discoverable: true,
+          resource: `${config.publicBaseUrl}${INSPECT_GET_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${MULTICHAIN_RPC_PATH}`]: {
+        price: MULTICHAIN_RPC_PRICE_USD,
+        network: config.network,
+        config: {
+          description: MULTICHAIN_RPC_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 300,
+          discoverable: true,
+          inputSchema: {
+            bodyType: "json" as const,
+            bodyFields: {
+              chain: { type: "string", required: false, description: "10 supported chains: base, ethereum, bsc, arbitrum, polygon, optimism, avalanche, monad, world, solana" },
+              method: { type: "string", required: true, description: "Read-only JSON-RPC method" },
+              params: { type: "array", required: false, description: "JSON-RPC params array" },
+            },
+          },
+          resource: `${config.publicBaseUrl}${MULTICHAIN_RPC_PATH}` as `${string}://${string}`,
         },
       },
       ...Object.fromEntries(
@@ -7857,6 +7957,188 @@ ${entries}
       }
     }
   );
+
+  // ---------------------------------------------------------------------------
+  // Competitor-Grade High-Demand x402 Endpoints (OpenAI, Action Gate, GET Inspect, 10-Chain RPC)
+  // ---------------------------------------------------------------------------
+  app.post(CHAT_COMPLETIONS_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = ChatCompletionsRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "OpenAI chat completions request failed validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const result = await runOpenAiChatCompletions(parsed.data, { fetchImpl: options.outboundFetch });
+      res.status(200).json(result);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post(ACTION_GATE_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = ActionGateRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Action Gate request failed validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const result = await runAgentActionGate({
+        input: parsed.data,
+        paymentNetwork: config.network,
+        payer,
+        paymentRail,
+        dnsLookup: options.dnsLookup,
+        fetchImpl: options.outboundFetch,
+      });
+      res.status(200).json(result);
+    } catch (err) {
+      if (err instanceof SsrfBlockedError) {
+        res.status(400).json({ error: "SSRF_BLOCKED", message: `${err.message}; payment was not settled.` });
+        return;
+      }
+      next(err);
+    }
+  });
+
+  app.get(INSPECT_GET_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const qUrl = typeof req.query.url === "string" ? req.query.url.trim() : "";
+      const qAddr = typeof req.query.address === "string" ? req.query.address.trim() : "";
+      const qChain = typeof req.query.chain === "string" ? req.query.chain.trim() : undefined;
+      const target = qUrl || qAddr;
+      if (!target) {
+        res.status(400).json({
+          error: "MISSING_QUERY_PARAM",
+          message: "Provide ?url=https://... or ?address=0x...&chain=base|solana|...; payment was not settled.",
+        });
+        return;
+      }
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const result = await runAgentActionGate({
+        input: {
+          actionType: qUrl ? "pay_x402" : "call_contract",
+          target,
+          chain: qChain,
+        },
+        paymentNetwork: config.network,
+        payer,
+        paymentRail,
+        dnsLookup: options.dnsLookup,
+        fetchImpl: options.outboundFetch,
+      });
+      res.status(200).json({ ...result, service: "inspect" });
+    } catch (err) {
+      if (err instanceof SsrfBlockedError) {
+        res.status(400).json({ error: "SSRF_BLOCKED", message: `${err.message}; payment was not settled.` });
+        return;
+      }
+      next(err);
+    }
+  });
+
+  app.post(MULTICHAIN_RPC_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = MultiChainRpcRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Multi-Chain RPC request failed validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const out = await runMultiChainRpcPassthrough({
+        chain: parsed.data.chain,
+        method: parsed.data.method,
+        rpcParams: parsed.data.params,
+        fetchImpl: options.outboundFetch,
+      });
+      if (!out.ok) {
+        res.status(400).json({ error: out.code, message: `${out.message} Payment was not settled.` });
+        return;
+      }
+      res.status(200).json(out.data);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Free Public Traffic-Magnet Endpoints (BlockRun Playbook — indexed as Public)
+  // ---------------------------------------------------------------------------
+  app.get("/api/v1/public/crypto/price/:symbol", async (req: Request, res: Response) => {
+    try {
+      const out = await fetchPublicSpotPrice(String(req.params.symbol || "BTC"), options.outboundFetch);
+      if (!out.ok) {
+        res.status(404).json({ error: "UNSUPPORTED_OR_UNAVAILABLE", ...out });
+        return;
+      }
+      res.status(200).json({
+        schemaVersion: "1.0.0",
+        tier: "public",
+        ...out,
+        upgrade: {
+          signedPriceAttestation: `${config.publicBaseUrl}${SIGNED_PRICE_ATTESTATION_PATH}`,
+          preTradeBundle: `${config.publicBaseUrl}${PRE_TRADE_BUNDLE_PATH}`,
+          actionGate: `${config.publicBaseUrl}${ACTION_GATE_PATH}`,
+        },
+      });
+    } catch (err) {
+      res.status(503).json({ error: "PRICE_FEED_UNAVAILABLE", message: err instanceof Error ? err.message : "error" });
+    }
+  });
+
+  app.get("/api/v1/public/gas/:chain", async (req: Request, res: Response) => {
+    try {
+      const rawChain = String(req.params.chain || "base").trim().toLowerCase();
+      if (rawChain === "solana" || rawChain === "sol") {
+        res.status(200).json({
+          schemaVersion: "1.0.0",
+          tier: "public",
+          chain: "solana",
+          baseFeeLamports: 5000,
+          estimatedUsdPerTx: 0.0007,
+          upgrade: { multichainRpc: `${config.publicBaseUrl}${MULTICHAIN_RPC_PATH}` },
+        });
+        return;
+      }
+      const evmChain = normalizeEvmChain(rawChain);
+      if (!evmChain) {
+        res.status(400).json({ error: "UNSUPPORTED_CHAIN", supported: [...SUPPORTED_EVM_CHAINS, "solana"] });
+        return;
+      }
+      const gas = await runBaseGasOracle({
+        network: evmChain,
+        paymentNetwork: config.network,
+        priceUsd: "$0.000",
+        payer: null,
+        paymentRail: "x402-usdc",
+        rpcUrl: evmChain === config.network ? config.rpcUrl : undefined,
+      });
+      res.status(200).json({
+        schemaVersion: "1.0.0",
+        tier: "public",
+        chain: evmChain,
+        gas: gas.gas,
+        upgrade: { multichainRpc: `${config.publicBaseUrl}${MULTICHAIN_RPC_PATH}` },
+      });
+    } catch (err) {
+      res.status(503).json({ error: "GAS_FEED_UNAVAILABLE", message: err instanceof Error ? err.message : "error" });
+    }
+  });
+
+  app.get("/api/v1/public/chains", (_req: Request, res: Response) => {
+    res.status(200).json(buildPublicChainsDirectory(config.publicBaseUrl));
+  });
 
   // Feature-flagged MoR Card Checkout (disabled by default: CARD_CHECKOUT_ENABLED=false)
   const cardCheckout = new CardCheckoutManager(
