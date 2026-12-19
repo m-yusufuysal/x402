@@ -107,7 +107,7 @@ export const CANONICAL_EVM_TOKENS: Readonly<Record<string, readonly CanonicalTok
     { symbol: "WMON", name: "Wrapped Monad", address: "0x3bd359C1119dA7Da1D913D1C4D2B7c461115433A" },
   ],
   world: [
-    { symbol: "USDC", name: "USD Coin (World Chain)", address: "0x79A02482A880bCe3F13e09Da970dC34db4CD24d1" },
+    { symbol: "USDC", name: "USD Coin (World Chain)", address: "0x79A02482A880bCE3F13e09Da970dC34db4CD24d1" },
     { symbol: "WETH", name: "Wrapped Ether", address: "0x4200000000000000000000000000000000000006" },
     { symbol: "WLD", name: "Worldcoin", address: "0x2cFc85d8E48F8EAB294be644d9E25C3030863003" },
   ],

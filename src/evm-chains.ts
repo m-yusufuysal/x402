@@ -376,7 +376,7 @@ export const EVM_CHAIN_CONFIGS: Readonly<Record<SupportedEvmChain, EvmChainConfi
     dexScreenerSlug: "worldchain",
     geckoTerminalSlug: "world-chain",
     defiLlamaSlug: "world",
-    usdcAddress: "0x79A02482A880bCe3F13e09Da970dC34db4CD24d1",
+    usdcAddress: "0x79A02482A880bCE3F13e09Da970dC34db4CD24d1",
     wrappedNativeAddress: "0x4200000000000000000000000000000000000006",
     v2Dexes: [],
     explorerUrl: "https://worldscan.org",

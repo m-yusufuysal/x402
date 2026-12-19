@@ -133,7 +133,7 @@ export const PAYAI_SECONDARY_NETWORKS: readonly PayAiNetworkSpec[] = [
     caip2: "eip155:480",
     aliases: ["world", "worldchain", "world-chain", "eip155:480"],
     chainSlug: "world",
-    asset: "0x79A02482A880bCe3F13e09Da970dC34db4CD24d1",
+    asset: "0x79A02482A880bCE3F13e09Da970dC34db4CD24d1",
     assetSymbol: "USDC",
     decimals: 6,
     isSolana: false,
