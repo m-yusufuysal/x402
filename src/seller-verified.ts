@@ -240,14 +240,14 @@ async function rpcCall(
   const urls = preferredRpcUrl
     ? [...RPC_URLS.filter((u) => u !== preferredRpcUrl), preferredRpcUrl]
     : RPC_URLS;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 2; attempt++) {
    for (const url of urls) {
     try {
       const res = await fetchImpl(url, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", "user-agent": "BaseGuard/2.5.1 (+https://baseguard.xyz/verified)" },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(8_000),
       });
       if (!res.ok) throw new Error(`RPC HTTP ${res.status}`);
       const json = (await res.json()) as { result?: unknown; error?: { message?: string } };
