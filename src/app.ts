@@ -58,6 +58,7 @@ import {
   normalizeEvmChain,
 } from "./evm-chains.js";
 import { RAVEN_LOGO_PNG } from "./logo-data.js";
+import { buildInboundReplyText, parseInboundCheckRequest, verifyInboundSecret } from "./inbound.js";
 import {
   BASEGUARD_CREDIT_PLANS,
   DEFAULT_SPEND_SAFETY_METADATA,
@@ -598,6 +599,7 @@ export interface CreateAppOptions {
   rateLimit?: {
     free?: Partial<RateLimitConfig>;
     paid?: Partial<RateLimitConfig>;
+    inbound?: Partial<RateLimitConfig>;
   };
   idempotencyStore?: IdempotencyStore;
   sharedRedeemedTxStore?: SharedRedeemedTxStore;
@@ -654,6 +656,13 @@ export function createApp(options: CreateAppOptions): {
     capacity: options.rateLimit?.free?.capacity ?? 300,
     refillPerSecond: options.rateLimit?.free?.refillPerSecond ?? 5,
     maxTrackedIps: options.rateLimit?.free?.maxTrackedIps ?? 10_000,
+  });
+  // Consent-based inbound checks get a much tighter bucket than free reads:
+  // burst 20, sustained ~20/min per IP.
+  const inboundRateLimiter = new TokenBucketRateLimiter({
+    capacity: options.rateLimit?.inbound?.capacity ?? 20,
+    refillPerSecond: options.rateLimit?.inbound?.refillPerSecond ?? 1 / 3,
+    maxTrackedIps: options.rateLimit?.inbound?.maxTrackedIps ?? 10_000,
   });
   const paidOverrideLimiter = options.rateLimit?.paid
     ? new TokenBucketRateLimiter({
@@ -3579,6 +3588,28 @@ ${entries}
 
   // Free lite tier: score + top-3 reasons, no key. Discovery funnel entry;
   // full evidence chain stays in the paid audit / $29-$79 report.
+  const runLiteCheck = async (
+    address: string,
+    chain: Parameters<typeof auditContractRisk>[0]["network"]
+  ) => {
+    const result = await auditContractRisk({
+      address, network: chain, paymentNetwork: config.network,
+      includeBytecodeMetrics: false, priceUsd: "$0", payer: null, inspector, cache,
+    });
+    const findings = ((result as unknown as Record<string, unknown>).findings as Array<Record<string, unknown>> | undefined) ?? [];
+    return {
+      address: result.target.address, chain: result.target.chain,
+      symbol: result.tokenMetadata.symbol, riskScore: result.risk.score, verdict: result.risk.verdict,
+      topReasons: findings.slice(0, 3).map((f) => ({ title: f.title ?? f.code ?? "finding", severity: f.severity ?? null })),
+      calibration: "Scores are uncalibrated (0/457 outcomes); informational only, not financial advice.",
+      upgrade: {
+        fullAudit: { method: "POST", url: `${config.publicBaseUrl}${PAID_ENDPOINT_PATH}`, priceUsd: config.priceUsd, protocol: "x402" },
+        report: `${config.publicBaseUrl}/report`,
+        note: "Full evidence chain, ownership/funding graph and signed attestation in the paid audit; Snapshot $29 / Signed Report $79.",
+      },
+    };
+  };
+
   app.get("/api/v1/lite", async (req: Request, res: Response) => {
     const rawAddress = typeof req.query.address === "string" ? req.query.address : "";
     const parsed = EvmAddressSchema.safeParse(rawAddress);
@@ -3593,25 +3624,97 @@ ${entries}
     const chain = normalizeEvmChain(req.query.chain) ?? config.network;
     funnelTracker.track("lite_call", extractAttributionSource(req), "/api/v1/lite");
     try {
-      const result = await auditContractRisk({
-        address: parsed.data, network: chain, paymentNetwork: config.network,
-        includeBytecodeMetrics: false, priceUsd: "$0", payer: null, inspector, cache,
-      });
-      const findings = ((result as unknown as Record<string, unknown>).findings as Array<Record<string, unknown>> | undefined) ?? [];
+      const lite = await runLiteCheck(parsed.data, chain);
       res.setHeader("Cache-Control", "public, max-age=60");
+      res.json({ mode: "FREE_LITE", ...lite });
+    } catch {
+      res.status(502).json({ error: "LITE_FAILED", message: "Lite check could not be generated; try again." });
+    }
+  });
+
+  // Consent-based inbound check: a caller who explicitly asks (direct POST or
+  // a forwarded mention/webhook payload) gets the lite verdict in-response.
+  // BaseGuard never posts, DMs, or sends dust/memo from this path; publishing
+  // `replyText` is the caller's own consented action. Signature check is a
+  // draft shared-secret gate (INBOUND_WEBHOOK_SECRET); Farcaster signer
+  // verification needs the account owner's approval and is not done here.
+  app.get("/api/v1/inbound/check", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.json({
+      service: "BaseGuard inbound lite check",
+      method: "POST",
+      endpoint: `${config.publicBaseUrl}/api/v1/inbound/check`,
+      consentModel: "explicit_request_only_no_outbound",
+      accepts: [
+        { address: "0x...", chain: "base (optional)", source: "your-app (optional)" },
+        { cast: { text: "@baseguard check 0x..." }, note: "mention/webhook draft shape; first/only EVM address in text is checked" },
+      ],
+      rateLimit: "burst 20, ~20/min per IP",
+      signatureVerification: "draft: set INBOUND_WEBHOOK_SECRET and send x-baseguard-inbound-secret; Farcaster signer verification not implemented (owner approval required)",
+      returns: "lite riskScore/verdict/topReasons + replyText the caller may publish",
+    });
+  });
+
+  app.post("/api/v1/inbound/check", async (req: Request, res: Response) => {
+    const cfConnectingIp = req.header("cf-ray") ? req.header("cf-connecting-ip")?.trim() : undefined;
+    const clientIp = cfConnectingIp || req.ip || req.socket.remoteAddress || "unknown";
+    const verdict = inboundRateLimiter.consume(clientIp);
+    res.setHeader("X-RateLimit-Limit", String(verdict.limit));
+    res.setHeader("X-RateLimit-Remaining", String(verdict.remaining));
+    if (!verdict.allowed) {
+      res.setHeader("Retry-After", String(verdict.retryAfterSeconds));
+      res.status(429).json({ error: "RATE_LIMIT_EXCEEDED", message: "Inbound check rate limit exceeded.", retryAfterSeconds: verdict.retryAfterSeconds });
+      return;
+    }
+    const signature = verifyInboundSecret(req.header("x-baseguard-inbound-secret"), process.env.INBOUND_WEBHOOK_SECRET);
+    if (signature === "rejected") {
+      res.status(401).json({ error: "INVALID_INBOUND_SECRET", message: "x-baseguard-inbound-secret header does not match the configured secret." });
+      return;
+    }
+    const inbound = parseInboundCheckRequest(req.body);
+    if (inbound.consent === false) {
+      res.status(403).json({ error: "CONSENT_REQUIRED", message: "Inbound checks run only on explicit request; consent:false was sent." });
+      return;
+    }
+    if (inbound.ambiguousAddresses.length > 1) {
+      res.status(400).json({ error: "AMBIGUOUS_ADDRESS", message: "Mention text contains multiple token addresses; send one explicit address.", addresses: inbound.ambiguousAddresses });
+      return;
+    }
+    const parsed = EvmAddressSchema.safeParse(inbound.address ?? "");
+    if (!parsed.success) {
+      res.status(400).json({
+        error: "INVALID_ADDRESS",
+        message: "Send {address: '0x...'} or a mention payload {cast:{text:'... 0x...'}}.",
+        example: { address: config.networkMeta.usdcAddress, chain: config.network },
+      });
+      return;
+    }
+    if (inbound.chain !== undefined && inbound.chain !== null && !normalizeEvmChain(inbound.chain)) {
+      res.status(400).json({ error: "UNSUPPORTED_CHAIN", supportedChains: SUPPORTED_EVM_MAINNETS });
+      return;
+    }
+    const chain = normalizeEvmChain(inbound.chain) ?? config.network;
+    funnelTracker.track("inbound_check", inbound.source, "/api/v1/inbound/check");
+    try {
+      const lite = await runLiteCheck(parsed.data, chain);
       res.json({
-        mode: "FREE_LITE", address: result.target.address, chain: result.target.chain,
-        symbol: result.tokenMetadata.symbol, riskScore: result.risk.score, verdict: result.risk.verdict,
-        topReasons: findings.slice(0, 3).map((f) => ({ title: f.title ?? f.code ?? "finding", severity: f.severity ?? null })),
-        calibration: "Scores are uncalibrated (0/457 outcomes); informational only, not financial advice.",
-        upgrade: {
-          fullAudit: { method: "POST", url: `${config.publicBaseUrl}${PAID_ENDPOINT_PATH}`, priceUsd: config.priceUsd, protocol: "x402" },
-          report: `${config.publicBaseUrl}/report`,
-          note: "Full evidence chain, ownership/funding graph and signed attestation in the paid audit; Snapshot $29 / Signed Report $79.",
+        mode: "INBOUND_LITE",
+        source: inbound.source,
+        ...lite,
+        replyText: buildInboundReplyText({
+          symbol: lite.symbol, address: lite.address, chain: lite.chain,
+          riskScore: lite.riskScore, verdict: lite.verdict,
+          topReason: lite.topReasons[0]?.title,
+          reportUrl: `${config.publicBaseUrl}/report`,
+        }),
+        inbound: {
+          consentModel: "explicit_request_only_no_outbound",
+          outbound: "none_never_posts_dms_or_sends",
+          signatureVerification: signature,
         },
       });
     } catch {
-      res.status(502).json({ error: "LITE_FAILED", message: "Lite check could not be generated; try again." });
+      res.status(502).json({ error: "INBOUND_CHECK_FAILED", message: "Inbound lite check could not be generated; try again." });
     }
   });
 
@@ -3630,6 +3733,7 @@ ${entries}
         { intent: "deep_signed_due_diligence", useWhen: "Use for listing/launch due diligence: signed evidence-chain report.", page: `${b}/report`, priceUsd: "$29 Snapshot / $79 Signed" },
         { intent: "agent_mcp_tool_safety", useWhen: "Use before connecting an MCP server/x402 API: TLS, schema and fail-closed audit.", paid: { method: "POST", url: `${b}/api/v1/mcp-security-eval`, priceUsd: "$0.25" } },
       ],
+      inbound: { method: "POST", url: `${b}/api/v1/inbound/check`, useWhen: "Use when a user explicitly asks in your app/mention flow: send {address} or {cast:{text}} and publish replyText yourself; BaseGuard never posts outbound.", consentModel: "explicit_request_only_no_outbound" },
       mcp: `${b}/mcp`, skill: "skills/baseguard-x402/SKILL.md", manifest: `${b}/.well-known/x402`,
     });
   });

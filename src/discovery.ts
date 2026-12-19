@@ -492,12 +492,30 @@ export function buildAgentCard(config: AppConfig) {
 }
 
 export function buildAgentRegistration(config: AppConfig) {
+  // ERC-8004 registration-v1 file (https://eips.ethereum.org/EIPS/eip-8004).
+  // `registrations` stays empty until the on-chain Identity Registry mint is
+  // done by the owner (ERC8004_AGENT_ID / ERC8004_REGISTRY_ADDRESS env); the
+  // file is spec-shaped either way so the mint can point agentURI here.
   const card = buildAgentCard(config);
+  const base = config.publicBaseUrl;
   return {
     type: "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
-    domain: config.publicBaseUrl,
-    agentCard: `${config.publicBaseUrl}/.well-known/agent-card.json`,
+    name: "BaseGuard",
+    description:
+      "Use before buying, paying, or signing: pay-per-call token-risk, honeypot, mint/freeze authority, holder-concentration and LP-lock checks with signed, evidence-linked verdicts. x402 USDC micropayments (no API key) over MCP and HTTP; human signed reports at " +
+      `${base}/report. Consent-based inbound lite check: POST ${base}/api/v1/inbound/check. ` +
+      "Risk scores are rule-engine outputs and are not yet calibration-validated; treat the evidence chain, not the score alone, as the product.",
+    image: `${base}/logo.png?v=3`,
+    services: [
+      { name: "web", endpoint: `${base}/` },
+      { name: "MCP", endpoint: `${base}/mcp`, version: "2025-06-18" },
+      { name: "A2A", endpoint: `${base}/.well-known/agent-card.json`, version: "0.3.0" },
+      { name: "email", endpoint: "support@baseguard.xyz" },
+    ],
+    x402Support: true,
+    active: true,
     registrations: card.registrations,
+    supportedTrust: ["reputation"],
   };
 }
 
@@ -1541,6 +1559,8 @@ export function buildLlmsTxt(config: AppConfig): string {
 
 ## Discovery Endpoints (Free — Markdown Negotiation Supported via \`Accept: text/markdown\` or \`.md\`)
 - Agent Card (ERC-8004 / A2A): \`GET ${config.publicBaseUrl}/.well-known/agent-card.json\`
+- ERC-8004 Registration File: \`GET ${config.publicBaseUrl}/.well-known/agent-registration.json\` (registrations empty until on-chain mint)
+- Consent-based inbound lite check (explicit request only, never posts/sends outbound): \`POST ${config.publicBaseUrl}/api/v1/inbound/check\` with {address, chain?} or a mention payload {cast:{text}}
 - Standard x402 Discovery & Ed25519 JWKS: \`GET ${config.publicBaseUrl}/.well-known/x402\` & \`GET ${config.publicBaseUrl}/.well-known/jwks.json\`
 - Remote MCP Server & Card: \`${config.publicBaseUrl}/mcp\` & \`GET ${config.publicBaseUrl}/.well-known/mcp/server-card.json\`
 - Coding-Agent Skill & 1-Line Install: \`GET ${config.publicBaseUrl}/skill.md\` & \`GET ${config.publicBaseUrl}/install\`
