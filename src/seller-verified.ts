@@ -216,12 +216,12 @@ const BASE_USDC = "0x833589fcd6ed6e08f4c7c32d4f71b54bda02913";
 const TRANSFER_TOPIC =
   "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const RPC_URLS = [
+  "https://base.publicnode.com",
   "https://base-rpc.publicnode.com",
   "https://mainnet.base.org",
-  "https://base.llamarpc.com",
 ];
 const BLOCKS_PER_DAY = 43_200; // ~2s blocks
-const CHUNK_BLOCKS = 10_000;
+const CHUNK_BLOCKS = 50_000;
 
 type FetchImpl = typeof fetch;
 
@@ -283,9 +283,9 @@ export async function fetchSellerPayments(input: {
     ranges.push([start, Math.min(toBlock, start + CHUNK_BLOCKS - 1)]);
   }
   const logBatches: RawLog[][] = [];
-  for (let i = 0; i < ranges.length; i += 4) {
+  for (let i = 0; i < ranges.length; i += 2) {
     const batch = await Promise.all(
-      ranges.slice(i, i + 4).map(([start, end]) =>
+      ranges.slice(i, i + 2).map(([start, end]) =>
         rpcCall(fetchImpl, "eth_getLogs", [
           {
             address: BASE_USDC,
