@@ -81,7 +81,7 @@ export function backupCorruptJsonFile(
   return backupPath;
 }
 
-export type RedeemedTxPurpose = "credits" | "telegram-pro" | "report";
+export type RedeemedTxPurpose = "credits" | "telegram-pro" | "report" | "wall";
 
 export interface RedeemedTxRecord {
   txHash: string;
@@ -174,7 +174,9 @@ export class SharedRedeemedTxStore {
           ? "telegram-pro"
           : claim.purpose === "report"
             ? "report"
-            : "credits",
+            : claim.purpose === "wall"
+              ? "wall"
+              : "credits",
       redeemedAt: claim.updatedAt || claim.createdAt,
       beneficiary: claim.beneficiary,
     };
@@ -285,7 +287,9 @@ export class SharedRedeemedTxStore {
         ? "revenue:telegram_pro"
         : purpose === "report"
           ? "revenue:report"
-          : "liability:prepaid_credits";
+          : purpose === "wall"
+            ? "revenue:agent_wall"
+            : "liability:prepaid_credits";
 
     const entries: LedgerEntryInput[] =
       options?.entries && options.entries.length >= 2

@@ -212,6 +212,15 @@ import {
 } from "./p2-enterprise-services.js";
 import { registerWebhookEngine, type WebhookStore } from "./webhooks.js";
 import { SharedRedeemedTxStore, resolvePersistentFilePath } from "./storage.js";
+import {
+  AgentWallStore,
+  buildWallJson,
+  buildWallLlmsSection,
+  renderWallHtml,
+  validateWallClaimInput,
+  wallPriceMicroUsdForSoldCount,
+  wallSignMessage,
+} from "./agent-wall.js";
 import type { PaymentLedger } from "./payment-ledger.js";
 import {
   LLM_CHAT_DESCRIPTION,
@@ -785,6 +794,17 @@ export function createApp(options: CreateAppOptions): {
   const canaryWatchStore = new CanaryWatchStore(
     resolvePersistentFilePath(process.env.BASEGUARD_CANARY_PATH, "canary-watches.json", dataDir)
   );
+  const agentWallStore = new AgentWallStore(
+    resolvePersistentFilePath(process.env.BASEGUARD_WALL_PATH, "agent-wall.json", dataDir)
+  );
+  // Serializes wall claims so tier price (by sold count) and tile
+  // assignment are atomic across concurrent buyers.
+  let wallClaimChain: Promise<unknown> = Promise.resolve();
+  const withWallClaimLock = <T,>(fn: () => Promise<T>): Promise<T> => {
+    const run = wallClaimChain.then(fn, fn);
+    wallClaimChain = run.catch(() => undefined);
+    return run;
+  };
   // Daily prospective outcome labeling (in-app scheduler; the admin
   // endpoint below remains for manual passes). Disabled in tests and via
   // OUTCOME_LABELER_SCHEDULER=off.
@@ -1112,11 +1132,11 @@ export function createApp(options: CreateAppOptions): {
   });
 
   app.get("/llms.txt", (_req: Request, res: Response) => {
-    sendMarkdown(res, buildLlmsTxt(config), "public, max-age=300");
+    sendMarkdown(res, buildLlmsTxt(config) + buildWallLlmsSection(config.publicBaseUrl, agentWallStore), "public, max-age=60");
   });
 
   app.get("/api/llms.txt", (_req: Request, res: Response) => {
-    sendMarkdown(res, buildLlmsTxt(config), "public, max-age=300");
+    sendMarkdown(res, buildLlmsTxt(config) + buildWallLlmsSection(config.publicBaseUrl, agentWallStore), "public, max-age=60");
   });
 
   app.get("/llms-full.txt", (_req: Request, res: Response) => {
@@ -3053,6 +3073,15 @@ ${entries}
         network: config.network,
         replayProtected: true,
       },
+      agentWall: {
+        page: "/wall",
+        json: "/api/v1/wall.json",
+        totalTiles: 100000,
+        soldTiles: agentWallStore.soldCount,
+        goalUsd: 1000000,
+        sponsored: true,
+        note: "Advertising tiles only; zero effect on risk scores, rankings or verification. Not counted in the 66 pay-per-call x402 APIs.",
+      },
       discovery: {
         agentCard: "/.well-known/agent-card.json",
         x402Manifest: "/.well-known/x402.json",
@@ -3252,6 +3281,237 @@ ${entries}
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Cache-Control", "public, max-age=300");
     res.send(renderBrandWatchHtml(config.publicBaseUrl));
+  });
+
+
+  // ---- Agent Wall: 100,000 sponsored tiles, tiers sum to exactly $1,000,000.
+  // Advertising only; zero effect on scores/rankings. Claim checkout mirrors
+  // /report/purchase (USDC tx + payer signature), not an x402 paid API, so
+  // the 66 pay-per-call count is unchanged.
+  const wallScreenUrl = async (url: string) => {
+    try {
+      const check = await runUrlPhishingCheck({
+        url,
+        paymentNetwork: config.network,
+        priceUsd: "$0",
+        payer: null,
+        paymentRail: "x402-usdc",
+      });
+      const hardFindings = check.findings.filter((f) =>
+        /DRAINER|SEED_PHRASE|LOOKALIKE|PUNYCODE/.test(f)
+      );
+      return {
+        ok: check.risk.score < 50 && hardFindings.length === 0,
+        score: check.risk.score,
+        verdict: check.risk.verdict,
+        findings: check.findings,
+      };
+    } catch {
+      return { ok: false, score: 100, verdict: "CRITICAL", findings: ["UNSAFE_OR_UNREACHABLE_URL"] };
+    }
+  };
+
+  app.get("/wall", (req: Request, res: Response) => {
+    funnelTracker.track("agent_wall_view", extractAttributionSource(req), "/wall");
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=60");
+    res.send(
+      renderWallHtml({
+        baseUrl: config.publicBaseUrl,
+        network: config.network,
+        payTo: config.payTo,
+        usdcAddress: config.networkMeta.usdcAddress,
+        store: agentWallStore,
+      })
+    );
+  });
+
+  app.get("/api/v1/wall.json", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "public, max-age=60");
+    res.json(buildWallJson(config.publicBaseUrl, agentWallStore));
+  });
+
+  app.post("/api/v1/wall/precheck", async (req: Request, res: Response) => {
+    const validation = validateWallClaimInput((req.body ?? {}) as Record<string, unknown>);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.code, message: validation.message });
+      return;
+    }
+    const { input } = validation;
+    if (input.tileIndex !== null && agentWallStore.getTile(input.tileIndex)) {
+      res.status(409).json({ error: "TILE_TAKEN", message: `Tile #${input.tileIndex} is already sold. Pick another or omit tileIndex for auto-assign.` });
+      return;
+    }
+    const priceMicroUsd = wallPriceMicroUsdForSoldCount(agentWallStore.soldCount);
+    if (priceMicroUsd === null) {
+      res.status(409).json({ error: "WALL_SOLD_OUT", message: "All 100,000 Agent Wall tiles are sold." });
+      return;
+    }
+    const screen = await wallScreenUrl(input.url);
+    if (!screen.ok) {
+      res.status(422).json({
+        error: "URL_REJECTED",
+        message: "This URL failed the phishing/drainer screen and cannot be published on the wall. Do not pay for this tile.",
+        screen,
+      });
+      return;
+    }
+    res.json({
+      ok: true,
+      sponsored: true,
+      soldTiles: agentWallStore.soldCount,
+      priceMicroUsd,
+      priceUsd: priceMicroUsd / 1_000_000,
+      payTo: config.payTo,
+      usdcAddress: config.networkMeta.usdcAddress,
+      network: "base",
+      chainId: 8453,
+      eip681: `ethereum:${config.networkMeta.usdcAddress}@8453/transfer?address=${config.payTo}&uint256=${priceMicroUsd}`,
+      signMessageTemplate: wallSignMessage(input.name, input.url, "<txHash>"),
+      screen,
+      note: "Pay the exact USDC amount on Base, sign signMessageTemplate with <txHash> replaced by your payment tx hash (EIP-191), then POST /api/v1/wall/claim. Price is set by sold-tile count at claim time; claim promptly after paying.",
+    });
+  });
+
+  app.post("/api/v1/wall/claim", async (req: Request, res: Response) => {
+    const validation = validateWallClaimInput((req.body ?? {}) as Record<string, unknown>);
+    const txHash = typeof req.body?.txHash === "string" ? req.body.txHash.trim() : "";
+    const signature = typeof req.body?.signature === "string" ? req.body.signature.trim() : "";
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.code, message: validation.message });
+      return;
+    }
+    if (!txHash || !signature) {
+      res.status(400).json({ error: "INVALID_REQUEST", message: "Provide txHash and payer signature. Run POST /api/v1/wall/precheck first." });
+      return;
+    }
+    const { input } = validation;
+
+    const verifyPayment = async (priceMicroUsd: number) => {
+      const verification = await verifyBaseUsdcDepositTx({ txHash, payTo: config.payTo, fetchImpl: options.outboundFetch });
+      if (!verification.ok) {
+        res.status(402).json({ error: verification.code, message: verification.message, payTo: config.payTo });
+        return null;
+      }
+      if (verification.depositedMicroUsd < priceMicroUsd) {
+        res.status(402).json({
+          error: "UNDERPAID",
+          message: `Tile costs $${priceMicroUsd / 1_000_000} USDC at the current tier; payment was below that. Email support@baseguard.xyz with the tx hash.`,
+        });
+        return null;
+      }
+      const sigCheck = await verifyPayerOwnershipSignature({
+        payer: verification.payer,
+        txHash,
+        signature,
+        message: wallSignMessage(input.name, input.url, txHash),
+      });
+      if (!sigCheck.ok) {
+        res.status(403).json({ error: sigCheck.code, message: sigCheck.message });
+        return null;
+      }
+      return { payer: verification.payer, depositedMicroUsd: verification.depositedMicroUsd };
+    };
+
+    await withWallClaimLock(async () => {
+      try {
+        // Idempotent replay: same tx already claimed a tile.
+        const existing = agentWallStore.getByTxHash(txHash);
+        if (existing) {
+          if (existing.name !== input.name || existing.url !== input.url) {
+            res.status(409).json({ error: "TX_BOUND_TO_OTHER_TILE", message: "This payment already claimed a different tile." });
+            return;
+          }
+          const payment = await verifyPayment(existing.priceMicroUsd);
+          if (!payment) return;
+          if (!sharedRedeemedTxStore.isRedeemed(txHash)) {
+            sharedRedeemedTxStore.markRedeemed(txHash, "wall", payment.payer, {
+              amountMicroUsd: payment.depositedMicroUsd,
+              metadata: { tileIndex: existing.index, name: existing.name },
+            });
+          }
+          res.status(200).json({ ok: true, replayed: true, tile: existing, wall: `${config.publicBaseUrl}/wall` });
+          return;
+        }
+
+        const screen = await wallScreenUrl(input.url);
+        if (!screen.ok) {
+          res.status(422).json({
+            error: "URL_REJECTED",
+            message: "This URL failed the phishing/drainer screen and was not published. If you already paid, email support@baseguard.xyz with the tx hash for a refund review.",
+            screen,
+          });
+          return;
+        }
+
+        const priceMicroUsd = wallPriceMicroUsdForSoldCount(agentWallStore.soldCount);
+        if (priceMicroUsd === null) {
+          res.status(409).json({ error: "WALL_SOLD_OUT", message: "All 100,000 Agent Wall tiles are sold. Email support@baseguard.xyz with the tx hash for a refund review." });
+          return;
+        }
+        const tileIndex = input.tileIndex ?? agentWallStore.nextFreeIndex();
+        if (tileIndex === null) {
+          res.status(409).json({ error: "WALL_SOLD_OUT", message: "All 100,000 Agent Wall tiles are sold." });
+          return;
+        }
+        if (agentWallStore.getTile(tileIndex)) {
+          res.status(409).json({ error: "TILE_TAKEN", message: `Tile #${tileIndex} is already sold. Retry without tileIndex for auto-assign; your payment tx is not burned.` });
+          return;
+        }
+
+        const txLock = sharedRedeemedTxStore.tryAcquireTxLock(txHash, { purpose: "wall" });
+        if (!txLock.ok) {
+          res.status(409).json({ error: txLock.reason === "IN_PROGRESS" ? "TX_ALREADY_IN_PROGRESS" : "TX_ALREADY_REDEEMED", message: "This payment has already been redeemed or is being verified." });
+          return;
+        }
+        try {
+          if (creditStore.isTxRedeemed(txHash)) {
+            res.status(409).json({ error: "TX_ALREADY_REDEEMED", message: "This payment has already been redeemed." });
+            return;
+          }
+          const payment = await verifyPayment(priceMicroUsd);
+          if (!payment) return;
+
+          // Persist tile BEFORE settling the ledger claim (report pattern):
+          // a crash in between replays from the stored tile.
+          const claimed = agentWallStore.claimTile({
+            index: tileIndex,
+            name: input.name,
+            url: input.url,
+            tagline: input.tagline,
+            logoUrl: input.logoUrl,
+            payer: payment.payer,
+            txHash,
+            priceMicroUsd,
+          });
+          if (!claimed.ok) {
+            res.status(409).json({ error: claimed.reason, message: "Tile or payment already used." });
+            return;
+          }
+          const settled = sharedRedeemedTxStore.markRedeemed(txHash, "wall", payment.payer, {
+            amountMicroUsd: payment.depositedMicroUsd,
+            metadata: { tileIndex, name: input.name, ref: extractAttributionSource(req) },
+          });
+          if (!settled && !sharedRedeemedTxStore.isRedeemed(txHash)) {
+            res.status(502).json({ error: "WALL_SETTLE_FAILED", message: "Tile stored but settlement failed; retry the same request to receive it." });
+            return;
+          }
+          funnelTracker.track("agent_wall_claim", extractAttributionSource(req), "/wall");
+          res.status(201).json({
+            ok: true,
+            tile: claimed.tile,
+            soldTiles: agentWallStore.soldCount,
+            collectedUsd: agentWallStore.collectedMicroUsd / 1_000_000,
+            wall: `${config.publicBaseUrl}/wall`,
+            wallJson: `${config.publicBaseUrl}/api/v1/wall.json`,
+          });
+        } finally {
+          sharedRedeemedTxStore.releaseTxLock(txHash);
+        }
+      } catch {
+        res.status(502).json({ error: "WALL_CLAIM_FAILED", message: "Claim failed; your payment was NOT redeemed. Retry the same request, or email support@baseguard.xyz with the tx hash." });
+      }
+    });
   });
 
   app.get("/telegram", (req: Request, res: Response) => {

@@ -18,7 +18,9 @@ export type FunnelEventName =
   | "audit_mcp_view"
   | "brand_watch_view"
   | "telegram_view"
-  | "x_view";
+  | "x_view"
+  | "agent_wall_view"
+  | "agent_wall_claim";
 
 export interface FunnelCounters {
   page_view: number;
@@ -37,6 +39,8 @@ export interface FunnelCounters {
   brand_watch_view: number;
   telegram_view: number;
   x_view: number;
+  agent_wall_view: number;
+  agent_wall_claim: number;
 }
 
 interface PersistedFunnelState {
@@ -64,6 +68,8 @@ function emptyCounters(): FunnelCounters {
     brand_watch_view: 0,
     telegram_view: 0,
     x_view: 0,
+    agent_wall_view: 0,
+    agent_wall_claim: 0,
   };
 }
 
@@ -167,6 +173,8 @@ export class FunnelTracker {
         brand_watch_view: Number(parsed.totals.brand_watch_view) || 0,
         telegram_view: Number(parsed.totals.telegram_view) || 0,
         x_view: Number(parsed.totals.x_view) || 0,
+        agent_wall_view: Number(parsed.totals.agent_wall_view) || 0,
+        agent_wall_claim: Number(parsed.totals.agent_wall_claim) || 0,
       };
     }
     if (parsed.bySource && typeof parsed.bySource === "object") {
@@ -190,6 +198,8 @@ export class FunnelTracker {
             brand_watch_view: Number(counts.brand_watch_view) || 0,
             telegram_view: Number(counts.telegram_view) || 0,
             x_view: Number(counts.x_view) || 0,
+            agent_wall_view: Number(counts.agent_wall_view) || 0,
+            agent_wall_claim: Number(counts.agent_wall_claim) || 0,
           };
         }
       }
