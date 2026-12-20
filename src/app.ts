@@ -150,6 +150,10 @@ import {
   runOpenAiChatCompletions,
 } from "./competitor-suite.js";
 import {
+  COMPANY_INTEL_DESCRIPTION,
+  COMPANY_INTEL_PATH,
+  COMPANY_INTEL_PRICE_USD,
+  CompanyIntelRequestSchema,
   DEEP_RESEARCH_DESCRIPTION,
   DEEP_RESEARCH_PATH,
   DEEP_RESEARCH_PRICE_USD,
@@ -158,12 +162,18 @@ import {
   DOMAIN_INTEL_PATH,
   DOMAIN_INTEL_PRICE_USD,
   DomainIntelRequestSchema,
+  FULL_DUE_DILIGENCE_DESCRIPTION,
+  FULL_DUE_DILIGENCE_PATH,
+  FULL_DUE_DILIGENCE_PRICE_USD,
+  FullDueDiligenceRequestSchema,
   SCRAPE_STRUCTURED_DESCRIPTION,
   SCRAPE_STRUCTURED_PATH,
   SCRAPE_STRUCTURED_PRICE_USD,
   ScrapeStructuredRequestSchema,
+  runCompanyIntel,
   runDeepResearch,
   runDomainIntel,
+  runFullDueDiligence,
   runScrapeStructured,
 } from "./general-agent-services.js";
 import {
@@ -861,6 +871,8 @@ export function createApp(options: CreateAppOptions): {
     [DEEP_RESEARCH_PATH]: 50_000,
     [SCRAPE_STRUCTURED_PATH]: 20_000,
     [DOMAIN_INTEL_PATH]: 15_000,
+    [COMPANY_INTEL_PATH]: 150_000,
+    [FULL_DUE_DILIGENCE_PATH]: 250_000,
     ...Object.fromEntries(UTILITY_AI_SPECS.map((s) => [s.path, s.priceAtomicUsdc])),
   };
   const totalPaidEndpointCount = Object.keys(paidMicroUsdcMap).length;
@@ -5805,6 +5817,8 @@ ${entries}
     [DEEP_RESEARCH_PATH]: DEEP_RESEARCH_PRICE_USD,
     [SCRAPE_STRUCTURED_PATH]: SCRAPE_STRUCTURED_PRICE_USD,
     [DOMAIN_INTEL_PATH]: DOMAIN_INTEL_PRICE_USD,
+    [COMPANY_INTEL_PATH]: COMPANY_INTEL_PRICE_USD,
+    [FULL_DUE_DILIGENCE_PATH]: FULL_DUE_DILIGENCE_PRICE_USD,
     ...Object.fromEntries(UTILITY_AI_SPECS.map((s) => [s.path, s.priceUsd])),
   };
 
@@ -6482,6 +6496,43 @@ ${entries}
             },
           },
           resource: `${config.publicBaseUrl}${DOMAIN_INTEL_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${COMPANY_INTEL_PATH}`]: {
+        price: COMPANY_INTEL_PRICE_USD,
+        network: config.network,
+        config: {
+          description: COMPANY_INTEL_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 300,
+          discoverable: true,
+          inputSchema: {
+            bodyType: "json" as const,
+            bodyFields: {
+              domainOrUrl: { type: "string", required: true, description: "Company or project domain / URL" },
+              companyName: { type: "string", required: false, description: "Optional company/project name" },
+            },
+          },
+          resource: `${config.publicBaseUrl}${COMPANY_INTEL_PATH}` as `${string}://${string}`,
+        },
+      },
+      [`POST ${FULL_DUE_DILIGENCE_PATH}`]: {
+        price: FULL_DUE_DILIGENCE_PRICE_USD,
+        network: config.network,
+        config: {
+          description: FULL_DUE_DILIGENCE_DESCRIPTION,
+          mimeType: "application/json",
+          maxTimeoutSeconds: 300,
+          discoverable: true,
+          inputSchema: {
+            bodyType: "json" as const,
+            bodyFields: {
+              address: { type: "string", required: true, description: "EVM 0x address or Solana mint/wallet" },
+              chain: { type: "string", required: false, description: "Chain slug (default base; auto-detects Solana)" },
+              projectUrl: { type: "string", required: false, description: "Optional project URL" },
+            },
+          },
+          resource: `${config.publicBaseUrl}${FULL_DUE_DILIGENCE_PATH}` as `${string}://${string}`,
         },
       },
       ...Object.fromEntries(
@@ -9705,6 +9756,68 @@ ${entries}
         fetchImpl: options.outboundFetch,
       });
       res.status(200).json(result);
+    } catch (err) {
+      if (err instanceof SsrfBlockedError) {
+        res.status(400).json({ error: "SSRF_BLOCKED", message: `${err.message}; payment was not settled.` });
+        return;
+      }
+      next(err);
+    }
+  });
+
+  app.post(COMPANY_INTEL_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = CompanyIntelRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Company Intel request failed validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const result = await runCompanyIntel({
+        input: parsed.data,
+        paymentNetwork: config.network,
+        payer,
+        paymentRail,
+        dnsLookup: options.dnsLookup,
+        fetchImpl: options.outboundFetch,
+      });
+      const ed25519Attestation = attestationSigner.signPayload(COMPANY_INTEL_PATH, config.payTo, result);
+      res.status(200).json({ ...result, ed25519Attestation });
+    } catch (err) {
+      if (err instanceof SsrfBlockedError) {
+        res.status(400).json({ error: "SSRF_BLOCKED", message: `${err.message}; payment was not settled.` });
+        return;
+      }
+      next(err);
+    }
+  });
+
+  app.post(FULL_DUE_DILIGENCE_PATH, async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = FullDueDiligenceRequestSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "INVALID_REQUEST_BODY",
+          message: "Full Due Diligence request failed validation; payment was not settled.",
+          issues: parsed.error.issues,
+        });
+        return;
+      }
+      const { payer, paymentRail } = resolvePaymentContext(req, res);
+      const result = await runFullDueDiligence({
+        input: parsed.data,
+        paymentNetwork: config.network,
+        payer,
+        paymentRail,
+        dnsLookup: options.dnsLookup,
+        fetchImpl: options.outboundFetch,
+      });
+      const ed25519Attestation = attestationSigner.signPayload(FULL_DUE_DILIGENCE_PATH, config.payTo, result);
+      res.status(200).json({ ...result, ed25519Attestation });
     } catch (err) {
       if (err instanceof SsrfBlockedError) {
         res.status(400).json({ error: "SSRF_BLOCKED", message: `${err.message}; payment was not settled.` });

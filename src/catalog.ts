@@ -8,7 +8,7 @@
  */
 
 export const CATALOG_VERSION = "2.5.1" as const;
-export const CATALOG_PAID_ENDPOINT_COUNT = 66 as const;
+export const CATALOG_PAID_ENDPOINT_COUNT = 68 as const;
 export const CATALOG_REMOTE_MCP_TOOL_COUNT = 42 as const;
 export const CATALOG_PRICE_RANGE = "$0.001–$0.25 USDC" as const;
 export const CATALOG_PAYMENT_NETWORK = "base" as const;
@@ -101,6 +101,8 @@ export const CANONICAL_ENDPOINT_PRICES: Readonly<Record<string, string>> = Objec
   "/api/v1/deep-research": "$0.05",
   "/api/v1/scrape-structured": "$0.02",
   "/api/v1/domain-intel": "$0.015",
+  "/api/v1/company-intel": "$0.15",
+  "/api/v1/full-due-diligence": "$0.25",
 });
 
 function parsePriceToMicroUsdc(priceStr: string): number {

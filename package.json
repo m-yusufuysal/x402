@@ -1,7 +1,7 @@
 {
   "name": "@baseguard1324/x402-oracle",
   "version": "2.5.1",
-  "description": "66 pay-per-call x402 v2 APIs ($0.001-$0.25 USDC across 10 chains) & 42 annotated MCP tools: OpenAI chat/completions, deep-research, structured scrape, domain-intel, action-gate, 10-chain RPC & token security.",
+  "description": "68 pay-per-call x402 v2 APIs ($0.001-$0.25 USDC across 10 chains) & 42 annotated MCP tools: company-intel, full-due-diligence, OpenAI chat/completions, deep-research, scrape, domain-intel, action-gate, 10-chain RPC & token security.",
   "type": "module",
   "license": "MIT",
   "main": "dist/server.js",

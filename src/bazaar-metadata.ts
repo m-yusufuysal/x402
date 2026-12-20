@@ -124,6 +124,16 @@ export const BAZAAR_ROUTE_META: Readonly<Record<string, BazaarRouteMeta>> = Obje
     ["domain", "phishing", "brand-spoof", "dns", "email-auth"],
     "Domain intelligence check: DNS, email authentication (SPF/DKIM/DMARC), phishing and brand-impersonation signals. $0.015 USDC per call via x402."
   ),
+  "/api/v1/company-intel": meta(
+    "One-Call Company & Project Intel Bundle",
+    ["enrichment", "company-intel", "research", "b2b", "domain"],
+    "One-call B2B & Web3 company intelligence bundle: live DNS/SPF/DMARC, homepage scrape, AI agent-readiness, and cited deep research with Ed25519 attestation. $0.15 USDC via x402."
+  ),
+  "/api/v1/full-due-diligence": meta(
+    "Institutional Pre-Trade Due-Diligence Dossier",
+    ["due-diligence", "token-safety", "compliance", "ofac", "action-gate"],
+    "One-call pre-trade due-diligence dossier across EVM & Solana: token/contract screening, OFAC compliance, optional domain phishing audit, and Ed25519-signed enforcement verdict. $0.25 USDC via x402."
+  ),
   "/api/v1/solana-token-audit": meta(
     "Solana Token Risk & Freeze Check",
     ["solana", "honeypot", "freeze-authority", "rug-check", "token-safety"],

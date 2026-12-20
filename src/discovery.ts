@@ -54,12 +54,18 @@ import {
   MULTICHAIN_RPC_PRICE_USD,
 } from "./competitor-suite.js";
 import {
+  COMPANY_INTEL_DESCRIPTION,
+  COMPANY_INTEL_PATH,
+  COMPANY_INTEL_PRICE_USD,
   DEEP_RESEARCH_DESCRIPTION,
   DEEP_RESEARCH_PATH,
   DEEP_RESEARCH_PRICE_USD,
   DOMAIN_INTEL_DESCRIPTION,
   DOMAIN_INTEL_PATH,
   DOMAIN_INTEL_PRICE_USD,
+  FULL_DUE_DILIGENCE_DESCRIPTION,
+  FULL_DUE_DILIGENCE_PATH,
+  FULL_DUE_DILIGENCE_PRICE_USD,
   SCRAPE_STRUCTURED_DESCRIPTION,
   SCRAPE_STRUCTURED_PATH,
   SCRAPE_STRUCTURED_PRICE_USD,
@@ -1453,6 +1459,61 @@ export function buildBazaarManifest(config: AppConfig) {
           bodyType: "json",
           bodyFields: {
             domainOrUrl: { type: "string", required: true, description: "Domain name or https:// URL to profile (DNS, SPF/DMARC, phishing & AI readiness)" },
+          },
+        },
+      },
+      {
+        resource: `${config.publicBaseUrl}${COMPANY_INTEL_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description: COMPANY_INTEL_DESCRIPTION,
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: COMPANY_INTEL_PRICE_USD,
+          maxAmountRequired: "150000",
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: false, typicalLatencyMs: 3500, attestation: "ed25519" },
+        inputSchema: {
+          type: "http",
+          method: "POST",
+          bodyType: "json",
+          bodyFields: {
+            domainOrUrl: { type: "string", required: true, description: "Company or project domain / URL" },
+            companyName: { type: "string", required: false, description: "Optional company/project name" },
+          },
+        },
+      },
+      {
+        resource: `${config.publicBaseUrl}${FULL_DUE_DILIGENCE_PATH}`,
+        type: "http",
+        method: "POST",
+        discoverable: true,
+        description: FULL_DUE_DILIGENCE_DESCRIPTION,
+        mimeType: "application/json",
+        pricing: {
+          priceUsd: FULL_DUE_DILIGENCE_PRICE_USD,
+          maxAmountRequired: "250000",
+          asset: config.networkMeta.usdcAddress,
+          assetSymbol: "USDC",
+          network: config.network,
+          scheme: "exact",
+          payTo: config.payTo,
+        },
+        guarantees: { deterministic: true, typicalLatencyMs: 1200, attestation: "ed25519" },
+        inputSchema: {
+          type: "http",
+          method: "POST",
+          bodyType: "json",
+          bodyFields: {
+            address: { type: "string", required: true, description: "EVM 0x address or Solana mint/wallet" },
+            chain: { type: "string", required: false, description: "Chain slug (default base; auto-detects Solana)" },
+            projectUrl: { type: "string", required: false, description: "Optional project website URL for domain/phishing audit" },
           },
         },
       },
@@ -3185,6 +3246,44 @@ export function buildOpenApiSpec(config: AppConfig) {
           },
         },
       },
+      [COMPANY_INTEL_PATH]: {
+        post: {
+          operationId: "companyIntel",
+          summary: "One-Call B2B & Web3 Company Intelligence Bundle ($0.15 USDC)",
+          description: COMPANY_INTEL_DESCRIPTION,
+          tags: ["Search", "AI", "Utility"],
+          "x-x402-pricing": {
+            priceUsd: COMPANY_INTEL_PRICE_USD,
+            maxAmountRequired: "150000",
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          responses: {
+            "200": { description: "Combined DNS, structured scrape, AI-readiness & cited research bundle" },
+            "402": { description: "HTTP 402 Payment Required" },
+          },
+        },
+      },
+      [FULL_DUE_DILIGENCE_PATH]: {
+        post: {
+          operationId: "fullDueDiligence",
+          summary: "One-Call Institutional Pre-Trade Due-Diligence Dossier ($0.25 USDC)",
+          description: FULL_DUE_DILIGENCE_DESCRIPTION,
+          tags: ["Security", "Crypto"],
+          "x-x402-pricing": {
+            priceUsd: FULL_DUE_DILIGENCE_PRICE_USD,
+            maxAmountRequired: "250000",
+            network: config.network,
+            asset: config.networkMeta.usdcAddress,
+            payTo: config.payTo,
+          },
+          responses: {
+            "200": { description: "Ed25519-signed multi-chain pre-trade due-diligence dossier & enforcement verdict" },
+            "402": { description: "HTTP 402 Payment Required" },
+          },
+        },
+      },
       "/api/v1/public/crypto/price/BTC": {
         get: {
           operationId: "publicCryptoPrice",
@@ -3482,6 +3581,16 @@ export function buildWellKnownX402(config: AppConfig) {
       whenToUse: "USE WHEN verifying a domain's DNS, SPF/DMARC email auth, phishing risk, and AI/x402/A2A agent-readiness endpoints ($0.015).",
       exampleRequest: { domainOrUrl: "baseguard.xyz" },
       exampleResponse: { service: "domain-intel", domain: "baseguard.xyz", agentReadiness: { x402Manifest: true } },
+    },
+    [COMPANY_INTEL_PATH]: {
+      whenToUse: "USE WHEN a B2B sales, research, or investment agent needs a one-call company/project dossier combining DNS, homepage scrape, AI-readiness, and cited web research ($0.15).",
+      exampleRequest: { domainOrUrl: "baseguard.xyz", companyName: "BaseGuard" },
+      exampleResponse: { service: "company-intel", company: "BaseGuard", domain: "baseguard.xyz" },
+    },
+    [FULL_DUE_DILIGENCE_PATH]: {
+      whenToUse: "USE WHEN an institutional or trading agent needs a single Ed25519-signed pre-trade due-diligence dossier across EVM/Solana with compliance, domain phishing, and fail-closed enforcement ($0.25).",
+      exampleRequest: { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", chain: "base", projectUrl: "https://baseguard.xyz" },
+      exampleResponse: { service: "full-due-diligence", decision: "ALLOW", riskScore: 0 },
     },
     ...Object.fromEntries(
       UTILITY_AI_SPECS.map((spec) => [
