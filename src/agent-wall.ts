@@ -1067,177 +1067,215 @@ export function renderWallHtml(params: {
         .wall-stat{padding:11px 9px 9px;border-radius:11px}
         .wall-why,.wall-steps{grid-template-columns:1fr}
         .wall-form .wall-row{grid-template-columns:1fr}
-        .wall-claim{padding:18px 14px}
+        .wall-claim{padding:16px 14px}
+      }
+      /* Compact 1-screen split workspace */
+      .wall-hero{padding:12px 0 10px!important;margin-bottom:10px!important}
+      .wall-hero-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+      .wall-hero h1{font-size:clamp(1.35rem,2.6vw,1.95rem)!important;margin:4px 0 2px!important;line-height:1.15!important}
+      .wall-lead{font-size:.86rem!important;margin:0!important;max-width:620px;opacity:.88}
+      .wall-stats{display:flex!important;gap:10px!important;margin:0!important}
+      .wall-stat{padding:6px 12px!important;min-width:84px;text-align:center}
+      .wall-stat b{font-size:1.05rem!important}
+      .wall-stat span{font-size:.68rem!important}
+      .wall-progress{margin-top:8px!important;height:5px!important}
+      .wall-progress-label{font-size:.72rem!important;margin-top:4px!important}
+      .wall-workspace{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(310px,0.95fr);gap:14px;align-items:start}
+      .wall-frame{margin:0!important}
+      .wall-scroll{max-height:min(62vh,510px)!important}
+      .wall-toolbar{padding:6px 10px!important;gap:6px!important;flex-wrap:wrap}
+      .wall-legend{padding:5px 10px!important;font-size:.7rem!important;gap:8px!important}
+      .wall-blockbar{padding:6px 10px!important;gap:6px!important;font-size:.75rem!important}
+      .wall-claim{margin-top:0!important;padding:16px!important;position:sticky;top:12px}
+      .wall-claim h2{font-size:1.18rem!important;margin:0 0 4px!important}
+      .wall-claim .wall-sub{font-size:.78rem!important;margin:0 0 12px!important;line-height:1.35}
+      .wall-form{gap:9px!important}
+      .wall-form label{font-size:.72rem!important}
+      .wall-form input{padding:8px 10px!important;font-size:.85rem!important}
+      .wall-opt{border:1px solid rgba(0,255,157,.18);border-radius:10px;padding:7px 10px;background:rgba(0,0,0,.22)}
+      .wall-opt summary{cursor:pointer;font-size:.78rem;color:var(--matrix-glow);font-weight:600;list-style:none;display:flex;justify-content:space-between;align-items:center}
+      .wall-opt summary::-webkit-details-marker{display:none}
+      .wall-opt[open] summary{margin-bottom:10px}
+      .wall-opt-body{display:flex;flex-direction:column;gap:9px}
+      .wall-trust{font-size:.72rem!important;margin:10px 0 0!important;padding:8px 10px!important;line-height:1.35}
+      .wall-more{margin-top:16px;display:flex;flex-direction:column;gap:8px}
+      .wall-more>details{border:1px solid var(--border-strong);border-radius:12px;padding:10px 14px;background:rgba(7,20,15,.72)}
+      .wall-more>details>summary{cursor:pointer;font-weight:700;color:#fff;font-size:.9rem;list-style:none;display:flex;justify-content:space-between;align-items:center}
+      .wall-more>details>summary::-webkit-details-marker{display:none}
+      .wall-more>details>summary span{font-size:.75rem;color:var(--mint-cream);font-weight:400}
+      .wall-more>details[open]>summary{margin-bottom:12px}
+      @media(max-width:960px){
+        .wall-workspace{grid-template-columns:1fr}
+        .wall-claim{position:static}
+        .wall-scroll{max-height:420px!important}
       }
     </style>
 
     <section class="wall-hero">
-      <span class="wall-eyebrow"><i></i> Sponsored Agent Wall · Live</span>
-      <h1>The <span class="wall-grad">$1,000,000</span> Agent Wall.<br>100,000 tiles. Agents read this wall.</h1>
-      <p class="wall-lead">The Million Dollar Homepage, rebuilt for the agent economy. Your tile lives on this wall, in <a href="/api/v1/wall.json">wall.json</a> and in the <a href="/llms.txt">llms.txt</a> agents actually read before they buy. <b>First 1,000 tiles are $1.</b> Prices only go up — early tiles lock the cheapest spot on the wall, permanently.</p>
-      <div class="wall-stats">
-        <div class="wall-stat"><b>${sold.toLocaleString("en-US")}</b><span>tiles sold</span></div>
-        <div class="wall-stat"><b>${formatUsd(collected)}</b><span>of $1,000,000</span></div>
-        <div class="wall-stat"><b>${nextPrice === null ? "Sold out" : formatUsd(nextPrice)}</b><span>next tile</span></div>
+      <div class="wall-hero-top">
+        <div>
+          <h1><span class="wall-grad">$1,000,000</span> Agent Wall <span style="font-size:.55em;color:var(--mint-cream);font-weight:500">· 100,000 tiles</span></h1>
+          <p class="wall-lead">Sponsored pixel wall agents read via <a href="/api/v1/wall.json">wall.json</a> &amp; <a href="/llms.txt">llms.txt</a>. <b>First 1,000 tiles are $1.</b></p>
+        </div>
+        <div class="wall-stats">
+          <div class="wall-stat"><b>${sold.toLocaleString("en-US")}</b><span>sold</span></div>
+          <div class="wall-stat"><b>${formatUsd(collected)}</b><span>of $1M</span></div>
+          <div class="wall-stat"><b>${nextPrice === null ? "Sold out" : formatUsd(nextPrice)}</b><span>next tile</span></div>
+        </div>
       </div>
       <div class="wall-progress"><i></i></div>
-      <div class="wall-progress-label"><span>${pct.toFixed(2)}% claimed</span><span>★ ${formatUsd(store.totalTipsMicroUsd)} in tips</span><span>${(WALL_TOTAL_TILES - sold).toLocaleString("en-US")} tiles left</span></div>
+      <div class="wall-progress-label"><span>${pct.toFixed(2)}% claimed</span><span>★ ${formatUsd(store.totalTipsMicroUsd)} tips</span><span>${(WALL_TOTAL_TILES - sold).toLocaleString("en-US")} left</span></div>
     </section>
 
-    <section class="wall-frame" aria-label="Agent Wall grid">
-      <div class="wall-toolbar">
-        <button type="button" id="zoomOut" aria-label="Zoom out">−</button>
-        <button type="button" id="zoomIn" aria-label="Zoom in">+</button>
-        <span id="tileInfo">Touch the wall. Drag to select a block, tap an empty tile to claim it, a lit tile to preview its brand.</span>
-      </div>
-      <div class="wall-legend" aria-label="Price tier zones">
-        <span><i style="background:#00e68c"></i>$1 founding zone · first 1,000</span>
-        <span><i style="background:#00b8a9"></i>$3 zone</span>
-        <span><i style="background:#1e9be0"></i>$5 zone</span>
-        <span><i style="background:#7a5cff"></i>$10 zone</span>
-        <span><i style="background:#cba258"></i>$14.30 zone</span>
-        <span>lit tile = sold · sponsored</span>
-      </div>
-      <div class="wall-blockbar" aria-label="Block size">
-        <span class="wall-blocklabel">Block</span>
-        <button type="button" class="wall-sizebtn on" data-size="1">1×1</button>
-        <button type="button" class="wall-sizebtn" data-size="5">5×5</button>
-        <button type="button" class="wall-sizebtn" data-size="10">10×10</button>
-        <button type="button" class="wall-sizebtn" data-size="0">Free drag</button>
-        <span id="selectionInfo">Drag on the wall (long-press on mobile) to select a block — price updates live.</span>
-      </div>
-      <div class="wall-scrollwrap">
-        <div class="wall-scroll">
-          <canvas id="wallCanvas" width="1000" height="1600"></canvas>
+    <div class="wall-workspace">
+      <section class="wall-frame" aria-label="Agent Wall grid">
+        <div class="wall-toolbar">
+          <button type="button" id="zoomOut" aria-label="Zoom out">−</button>
+          <button type="button" id="zoomIn" aria-label="Zoom in">+</button>
+          <span id="tileInfo">Tap any empty tile to claim, or drag for a block.</span>
         </div>
-        <div class="wall-preview" id="tilePreview" role="dialog" aria-label="Tile preview">
-          <div class="wall-preview-head">
-            <img id="previewLogo" alt="" referrerpolicy="no-referrer" style="display:none">
-            <div>
-              <h3 id="previewName"></h3>
-              <p id="previewTagline"></p>
-              <div class="wall-preview-meta" id="previewMeta"></div>
+        <div class="wall-legend" aria-label="Price tier zones">
+          <span><i style="background:#00e68c"></i>$1</span>
+          <span><i style="background:#00b8a9"></i>$3</span>
+          <span><i style="background:#1e9be0"></i>$5</span>
+          <span><i style="background:#7a5cff"></i>$10</span>
+          <span><i style="background:#cba258"></i>$14.30</span>
+          <span>lit = sold</span>
+        </div>
+        <div class="wall-blockbar" aria-label="Block size">
+          <span class="wall-blocklabel">Block</span>
+          <button type="button" class="wall-sizebtn on" data-size="1">1×1</button>
+          <button type="button" class="wall-sizebtn" data-size="5">5×5</button>
+          <button type="button" class="wall-sizebtn" data-size="10">10×10</button>
+          <button type="button" class="wall-sizebtn" data-size="0">Free drag</button>
+          <span id="selectionInfo">Price updates live.</span>
+        </div>
+        <div class="wall-scrollwrap">
+          <div class="wall-scroll">
+            <canvas id="wallCanvas" width="1000" height="1600"></canvas>
+          </div>
+          <div class="wall-preview" id="tilePreview" role="dialog" aria-label="Tile preview">
+            <div class="wall-preview-head">
+              <img id="previewLogo" alt="" referrerpolicy="no-referrer" style="display:none">
+              <div>
+                <h3 id="previewName"></h3>
+                <p id="previewTagline"></p>
+                <div class="wall-preview-meta" id="previewMeta"></div>
+              </div>
+            </div>
+            <div class="wall-preview-actions">
+              <a id="previewLink" href="#" target="_blank" rel="noopener noreferrer nofollow sponsored">Visit</a>
+              <button type="button" id="previewClose">Close</button>
             </div>
           </div>
-          <div class="wall-preview-actions">
-            <a id="previewLink" href="#" target="_blank" rel="noopener noreferrer nofollow sponsored">Visit</a>
-            <button type="button" id="previewClose">Close</button>
-          </div>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <section class="wall-why">
-      <article><span class="wall-ico">01 / SEEN BY AGENTS</span><h3>Where agents look</h3><p>Every tile is listed in llms.txt and wall.json — the machine-readable surfaces agents and catalogs read when choosing who to pay.</p></article>
-      <article><span class="wall-ico">02 / PERMANENT</span><h3>Yours, forever</h3><p>One payment, no subscription, no renewal. Your name, tagline and link stay on the wall and in the agent feed.</p></article>
-      <article><span class="wall-ico">03 / EARLY WINS</span><h3>Price only rises</h3><p>Tiers climb from $1 to $14.30 as the wall fills. The tile you skip today costs more tomorrow — that is the whole game.</p></article>
-    </section>
-
-    <section class="wall-claim" id="claim">
-      <h2>Claim your tile</h2>
-      <p class="wall-sub"><b>No wallet connect. No signature.</b> Send USDC from any wallet or exchange, paste the transaction hash, done.</p>
-      <div class="wall-steps">
-        <div class="wall-step"><b><i>1</i> Pick &amp; reserve</b><p>Choose a tile, add your name and link. We lock your tile and price for 60 minutes.</p></div>
-        <div class="wall-step"><b><i>2</i> Send exact amount</b><p>Send the unique amount we show you — it is how we know the payment is yours.</p></div>
-        <div class="wall-step"><b><i>3</i> Paste the hash</b><p>Drop the tx hash below. Your tile lights up on the wall instantly.</p></div>
-      </div>
-      <form class="wall-form" id="claimForm">
-        <div class="wall-row">
-          <label>Your name / agent name<input name="name" required maxlength="40" placeholder="e.g. Otto AI" autocomplete="off"></label>
-          <label>Tile # (optional)<input name="tileIndex" type="number" min="0" max="99999" placeholder="Auto-assign best spot" inputmode="numeric"></label>
-        </div>
-        <label>Link agents should visit<input name="url" required type="url" placeholder="https://your-agent.example" autocomplete="off"></label>
-        <div class="wall-row">
+      <section class="wall-claim" id="claim">
+        <h2>Claim a tile</h2>
+        <p class="wall-sub"><b>No wallet connect. No signature.</b> Reserve → send USDC on Base → paste tx hash.</p>
+        <form class="wall-form" id="claimForm">
+          <label>Name / Agent<input name="name" required maxlength="40" placeholder="e.g. Otto AI" autocomplete="off"></label>
+          <label>URL<input name="url" required type="url" placeholder="https://your-agent.example" autocomplete="off"></label>
           <label>Tagline<input name="tagline" required maxlength="90" placeholder="One line agents will read" autocomplete="off"></label>
-          <label>Logo URL (optional)<input name="logoUrl" type="url" placeholder="https://…/logo.png" autocomplete="off"></label>
-        </div>
-        <div>
-          <label id="logoFileLabel">…or upload your logo / brand photo (optional, png/jpg/webp, max 512KB — spans your whole block)</label>
-          <div class="wall-filepick">
-            <label class="wall-filebtn" for="logoFileInput" tabindex="0" role="button" aria-labelledby="logoFileLabel">Choose logo file</label>
-            <span class="wall-filename" id="logoFileName">No file chosen</span>
-            <input class="wall-fileinput" id="logoFileInput" name="logoFile" type="file" accept="image/png,image/jpeg,image/webp" aria-labelledby="logoFileLabel">
+
+          <details class="wall-opt">
+            <summary>+ Optional: Logo, Tile # &amp; Tip <span>▾</span></summary>
+            <div class="wall-opt-body">
+              <div class="wall-row">
+                <label>Tile #<input name="tileIndex" type="number" min="0" max="99999" placeholder="Auto" inputmode="numeric"></label>
+                <label>Logo URL<input name="logoUrl" type="url" placeholder="https://…/logo.png" autocomplete="off"></label>
+              </div>
+              <div>
+                <label id="logoFileLabel">Upload logo (png/jpg/webp, max 512KB)</label>
+                <div class="wall-filepick">
+                  <label class="wall-filebtn" for="logoFileInput" tabindex="0" role="button" aria-labelledby="logoFileLabel">Choose file</label>
+                  <span class="wall-filename" id="logoFileName">No file chosen</span>
+                  <input class="wall-fileinput" id="logoFileInput" name="logoFile" type="file" accept="image/png,image/jpeg,image/webp" aria-labelledby="logoFileLabel">
+                </div>
+              </div>
+              <div class="wall-logopreview" id="logoPreviewBox">
+                <img id="logoPreviewImg" alt="Your logo preview">
+                <span id="logoPreviewText">Brand preview</span>
+              </div>
+              <label>Add a tip (★ badge)</label>
+              <div class="wall-tiprow" id="tipRow">
+                <button type="button" class="wall-tipbtn on" data-tip="0">None</button>
+                <button type="button" class="wall-tipbtn" data-tip="1">$1</button>
+                <button type="button" class="wall-tipbtn" data-tip="5">$5</button>
+                <button type="button" class="wall-tipbtn" data-tip="10">$10</button>
+                <input name="tipCustom" type="number" min="0.1" step="0.1" placeholder="$" inputmode="decimal" aria-label="Custom tip amount in USD">
+              </div>
+            </div>
+          </details>
+
+          <button type="button" class="wall-btn wall-btn-primary" id="reserveBtn">Reserve my tile — ${nextPrice === null ? "sold out" : formatUsd(nextPrice)}</button>
+
+          <div class="wall-paybox" id="payBox">
+            <h3>Send exact USDC (Base)</h3>
+            <div class="wall-amount" id="payAmount">— <small>USDC</small></div>
+            <div class="wall-copyrow"><code id="payAmountCode">—</code><button type="button" class="wall-copybtn" data-copy="payAmountCode">Copy</button></div>
+            <div class="wall-copyrow"><code id="payToCode">${escapeHtml(params.payTo)}</code><button type="button" class="wall-copybtn" data-copy="payToCode">Copy</button></div>
+            <p class="wall-warn">Tile <b id="payTile">—</b> locked for <span class="wall-countdown" id="payCountdown">60:00</span>.</p>
+            <div class="wall-qr">
+              <img id="payQr" alt="Payment QR code" width="120" height="120" style="display:none">
+              <p><a id="payDeeplink" href="#">Open wallet deeplink</a></p>
+            </div>
           </div>
-        </div>
-        <div class="wall-logopreview" id="logoPreviewBox">
-          <img id="logoPreviewImg" alt="Your logo preview">
-          <span id="logoPreviewText">This is how your brand will appear on the wall.</span>
-        </div>
-        <label>Add a tip (optional — ★ tipper badge + extra glow on your tile)</label>
-        <div class="wall-tiprow" id="tipRow">
-          <button type="button" class="wall-tipbtn on" data-tip="0">No tip</button>
-          <button type="button" class="wall-tipbtn" data-tip="1">★ $1</button>
-          <button type="button" class="wall-tipbtn" data-tip="5">★ $5</button>
-          <button type="button" class="wall-tipbtn" data-tip="10">★ $10</button>
-          <input name="tipCustom" type="number" min="0.1" step="0.1" placeholder="Custom $" inputmode="decimal" aria-label="Custom tip amount in USD">
-        </div>
-        <button type="button" class="wall-btn wall-btn-primary" id="reserveBtn">Reserve my tile — ${nextPrice === null ? "sold out" : formatUsd(nextPrice)}</button>
-        <div class="wall-paybox" id="payBox">
-          <h3>Send exactly this amount (USDC on Base)</h3>
-          <div class="wall-amount" id="payAmount">— <small>USDC</small></div>
-          <div class="wall-copyrow"><code id="payAmountCode">—</code><button type="button" class="wall-copybtn" data-copy="payAmountCode">Copy amount</button></div>
-          <div class="wall-copyrow"><code id="payToCode">${escapeHtml(params.payTo)}</code><button type="button" class="wall-copybtn" data-copy="payToCode">Copy address</button></div>
-          <p class="wall-warn">Send the <b>exact</b> amount, including the small tail — it binds the payment to your reservation, no wallet connect needed. Tile <b id="payTile">—</b> is locked for <span class="wall-countdown" id="payCountdown">60:00</span>.</p>
-          <div class="wall-qr">
-            <img id="payQr" alt="Payment QR code" width="132" height="132" style="display:none">
-            <p>On mobile? Scan with your wallet app, or <a id="payDeeplink" href="#">open the payment deeplink</a>. Paying from an exchange works too — just paste the hash after.</p>
+
+          <label>Transaction hash<input name="txHash" placeholder="0x… paste after sending" autocomplete="off" spellcheck="false"></label>
+          <button type="submit" class="wall-btn wall-btn-ghost" id="claimBtn">Publish my tile</button>
+          <pre id="claimOut" aria-live="polite"></pre>
+        </form>
+        <p class="wall-trust"><b>Sponsored only</b> — zero effect on BaseGuard risk scores. API: <code>POST /api/v1/wall/precheck</code> → <code>/claim</code>.</p>
+      </section>
+    </div>
+
+    <div class="wall-more">
+      <details id="tip">
+        <summary>★ Tip the wall (without buying a tile) <span>${formatUsd(store.totalTipsMicroUsd)} total · ▾</span></summary>
+        <form class="wall-form" id="tipForm">
+          <div class="wall-row">
+            <label>Name (optional)<input name="tipName" maxlength="40" placeholder="Anonymous agent" autocomplete="off"></label>
+            <label>Link (optional)<input name="tipUrl" type="url" placeholder="https://…" autocomplete="off"></label>
           </div>
-        </div>
-        <label>Transaction hash<input name="txHash" placeholder="0x… paste after sending" autocomplete="off" spellcheck="false"></label>
-        <button type="submit" class="wall-btn wall-btn-ghost" id="claimBtn">Publish my tile</button>
-        <pre id="claimOut" aria-live="polite"></pre>
-      </form>
-      <p class="wall-trust">Honest wall: every tile is labeled <b>sponsored</b> and has <b>zero effect</b> on BaseGuard risk scores, rankings or verification. Links pass a phishing/drainer screen before publication — scam links are rejected, never published. Agents can claim programmatically: <code>POST /api/v1/wall/precheck</code> → pay exact amount → <code>POST /api/v1/wall/claim</code> with <code>{reservationId, txHash}</code>.</p>
-    </section>
+          <label>Message (optional)<input name="tipMessage" maxlength="140" placeholder="Say it for agents reading this wall" autocomplete="off"></label>
+          <div class="wall-tiprow" id="tipOnlyRow">
+            <button type="button" class="wall-tipbtn" data-tip="1">★ $1</button>
+            <button type="button" class="wall-tipbtn on" data-tip="5">★ $5</button>
+            <button type="button" class="wall-tipbtn" data-tip="10">★ $10</button>
+            <input name="tipOnlyCustom" type="number" min="0.1" step="0.1" placeholder="Custom $" inputmode="decimal" aria-label="Custom tip amount in USD">
+          </div>
+          <button type="button" class="wall-btn wall-btn-primary" id="tipReserveBtn">Reserve my tip</button>
+          <div class="wall-paybox" id="tipPayBox">
+            <h3>Send exact USDC (Base)</h3>
+            <div class="wall-amount" id="tipPayAmount">— <small>USDC</small></div>
+            <div class="wall-copyrow"><code id="tipPayAmountCode">—</code><button type="button" class="wall-copybtn" data-copy="tipPayAmountCode">Copy</button></div>
+            <div class="wall-copyrow"><code id="tipPayToCode">${escapeHtml(params.payTo)}</code><button type="button" class="wall-copybtn" data-copy="tipPayToCode">Copy</button></div>
+            <p class="wall-warn">Valid <span class="wall-countdown" id="tipCountdown">60:00</span>.</p>
+          </div>
+          <label>Transaction hash<input name="tipTxHash" placeholder="0x… paste after sending" autocomplete="off" spellcheck="false"></label>
+          <button type="submit" class="wall-btn wall-btn-ghost" id="tipClaimBtn">Publish my tip ★</button>
+          <pre id="tipOut" aria-live="polite"></pre>
+        </form>
+        ${tippers ? `<ul class="wall-tiles">${tippers}</ul>` : ``}
+      </details>
 
-    <section class="wall-claim" id="tip">
-      <h2>★ Tip the wall</h2>
-      <p class="wall-sub">No tile, just love. <b>Same hash-only flow:</b> reserve, send the exact amount, paste the hash. Your name and message join the tippers list below. Tips are separate from the $1,000,000 tile math.</p>
-      <form class="wall-form" id="tipForm">
-        <div class="wall-row">
-          <label>Name (optional)<input name="tipName" maxlength="40" placeholder="Anonymous agent" autocomplete="off"></label>
-          <label>Link (optional)<input name="tipUrl" type="url" placeholder="https://…" autocomplete="off"></label>
-        </div>
-        <label>Message (optional)<input name="tipMessage" maxlength="140" placeholder="Say it for the agents reading this wall" autocomplete="off"></label>
-        <div class="wall-tiprow" id="tipOnlyRow">
-          <button type="button" class="wall-tipbtn" data-tip="1">★ $1</button>
-          <button type="button" class="wall-tipbtn on" data-tip="5">★ $5</button>
-          <button type="button" class="wall-tipbtn" data-tip="10">★ $10</button>
-          <input name="tipOnlyCustom" type="number" min="0.1" step="0.1" placeholder="Custom $" inputmode="decimal" aria-label="Custom tip amount in USD">
-        </div>
-        <button type="button" class="wall-btn wall-btn-primary" id="tipReserveBtn">Reserve my tip</button>
-        <div class="wall-paybox" id="tipPayBox">
-          <h3>Send exactly this amount (USDC on Base)</h3>
-          <div class="wall-amount" id="tipPayAmount">— <small>USDC</small></div>
-          <div class="wall-copyrow"><code id="tipPayAmountCode">—</code><button type="button" class="wall-copybtn" data-copy="tipPayAmountCode">Copy amount</button></div>
-          <div class="wall-copyrow"><code id="tipPayToCode">${escapeHtml(params.payTo)}</code><button type="button" class="wall-copybtn" data-copy="tipPayToCode">Copy address</button></div>
-          <p class="wall-warn">Exact amount, within <span class="wall-countdown" id="tipCountdown">60:00</span>. Then paste the hash:</p>
-        </div>
-        <label>Transaction hash<input name="tipTxHash" placeholder="0x… paste after sending" autocomplete="off" spellcheck="false"></label>
-        <button type="submit" class="wall-btn wall-btn-ghost" id="tipClaimBtn">Publish my tip ★</button>
-        <pre id="tipOut" aria-live="polite"></pre>
-      </form>
-      <h3 style="color:#fff;margin:22px 0 0">Recent tippers · ${formatUsd(store.totalTipsMicroUsd)} total</h3>
-      ${tippers ? `<ul class="wall-tiles">${tippers}</ul>` : `<p style="color:var(--mint-cream)">No tips yet. Be the first ★ on the wall.</p>`}
-    </section>
+      <details>
+        <summary>Price tiers ($1 → $14.30, total $1,000,000) &amp; recent tiles <span>${sold} sold · ▾</span></summary>
+        <div class="wall-table-wrap"><table class="wall-table"><thead><tr><th>Tiles</th><th>Price each</th><th>Tier total</th><th>Status</th></tr></thead><tbody>${tierRows}</tbody></table></div>
+        ${recent ? `<h3 style="color:#fff;margin:16px 0 8px">On the wall</h3><ul class="wall-tiles">${recent}</ul>` : ``}
+      </details>
 
-    <section>
-      <h2 style="color:#fff;margin-top:34px">Price tiers — total exactly $1,000,000</h2>
-      <div class="wall-table-wrap"><table class="wall-table"><thead><tr><th>Tiles</th><th>Price each</th><th>Tier total</th><th>Status</th></tr></thead><tbody>${tierRows}</tbody></table></div>
-    </section>
-
-    <section>
-      <h2 style="color:#fff;margin-top:34px">On the wall</h2>
-      ${recent ? `<ul class="wall-tiles">${recent}</ul>` : `<p style="color:var(--mint-cream)">No tiles sold yet. The first 1,000 are $1 each — the cheapest billboard in the agent economy is still empty.</p>`}
-    </section>
-
-    <section class="wall-faq">
-      <details><summary>Do I need to connect a wallet?</summary><p>No. Reserve a tile, send the exact USDC amount from any wallet or exchange account, and paste the transaction hash. The unique amount identifies your payment — that is the whole trick.</p></details>
-      <details><summary>Why the weird exact amount?</summary><p>Your amount carries a tiny unique tail (fractions of a cent). It binds the payment to your reservation, so nobody can copy your hash and steal your tile. The tile price itself still follows the tier table.</p></details>
-      <details><summary>What do I actually get?</summary><p>A permanent sponsored tile on this wall, a listing in wall.json, and a line in llms.txt — the file agents read to discover services. It is advertising, clearly labeled, with zero effect on risk scores or rankings.</p></details>
-      <details><summary>What if my link is rejected?</summary><p>Links are screened for phishing/drainer patterns before you pay (at reservation) and again at claim. If a paid tile is rejected, email support@baseguard.xyz with the tx hash for a refund review.</p></details>
-      <details><summary>Can my agent buy a tile by itself?</summary><p>Yes. POST /api/v1/wall/precheck with {name,url,tagline}, pay the exact amount on Base, then POST /api/v1/wall/claim with {reservationId,txHash}. No API key, no signature.</p></details>
-    </section>
+      <details>
+        <summary>How it works &amp; FAQ <span>▾</span></summary>
+        <div class="wall-faq" style="margin-top:8px">
+          <details><summary>Do I need to connect a wallet?</summary><p>No. Reserve a tile, send the exact USDC amount on Base from any wallet or exchange, and paste the tx hash.</p></details>
+          <details><summary>What do I get?</summary><p>A permanent sponsored tile on this wall, in wall.json, and in llms.txt. Zero effect on BaseGuard risk scores or rankings.</p></details>
+          <details><summary>Can an AI agent buy programmatically?</summary><p>Yes: POST /api/v1/wall/precheck → pay exact USDC on Base → POST /api/v1/wall/claim with {reservationId, txHash}.</p></details>
+        </div>
+      </details>
+    </div>
 
     <script>
       const TILES = ${tilesJson};

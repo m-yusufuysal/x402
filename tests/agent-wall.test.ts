@@ -370,7 +370,7 @@ describe("Agent Wall routes", () => {
     const text = await res.text();
     expect(text).toContain("Sponsored Agent Wall");
     expect(text).toContain("ZERO effect on BaseGuard risk scores");
-    expect(text).toContain("66 pay-per-call x402 APIs");
+    expect(text).toContain("68 pay-per-call x402 APIs");
   });
 
   it("claim without reservation is rejected and no tile is sold", async () => {
