@@ -5,7 +5,6 @@ import { verifyTypedData, type Hex } from "viem";
 import { paymentMiddleware } from "x402-express";
 import { createAttestationSigner } from "./attestation.js";
 import {
-  DEFAULT_SOLANA_TREASURY,
   getAcceptedMultiChainDepositMatrix,
   getAcceptedSolanaDepositEntry,
   verifyMultiChainEvmDepositTx,
@@ -58,6 +57,7 @@ import {
   normalizeEvmChain,
 } from "./evm-chains.js";
 import { RAVEN_LOGO_PNG } from "./logo-data.js";
+import { assertPinnedPayTo, resolveSolanaPayTo } from "./payto-pin.js";
 import { bazaarMetaForPath } from "./bazaar-metadata.js";
 import { renderAuditMcpHtml, renderBrandWatchHtml, renderTelegramHtml, renderXHtml } from "./growth-pages.js";
 import { buildInboundReplyText, parseInboundCheckRequest, verifyInboundSecret } from "./inbound.js";
@@ -664,6 +664,12 @@ export function createApp(options: CreateAppOptions): {
   telegramStore: TelegramStateStore;
 } {
   const { config } = options;
+  // payTo integrity (defense in depth with server.ts): in production on
+  // mainnet, refuse to build an app whose settlement wallet differs from
+  // the pinned constants, even if env/config were tampered with.
+  if (config.network === "base" && process.env.NODE_ENV === "production") {
+    assertPinnedPayTo({ evmPayTo: config.payTo, solanaPayTo: config.solanaPayTo, env: process.env });
+  }
   const payAiClient =
     options.payAiFacilitator ??
     createPayAiFacilitatorClient({
@@ -1002,7 +1008,7 @@ export function createApp(options: CreateAppOptions): {
     // Hardened HTTP Security Headers (CSP, HSTS, nosniff, Clickjacking & Cross-Origin isolation)
     res.setHeader(
       "Content-Security-Policy",
-      "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+      "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
     );
     res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload");
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -1060,6 +1066,75 @@ export function createApp(options: CreateAppOptions): {
         message: "Too many requests. Retry after the specified backoff window.",
         retryAfterSeconds: verdict.retryAfterSeconds,
       });
+      return;
+    }
+    next();
+  });
+
+  // Admin brute-force lockout: 10 failed admin auths from one IP lock admin
+  // surfaces for 15 minutes. Successful auth clears the counter.
+  const adminAuthFailures = new Map<string, { count: number; lockedUntil: number }>();
+  const isAdminPath = (path: string): boolean =>
+    path.startsWith("/admin/") ||
+    path.startsWith("/api/v1/admin/") ||
+    path === "/api/v1/metrics" ||
+    path === "/api/v1/ledger/label-outcomes";
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const path = (req.path || "/").replace(/\/+$/, "").toLowerCase() || "/";
+    if (!isAdminPath(path)) { next(); return; }
+    const cfIp = req.header("cf-ray") ? req.header("cf-connecting-ip")?.trim() : undefined;
+    const ip = cfIp || req.ip || req.socket.remoteAddress || "unknown";
+    const state = adminAuthFailures.get(ip);
+    if (state && state.lockedUntil > Date.now()) {
+      const retry = Math.max(1, Math.ceil((state.lockedUntil - Date.now()) / 1000));
+      res.setHeader("Retry-After", String(retry));
+      res.status(429).json({ error: "ADMIN_LOCKED", message: "Too many failed admin attempts. Try again later.", retryAfterSeconds: retry });
+      return;
+    }
+    res.on("finish", () => {
+      if (res.statusCode === 401) {
+        const cur = adminAuthFailures.get(ip) ?? { count: 0, lockedUntil: 0 };
+        cur.count += 1;
+        if (cur.count >= 10) {
+          cur.lockedUntil = Date.now() + 15 * 60_000;
+          cur.count = 0;
+          console.warn(`[SECURITY-ALARM] admin auth lockout for ip-hash-bucket after repeated failures on ${path}`);
+        }
+        if (adminAuthFailures.size > 10_000) adminAuthFailures.clear();
+        adminAuthFailures.set(ip, cur);
+      } else if (res.statusCode >= 200 && res.statusCode < 300) {
+        adminAuthFailures.delete(ip);
+      }
+    });
+    next();
+  });
+
+  // Tight per-IP limits on reservation/claim surfaces: precheck locks a
+  // tile/slot for 60 minutes, so unauthenticated reservation spam is a
+  // denial-of-inventory attack without this.
+  const sensitiveLimiters: Record<string, TokenBucketRateLimiter> = {
+    precheck: new TokenBucketRateLimiter({ capacity: 15, refillPerSecond: 1 / 20, maxTrackedIps: 10_000 }),
+    claim: new TokenBucketRateLimiter({ capacity: 30, refillPerSecond: 1, maxTrackedIps: 10_000 }),
+    preview: new TokenBucketRateLimiter({ capacity: 20, refillPerSecond: 1 / 10, maxTrackedIps: 10_000 }),
+  };
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (req.method.toUpperCase() !== "POST") { next(); return; }
+    const path = (req.path || "/").replace(/\/+$/, "").toLowerCase();
+    const kind =
+      path === "/api/v1/wall/precheck" || path === "/api/v1/wall/tip/precheck" || path === "/api/v1/spotlight/precheck"
+        ? "precheck"
+        : path === "/api/v1/wall/claim" || path === "/api/v1/spotlight/claim"
+          ? "claim"
+          : path === "/api/v1/report/preview" || path === "/api/v1/credits/topup"
+            ? "preview"
+            : null;
+    if (!kind) { next(); return; }
+    const cfIp = req.header("cf-ray") ? req.header("cf-connecting-ip")?.trim() : undefined;
+    const ip = cfIp || req.ip || req.socket.remoteAddress || "unknown";
+    const verdict = sensitiveLimiters[kind].consume(ip);
+    if (!verdict.allowed) {
+      res.setHeader("Retry-After", String(verdict.retryAfterSeconds));
+      res.status(429).json({ error: "RATE_LIMIT_EXCEEDED", message: "Too many requests. Retry after the specified backoff window.", retryAfterSeconds: verdict.retryAfterSeconds });
       return;
     }
     next();
@@ -3526,6 +3601,7 @@ ${entries}
       agentWallStore.createReservation({ ...input, logoUrl, tipMicroUsd: tip.tipMicroUsd })
     );
     if (!created.ok) {
+      if (logoUrl && logoUrl.startsWith("/wall-logos/")) wallLogoStore.delete(logoUrl);
       const taken = created.takenIndexes ?? [];
       const reserved = created.reservedIndexes ?? [];
       const message =
@@ -4873,7 +4949,7 @@ ${entries}
     return null;
   };
 
-  const solanaPayTo = (config.solanaPayTo || process.env.SOLANA_PAY_TO || DEFAULT_SOLANA_TREASURY).trim();
+  const solanaPayTo = resolveSolanaPayTo(config.solanaPayTo);
 
   const buildCreditPlansPayload = () => ({
     schemaVersion: "1.0.0",
@@ -5552,7 +5628,7 @@ ${entries}
   }
 
   function buildAlternativePaymentRails(priceUsd: string) {
-    const solanaPayTo = (config.solanaPayTo || process.env.SOLANA_PAY_TO || DEFAULT_SOLANA_TREASURY).trim();
+    const solanaPayTo = resolveSolanaPayTo(config.solanaPayTo);
     return [
       buildAlternativeEthRailInfo(priceUsd),
       {
@@ -6538,7 +6614,7 @@ ${entries}
           spec: payAiPayment.spec,
           priceUsd: tierPriceUsd,
           evmPayTo: config.payTo,
-          solanaPayTo: config.solanaPayTo || process.env.X402_SOLANA_PAY_TO,
+          solanaPayTo: resolveSolanaPayTo(config.solanaPayTo),
           resource: payAiResource,
           solanaFeePayer: payAiClient.getCachedSolanaFeePayer(),
         });
@@ -7124,7 +7200,7 @@ ${entries}
               ? buildPayAiMultiChainAccepts({
                   priceUsd: tierPriceUsd,
                   evmPayTo: config.payTo,
-                  solanaPayTo: config.solanaPayTo || process.env.X402_SOLANA_PAY_TO,
+                  solanaPayTo: resolveSolanaPayTo(config.solanaPayTo),
                   resource: v2ResourceUrl,
                   maxTimeoutSeconds: 300,
                   solanaFeePayer,

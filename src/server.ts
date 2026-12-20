@@ -2,8 +2,14 @@ import "dotenv/config";
 import { loadConfig } from "./config.js";
 import { createApp } from "./app.js";
 import { PAID_ENDPOINT_PATH } from "./schemas.js";
+import { assertPinnedPayTo } from "./payto-pin.js";
 
 const config = loadConfig();
+// Fail-closed payTo integrity: on mainnet the settlement wallets must match
+// the constants pinned in src/payto-pin.ts, whatever the env says.
+if (config.network === "base") {
+  assertPinnedPayTo({ evmPayTo: config.payTo, solanaPayTo: config.solanaPayTo, env: process.env });
+}
 const { app } = createApp({ config });
 
 const server = app.listen(config.port, config.host, () => {

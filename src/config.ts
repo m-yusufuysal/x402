@@ -4,6 +4,7 @@ import type { Address } from "viem";
 import { getAddress } from "viem";
 import { z } from "zod";
 import { CATALOG_VERSION } from "./catalog.js";
+import { assertPinnedPayTo } from "./payto-pin.js";
 
 const SupportedBaseNetworkSchema = z.enum(["base-sepolia", "base"]);
 export type SupportedBaseNetwork = z.infer<typeof SupportedBaseNetworkSchema>;
@@ -184,8 +185,19 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const rawAgentId = env.ERC8004_AGENT_ID?.trim();
   const erc8004AgentId = rawAgentId ? Number(rawAgentId) : undefined;
   const erc8004RegistryAddress = env.ERC8004_REGISTRY_ADDRESS?.trim() || undefined;
-  const solanaPayTo = env.SOLANA_PAY_TO?.trim() || undefined;
+  const solanaPayTo = env.SOLANA_PAY_TO?.trim() || env.X402_SOLANA_PAY_TO?.trim() || undefined;
   const adminApiKey = env.ADMIN_API_KEY?.trim() || undefined;
+  // payTo pin: enforced in production mainnet (and when explicitly enabled).
+  // A tampered env var must never silently redirect customer payments.
+  if (
+    network === "base" &&
+    (env.NODE_ENV === "production" || env.BASEGUARD_ENFORCE_PAYTO_PIN === "1")
+  ) {
+    assertPinnedPayTo({ evmPayTo: payTo, solanaPayTo, env });
+  }
+  if (adminApiKey && adminApiKey.length < 24) {
+    console.warn("[SECURITY] ADMIN_API_KEY is shorter than 24 characters; rotate to a long random value.");
+  }
   const metricsLogPath = env.METRICS_LOG_PATH?.trim() || "./data/telemetry.jsonl";
 
   return {

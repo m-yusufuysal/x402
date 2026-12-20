@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { dirname } from "node:path";
 import { escapeHtml, renderShell } from "./web.js";
@@ -385,9 +385,28 @@ export class WallLogoStore {
   save(upload: WallLogoUpload): string | null {
     if (!this.dir) return null;
     mkdirSync(this.dir, { recursive: true });
+    // Disk-fill guard: unauthenticated precheck uploads are capped in
+    // aggregate, not just per file.
+    try {
+      const existing = readdirSync(this.dir).filter((f) => WALL_LOGO_FILE_RE.test(f));
+      if (existing.length >= 5000) return null;
+      let total = 0;
+      for (const f of existing) total += statSync(join(this.dir, f)).size;
+      if (total + upload.buffer.length > 512 * 1024 * 1024) return null;
+    } catch {
+      return null;
+    }
     const name = `${randomUUID().replace(/-/g, "")}.${upload.ext}`;
     writeFileSync(join(this.dir, name), upload.buffer);
     return `/wall-logos/${name}`;
+  }
+
+  /** Remove an uploaded logo (orphan cleanup when reservation fails). */
+  delete(logoPath: string | null | undefined): void {
+    if (!this.dir || !logoPath) return;
+    const name = logoPath.replace(/^\/wall-logos\//, "");
+    if (!WALL_LOGO_FILE_RE.test(name)) return;
+    try { unlinkSync(join(this.dir, name)); } catch { /* already gone */ }
   }
 
   read(fileName: string): { buffer: Buffer; contentType: string } | null {
@@ -1032,6 +1051,12 @@ export function renderWallHtml(params: {
       .wall-preview-actions{display:flex;gap:8px;margin-top:12px}
       .wall-preview-actions a{flex:1;text-align:center;background:linear-gradient(135deg,#00ff9d,#00a862);color:#03110b;font-weight:800;border-radius:10px;padding:11px 12px;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .wall-preview-actions button{appearance:none;border:1px solid var(--border);background:transparent;color:var(--mint-cream);border-radius:10px;padding:11px 14px;cursor:pointer;font-weight:700}
+      .wall-filepick{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+      .wall-filebtn{display:inline-flex;align-items:center;gap:8px;appearance:none;border:1px solid var(--border-strong);background:rgba(0,255,157,.1);color:var(--matrix-glow);border-radius:10px;padding:11px 16px;font-weight:700;cursor:pointer;font-size:.92rem}
+      .wall-filebtn:hover{background:rgba(0,255,157,.18)}
+      .wall-filebtn:focus-visible{outline:2px solid var(--matrix-glow);outline-offset:2px}
+      .wall-filename{color:var(--muted-sage);font-size:.88rem;text-transform:none;letter-spacing:0}
+      .wall-fileinput{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
       .wall-logopreview{display:none;align-items:center;gap:12px;border:1px dashed rgba(0,255,157,.4);border-radius:12px;padding:10px 12px;background:rgba(0,255,157,.05)}
       .wall-logopreview.show{display:flex}
       .wall-logopreview img{width:56px;height:56px;object-fit:cover;border-radius:10px;background:#0d221a}
@@ -1126,9 +1151,14 @@ export function renderWallHtml(params: {
           <label>Tagline<input name="tagline" required maxlength="90" placeholder="One line agents will read" autocomplete="off"></label>
           <label>Logo URL (optional)<input name="logoUrl" type="url" placeholder="https://…/logo.png" autocomplete="off"></label>
         </div>
-        <label>…or upload your logo / brand photo (optional, png/jpg/webp, max 512KB — spans your whole block)
-          <input name="logoFile" type="file" accept="image/png,image/jpeg,image/webp">
-        </label>
+        <div>
+          <label id="logoFileLabel">…or upload your logo / brand photo (optional, png/jpg/webp, max 512KB — spans your whole block)</label>
+          <div class="wall-filepick">
+            <label class="wall-filebtn" for="logoFileInput" tabindex="0" role="button" aria-labelledby="logoFileLabel">Choose logo file</label>
+            <span class="wall-filename" id="logoFileName">No file chosen</span>
+            <input class="wall-fileinput" id="logoFileInput" name="logoFile" type="file" accept="image/png,image/jpeg,image/webp" aria-labelledby="logoFileLabel">
+          </div>
+        </div>
         <div class="wall-logopreview" id="logoPreviewBox">
           <img id="logoPreviewImg" alt="Your logo preview">
           <span id="logoPreviewText">This is how your brand will appear on the wall.</span>
@@ -1661,14 +1691,20 @@ export function renderWallHtml(params: {
           logoPreviewBox.classList.remove('show');
         }
       }
+      const logoFileName = document.getElementById('logoFileName');
+      document.querySelector('.wall-filebtn').addEventListener('keydown', (e) => {
+        if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); form.logoFile.click(); }
+      });
       form.logoFile.addEventListener('change', () => {
         const file = form.logoFile.files && form.logoFile.files[0];
         logoUploadData = null;
+        logoFileName.textContent = file ? file.name : 'No file chosen';
         if(!file){ showLogoPreview(form.logoUrl.value || null, 'Logo from URL — shown on your tile/block.'); return; }
         if(file.size > 512 * 1024){
           showLogoPreview(null);
           out.textContent = '✗ Logo is over 512KB — pick a smaller png/jpg/webp.';
           form.logoFile.value = '';
+          logoFileName.textContent = 'No file chosen';
           return;
         }
         const reader = new FileReader();

@@ -938,31 +938,62 @@ export function baseRpcUrls(primary?: string): string[] {
   return [...new Set(urls)];
 }
 
-async function baseRpcCall<T>(
+async function baseRpcCallOne<T>(
+  fetchFn: typeof fetch,
+  url: string,
+  method: string,
+  params: unknown[],
+): Promise<{ ok: true; result: T | null } | { ok: false }> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetchFn(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (!res.ok) continue;
+      const json = (await res.json()) as { result?: T | null; error?: unknown };
+      if (json.error || !("result" in json)) continue;
+      return { ok: true, result: json.result ?? null };
+    } catch { /* timeout/network: retry once */ }
+  }
+  return { ok: false };
+}
+
+/**
+ * Multi-RPC quorum: a payment-relevant answer is only trusted when at
+ * least two independent RPC endpoints agree on it. A single compromised
+ * or lying RPC can therefore not fabricate a deposit receipt.
+ * Fail-closed on disagreement or when fewer than two RPCs answer.
+ */
+async function baseRpcQuorum<T>(
   fetchFn: typeof fetch,
   urls: string[],
   method: string,
   params: unknown[],
-): Promise<{ ok: true; result: T | null } | { ok: false }> {
-  let sawNull = false;
-  for (const url of urls) {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const res = await fetchFn(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-          signal: AbortSignal.timeout(5_000),
-        });
-        if (!res.ok) continue;
-        const json = (await res.json()) as { result?: T | null; error?: unknown };
-        if (json.error || !("result" in json)) continue;
-        if (json.result == null) { sawNull = true; break; } // try next RPC (propagation)
-        return { ok: true, result: json.result };
-      } catch { /* timeout/network: retry, then next RPC */ }
-    }
+  fingerprint: (result: T | null) => string,
+): Promise<
+  | { ok: true; result: T | null; agreements: number }
+  | { ok: false; reason: "UNAVAILABLE" | "DISAGREEMENT" }
+> {
+  const answers = await Promise.all(
+    urls.map(async (url) => ({ url, ...(await baseRpcCallOne<T>(fetchFn, url, method, params)) }))
+  );
+  const okAnswers = answers.filter(
+    (a): a is { url: string; ok: true; result: T | null } => a.ok
+  );
+  if (okAnswers.length < 2) return { ok: false, reason: "UNAVAILABLE" };
+  const groups = new Map<string, { result: T | null; count: number }>();
+  for (const a of okAnswers) {
+    const fp = fingerprint(a.result);
+    const g = groups.get(fp) ?? { result: a.result, count: 0 };
+    g.count += 1;
+    groups.set(fp, g);
   }
-  return sawNull ? { ok: true, result: null } : { ok: false };
+  const best = [...groups.values()].sort((a, b) => b.count - a.count)[0];
+  if (!best || best.count < 2) return { ok: false, reason: "DISAGREEMENT" };
+  return { ok: true, result: best.result, agreements: best.count };
 }
 
 export async function verifyBaseUsdcDepositTx(input: {
@@ -982,13 +1013,28 @@ export async function verifyBaseUsdcDepositTx(input: {
 
   const rpcUrls = baseRpcUrls(input.rpcUrl);
   const fetchFn = input.fetchImpl ?? fetch;
-  const receiptCall = await baseRpcCall<{
+  type ReceiptShape = {
     status?: string;
     blockNumber?: string;
     logs?: Array<{ address?: string; topics?: string[]; data?: string }>;
-  }>(fetchFn, rpcUrls, "eth_getTransactionReceipt", [txHash]);
+  };
+  const receiptCall = await baseRpcQuorum<ReceiptShape>(
+    fetchFn, rpcUrls, "eth_getTransactionReceipt", [txHash],
+    (r) =>
+      r === null
+        ? "null"
+        : [
+            r.status ?? "",
+            r.blockNumber ?? "",
+            ...(r.logs ?? []).map(
+              (l) => `${String(l.address ?? "").toLowerCase()}|${(l.topics ?? []).join(",").toLowerCase()}|${String(l.data ?? "").toLowerCase()}`
+            ),
+          ].join(";")
+  );
   if (!receiptCall.ok) {
-    return { ok: false, code: "RPC_UNAVAILABLE", message: "Base RPC temporarily unavailable; retry shortly." };
+    return receiptCall.reason === "DISAGREEMENT"
+      ? { ok: false, code: "RPC_DISAGREEMENT", message: "Base RPC endpoints disagree on this transaction; retry shortly." }
+      : { ok: false, code: "RPC_UNAVAILABLE", message: "Base RPC temporarily unavailable; retry shortly." };
   }
   const receipt = receiptCall.result;
   if (!receipt) {
@@ -1002,8 +1048,9 @@ export async function verifyBaseUsdcDepositTx(input: {
   const maxAgeSeconds = input.maxAgeSeconds ?? DEFAULT_MAX_DEPOSIT_AGE_SECONDS;
   let blockTimestamp: number | undefined;
   if (receipt.blockNumber) {
-    const blockCall = await baseRpcCall<{ timestamp?: string }>(
+    const blockCall = await baseRpcQuorum<{ timestamp?: string }>(
       fetchFn, rpcUrls, "eth_getBlockByNumber", [receipt.blockNumber, false],
+      (r) => (r === null ? "null" : String(r.timestamp ?? ""))
     );
     if (!blockCall.ok || !blockCall.result) {
       return {
