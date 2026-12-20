@@ -258,6 +258,22 @@ export async function runAgentActionGate(params: {
 
   const decision =
     riskScore >= 75 ? "BLOCK" : riskScore >= 35 ? "REQUIRE_MANUAL_REVIEW" : "ALLOW";
+  const checkedAtMs = Date.now();
+  const maxReceiptAgeSec = 300;
+  const enforcement = {
+    failClosed: true,
+    allowSigning: decision === "ALLOW",
+    recommendedAction:
+      decision === "ALLOW"
+        ? ("PROCEED" as const)
+        : decision === "REQUIRE_MANUAL_REVIEW"
+          ? ("HOLD_FOR_REVIEW" as const)
+          : ("ABORT_SIGNING" as const),
+    maxReceiptAgeSec,
+    expiresAt: new Date(checkedAtMs + maxReceiptAgeSec * 1000).toISOString(),
+    jwksUrl: "https://baseguard.xyz/.well-known/jwks.json",
+    enforcerSdkUrl: "https://baseguard.xyz/enforcer.mjs",
+  };
 
   return {
     schemaVersion: "1.0.0" as const,
@@ -268,9 +284,10 @@ export async function runAgentActionGate(params: {
     riskScore,
     reasons,
     checksRun,
+    enforcement,
     details,
-    latencyMs: Date.now() - startedAt,
-    checkedAt: new Date().toISOString(),
+    latencyMs: checkedAtMs - startedAt,
+    checkedAt: new Date(checkedAtMs).toISOString(),
   };
 }
 

@@ -4,6 +4,7 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import { verifyTypedData, type Hex } from "viem";
 import { paymentMiddleware } from "x402-express";
 import { createAttestationSigner } from "./attestation.js";
+import { renderStandaloneEnforcerModule } from "./policy-enforcer.js";
 import {
   getAcceptedMultiChainDepositMatrix,
   getAcceptedSolanaDepositEntry,
@@ -1341,6 +1342,12 @@ export function createApp(options: CreateAppOptions): {
 
   app.get("/llms-full.txt", (_req: Request, res: Response) => {
     sendMarkdown(res, buildLlmsFullTxt(config), "public, max-age=300");
+  });
+
+  app.get("/enforcer.mjs", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.status(200).send(renderStandaloneEnforcerModule());
   });
 
   app.get("/openapi.json", (_req: Request, res: Response) => {
