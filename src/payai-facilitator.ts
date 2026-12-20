@@ -8,7 +8,13 @@ export const DEFAULT_PAYAI_SOLANA_FEE_PAYER = "CjNFTjvBhbJJd2B5ePPMHRLx1ELZpa8dw
 export type PayAiChainSlug =
   | "solana" | "polygon" | "arbitrum" | "avalanche" | "bsc"
   | "ethereum" | "optimism" | "monad" | "world";
-export type SecondaryFacilitator = "payai" | "coinbase-cdp" | "dexter" | "daydreams";
+export type SecondaryFacilitator =
+  | "payai"
+  | "coinbase-cdp"
+  | "ultravioleta"
+  | "dexter"
+  | "daydreams";
+export const ULTRAVIOLETA_FACILITATOR_URL = "https://facilitator.ultravioletadao.xyz";
 export const DEXTER_FACILITATOR_URL = "https://x402.dexter.cash";
 export const DAYDREAMS_FACILITATOR_URL = "https://facilitator.daydreams.systems";
 
@@ -89,8 +95,8 @@ export const PAYAI_SECONDARY_NETWORKS: readonly PayAiNetworkSpec[] = [
     eip712Extra: { name: "USD Coin", version: "2" },
   },
   {
-    // Ethereum exact via Daydreams facilitator (live /supported 2026-12-18:
-    // eip155:1 exact+upto). CDP/PayAI do not list Ethereum.
+    // Ethereum Mainnet exact (EIP-3009) via Ultravioleta DAO open facilitator
+    // (live /supported 2026-12-20: eip155:1 exact USDC, no Bearer token required).
     caip2: "eip155:1",
     aliases: ["ethereum", "eth", "eip155:1"],
     chainSlug: "ethereum",
@@ -98,12 +104,12 @@ export const PAYAI_SECONDARY_NETWORKS: readonly PayAiNetworkSpec[] = [
     assetSymbol: "USDC",
     decimals: 6,
     isSolana: false,
-    facilitator: "daydreams",
+    facilitator: "ultravioleta",
     eip712Extra: { name: "USD Coin", version: "2" },
   },
   {
-    // Optimism exact via Dexter (live /supported 2026-12-18: eip155:10
-    // exact, assetTransferMethod permit2). CDP/PayAI do not list Optimism.
+    // Optimism Mainnet exact (EIP-3009) via Ultravioleta DAO open facilitator
+    // (live /supported 2026-12-20: eip155:10 exact USDC, native EIP-3009 without Permit2).
     caip2: "eip155:10",
     aliases: ["optimism", "op", "eip155:10"],
     chainSlug: "optimism",
@@ -111,8 +117,7 @@ export const PAYAI_SECONDARY_NETWORKS: readonly PayAiNetworkSpec[] = [
     assetSymbol: "USDC",
     decimals: 6,
     isSolana: false,
-    facilitator: "dexter",
-    assetTransferMethod: "permit2",
+    facilitator: "ultravioleta",
     eip712Extra: { name: "USD Coin", version: "2" },
   },
   {
@@ -357,6 +362,8 @@ export function createPayAiFacilitatorClient(options?: {
 
   function facilitatorUrlForSpec(spec: PayAiNetworkSpec | null): string {
     if (!spec || spec.facilitator === "payai") return facilitatorUrl;
+    if (spec.facilitator === "ultravioleta")
+      return (process.env.ULTRAVIOLETA_FACILITATOR_URL || ULTRAVIOLETA_FACILITATOR_URL).replace(/\/+$/, "");
     if (spec.facilitator === "dexter")
       return (process.env.DEXTER_FACILITATOR_URL || DEXTER_FACILITATOR_URL).replace(/\/+$/, "");
     if (spec.facilitator === "daydreams")

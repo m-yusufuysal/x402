@@ -1374,7 +1374,7 @@ export function createApp(options: CreateAppOptions): {
       asset: "USDC",
       x402Manifest: `${config.publicBaseUrl}/.well-known/x402`,
       jwks: `${config.publicBaseUrl}/.well-known/jwks.json`,
-      facilitators: ["coinbase-cdp", "payai", "dexter", "daydreams"],
+      facilitators: ["coinbase-cdp", "payai", "ultravioleta"],
     });
   });
 

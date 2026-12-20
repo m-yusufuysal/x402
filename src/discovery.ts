@@ -3526,7 +3526,7 @@ export function buildWellKnownX402(config: AppConfig) {
     assetSymbol: "USDC",
     payTo: config.payTo,
     facilitatorMode: config.facilitatorMode,
-    facilitators: ["coinbase-cdp", "payai", "dexter", "daydreams"],
+    facilitators: ["coinbase-cdp", "payai", "ultravioleta"],
     supportedNetworks:
       config.network === "base" && process.env.PAYAI_ENABLED !== "false"
         ? [config.networkMeta.caip2, ...PAYAI_SECONDARY_CAIP2_LIST]

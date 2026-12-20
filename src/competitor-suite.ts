@@ -426,7 +426,7 @@ export function buildPublicChainsDirectory(publicBaseUrl: string) {
     schemaVersion: "1.0.0",
     service: "BaseGuard Multi-Chain x402 Directory",
     totalChains: SUPPORTED_EVM_MAINNETS.length + 1,
-    facilitators: ["coinbase-cdp", "payai", "dexter", "daydreams"],
+    facilitators: ["coinbase-cdp", "payai", "ultravioleta"],
     x402SettlementNetworks: [
       { chain: "base", caip2: "eip155:8453", facilitator: "coinbase-cdp", asset: "USDC" },
       ...PAYAI_SECONDARY_NETWORKS.map((n) => ({
