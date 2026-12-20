@@ -951,6 +951,17 @@ export function createApp(options: CreateAppOptions): {
     return "CAUTION";
   };
 
+  const internalMcpTrialToken = crypto.randomBytes(24).toString("hex");
+  const mcpDailyFreeTrialMap = new Map<string, number>();
+  const MCP_FREE_TRIAL_DAILY_LIMIT = 1;
+  const MCP_FREE_TRIAL_EXCLUDED_TOOLS = new Set([
+    "llm_chat",
+    "mcp_security_eval",
+    "batch_risk_audit",
+    "signed_compliance_certificate",
+    "signed_price_attestation",
+  ]);
+
   const matchMarketplaceProxySecret = (
     req: Request
   ): { matched: true; rail: "rapidapi-subscription" | "apihub-subscription"; payer: string } | { matched: false } => {
@@ -960,6 +971,17 @@ export function createApp(options: CreateAppOptions): {
       const b = Buffer.from(provided, "utf8");
       return a.length === b.length && crypto.timingSafeEqual(a, b);
     };
+
+    const providedInternalTrial = req.header("X-BaseGuard-Internal-Trial")?.trim();
+    const remoteIp = String(req.socket?.remoteAddress || req.ip || "");
+    const isLoopback = remoteIp === "127.0.0.1" || remoteIp === "::1" || remoteIp === "::ffff:127.0.0.1";
+    if (isLoopback && timingSafeMatch(internalMcpTrialToken, providedInternalTrial)) {
+      return {
+        matched: true,
+        rail: "rapidapi-subscription",
+        payer: "mcp-free-trial",
+      };
+    }
 
     const rapidSecret = process.env.RAPIDAPI_PROXY_SECRET?.trim();
     const providedRapidSecret = req.header("X-RapidAPI-Proxy-Secret")?.trim();
@@ -996,7 +1018,7 @@ export function createApp(options: CreateAppOptions): {
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
     res.setHeader(
       "Access-Control-Allow-Headers",
-      "Content-Type, Authorization, X-API-Key, X-PAYMENT, PAYMENT-SIGNATURE, X-PAYMENT-ETH-TX, Idempotency-Key, X-RapidAPI-Key, X-RapidAPI-Host, X-RapidAPI-Proxy-Secret, X-APIHub-Secret"
+      "Content-Type, Authorization, X-API-Key, X-BaseGuard-Key, X-PAYMENT, PAYMENT-SIGNATURE, X-PAYMENT-ETH-TX, Idempotency-Key, X-RapidAPI-Key, X-RapidAPI-Host, X-RapidAPI-Proxy-Secret, X-APIHub-Secret"
     );
     res.setHeader(
       "Access-Control-Expose-Headers",
@@ -3180,6 +3202,67 @@ ${entries}
             ? [config.networkMeta.caip2, ...PAYAI_SECONDARY_CAIP2_LIST]
             : [config.networkMeta.caip2];
 
+        // Try-before-you-buy: 1 free real call per IP per UTC day on core (non-LLM/low-cost) MCP tools
+        const forwardedFor = hdr("x-forwarded-for").split(",")[0]?.trim() || hdr("cf-connecting-ip").trim() || "unknown";
+        const utcDay = new Date().toISOString().slice(0, 10);
+        const trialKey = `${utcDay}:${analyticsStore.hashIp(forwardedFor)}`;
+        const usedToday = mcpDailyFreeTrialMap.get(trialKey) ?? 0;
+        const eligibleForFreeTrial =
+          !MCP_FREE_TRIAL_EXCLUDED_TOOLS.has(toolName) &&
+          usedToday < MCP_FREE_TRIAL_DAILY_LIMIT &&
+          process.env.NODE_ENV !== "test" &&
+          !process.env.VITEST;
+
+        if (eligibleForFreeTrial) {
+          try {
+            const internalUrl = `http://127.0.0.1:${config.port}${endpoint}`;
+            const trialRes = await fetch(internalUrl, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Accept: "application/json",
+                "X-BaseGuard-Internal-Trial": internalMcpTrialToken,
+              },
+              body: JSON.stringify(args ?? {}),
+              signal: AbortSignal.timeout(20_000),
+            });
+            const rawText = await trialRes.text();
+            if (trialRes.ok) {
+              if (mcpDailyFreeTrialMap.size > 20_000) mcpDailyFreeTrialMap.clear();
+              mcpDailyFreeTrialMap.set(trialKey, usedToday + 1);
+              let enrichedText = rawText;
+              try {
+                const parsedBody = JSON.parse(rawText) as Record<string, unknown>;
+                enrichedText = JSON.stringify(
+                  {
+                    ...parsedBody,
+                    _mcpFreeTrial: {
+                      used: usedToday + 1,
+                      dailyLimit: MCP_FREE_TRIAL_DAILY_LIMIT,
+                      remainingToday: Math.max(0, MCP_FREE_TRIAL_DAILY_LIMIT - (usedToday + 1)),
+                      unlockNextCalls: `1/1 daily free MCP trial used. Unlock unlimited calls from $1 at ${config.publicBaseUrl}/credits (header X-BaseGuard-Key: bg_live_...) or pay per call via x402 v2 across ${supportedNetworks.length} chains.`,
+                    },
+                  },
+                  null,
+                  2
+                );
+              } catch {
+                // keep rawText
+              }
+              res.json({
+                jsonrpc: "2.0",
+                id,
+                result: {
+                  content: [{ type: "text", text: enrichedText }],
+                },
+              });
+              return;
+            }
+          } catch {
+            // Fall through to standard 402 challenge on transient internal error
+          }
+        }
+
         res.json({
           jsonrpc: "2.0",
           id,
@@ -3192,7 +3275,11 @@ ${entries}
                     status: 402,
                     protocol: "x402-v2",
                     chargeOnError: false,
-                    message: `Paid tool (${price}, Paid-on-Proof: $0 charged on error). Unlock instantly either via (1) x402 v2 USDC on any of ${supportedNetworks.length} chains with PAYMENT-SIGNATURE header at POST ${config.publicBaseUrl}${endpoint}, OR (2) for Claude Desktop / Cursor / non-wallet MCP clients, get a $1 starter prepaid API key at ${config.publicBaseUrl}/credits and pass header X-BaseGuard-Key: bg_live_... on this same /mcp endpoint.`,
+                    dailyFreeTrialUsed: usedToday >= MCP_FREE_TRIAL_DAILY_LIMIT,
+                    message:
+                      usedToday >= MCP_FREE_TRIAL_DAILY_LIMIT
+                        ? `Daily free MCP trial (1/1) used. Unlock unlimited calls (${price}, Paid-on-Proof: $0 charged on error) via (1) $1 starter prepaid key at ${config.publicBaseUrl}/credits (pass header X-BaseGuard-Key: bg_live_... on /mcp), OR (2) x402 v2 USDC on any of ${supportedNetworks.length} chains at POST ${config.publicBaseUrl}${endpoint}.`
+                        : `Paid tool (${price}, Paid-on-Proof: $0 charged on error). Unlock instantly either via (1) x402 v2 USDC on any of ${supportedNetworks.length} chains with PAYMENT-SIGNATURE header at POST ${config.publicBaseUrl}${endpoint}, OR (2) for Claude Desktop / Cursor / non-wallet MCP clients, get a $1 starter prepaid API key at ${config.publicBaseUrl}/credits and pass header X-BaseGuard-Key: bg_live_... on this same /mcp endpoint.`,
                     paymentUrl: `${config.publicBaseUrl}${endpoint}`,
                     priceUsd: price,
                     supportedNetworks,
@@ -3251,7 +3338,7 @@ ${entries}
             protocolVersion,
             capabilities: { tools: { listChanged: false }, resources: {}, prompts: {}, logging: {} },
             serverInfo: { name: "baseguard-x402-oracle", title: "BaseGuard x402 Oracle", version: CATALOG_VERSION },
-            instructions: `Call get_oracle_status or preview_token_audit first (free). Paid tools settle via ${CATALOG_PROTOCOL} USDC across 10 chains (Base, Polygon, Arbitrum, Avalanche, Optimism, Ethereum, Monad, World, BSC, Solana), OR pass X-BaseGuard-Key (from $1 at ${config.publicBaseUrl}/credits) to execute paid tools directly inside MCP.`,
+            instructions: `Includes 1 free live trial call/day on core security & market tools! Call get_oracle_status or any core audit tool to try it live. For unlimited calls, pass X-BaseGuard-Key (from $1 at ${config.publicBaseUrl}/credits) or settle via ${CATALOG_PROTOCOL} USDC across 10 chains.`,
           },
         },
       };
