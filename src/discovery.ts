@@ -3724,6 +3724,7 @@ export function buildSitemapXml(config: AppConfig): string {
     { loc: `${config.publicBaseUrl}/audit-mcp`, priority: "0.95" },
     { loc: `${config.publicBaseUrl}/brand-watch`, priority: "0.95" },
     { loc: `${config.publicBaseUrl}/wall`, priority: "0.95" },
+    { loc: `${config.publicBaseUrl}/spotlight`, priority: "0.95" },
     { loc: `${config.publicBaseUrl}/telegram`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/x`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/verify`, priority: "0.9" },
