@@ -13,7 +13,8 @@ describe("Base RPC fallback", () => {
     const urls = baseRpcUrls("https://primary.example");
     expect(urls[0]).toBe("https://primary.example");
     expect(urls).toContain("https://mainnet.base.org");
-    expect(urls).toContain("https://base-rpc.publicnode.com");
+    expect(urls).toContain("https://base.drpc.org");
+    expect(urls.length).toBeGreaterThanOrEqual(5);
     expect(new Set(urls).size).toBe(urls.length);
   });
 
