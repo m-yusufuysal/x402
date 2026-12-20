@@ -170,6 +170,17 @@ export function listOpenAiCompatibleModels(): { object: "list"; data: OpenWeight
   return { object: "list", data: catalog.filter((m) => m.live) };
 }
 
+const OPENROUTER_ECONOMICAL_ALLOW_RE =
+  /^(deepseek\/|meta-llama\/|qwen\/|mistralai\/|google\/gemma|google\/gemini-2(\.\d+)?-flash|nousresearch\/|openai\/gpt-4o-mini|anthropic\/claude-3(\.5)?-haiku|.*:free$)/i;
+
+function sanitizeOpenRouterModel(requested?: string): string {
+  const candidate = (requested || "").trim();
+  if (!candidate) return "meta-llama/llama-3.3-70b-instruct:free";
+  if (OPENROUTER_ECONOMICAL_ALLOW_RE.test(candidate)) return candidate;
+  // Margin guard: prevent $0.01 fixed-price callers from invoking $0.10+/call flagship models
+  return "meta-llama/llama-3.3-70b-instruct";
+}
+
 function resolveLlmProvider(requestedModel?: string): ResolvedProvider | null {
   const openRouterKey = process.env.OPENROUTER_API_KEY?.trim();
   const groqKey = process.env.GROQ_API_KEY?.trim();
@@ -210,7 +221,7 @@ function resolveLlmProvider(requestedModel?: string): ResolvedProvider | null {
       provider: "openrouter",
       baseUrl: "https://openrouter.ai/api/v1",
       apiKey: openRouterKey,
-      defaultModel: alias?.openrouter || requestedModel || "openai/gpt-4o-mini",
+      defaultModel: sanitizeOpenRouterModel(alias?.openrouter || requestedModel),
     };
   }
   if (togetherKey) {
