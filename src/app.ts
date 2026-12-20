@@ -2028,6 +2028,10 @@ ${entries}
     );
   });
 
+  app.get("/security", (_req: Request, res: Response) => {
+    res.redirect(302, "/security-audit");
+  });
+
   app.get(["/trust", "/trust.md"], (req: Request, res: Response) => {
     if (wantsMarkdown(req)) {
       sendMarkdown(res, renderTrustMarkdown(config), "public, max-age=300");

@@ -61,7 +61,7 @@ export interface AnalyticsEvent {
 }
 
 const SECURITY_PATH =
-  /(\.php($|\?)|wp-admin|wp-login|wp-content|xmlrpc|\.env($|\?)|phpmyadmin|\.git\/|cgi-bin|adminer|\.asp($|\?)|\.jsp($|\?))/i;
+  /(\.php($|\?)|wp-admin|wp-login|wp-content|xmlrpc|\.env($|\?)|phpmyadmin|\.git\/|cgi-bin|adminer|\.asp($|\?)|\.jsp($|\?)|^\/config\.js($|\?)|^\/api\/(launchpad|launch-config|launch\/config|platform\/config|site|settings|config)($|\?)|^\/(launchpad|launch-token|create-token)($|\?))/i;
 const SECURITY_UA =
   /(nikto|sqlmap|nmap|masscan|zgrab|censys|shodan|nuclei|dirbuster|gobuster|wpscan|acunetix|nessus|openvas)/i;
 const SAMPLER_UA =
