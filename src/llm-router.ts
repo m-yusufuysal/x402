@@ -59,18 +59,127 @@ export const LlmChatRequestSchema = z.object({
 });
 
 interface ResolvedProvider {
-  provider: "openrouter" | "groq" | "deepseek" | "custom" | "pollinations";
+  provider: "openrouter" | "groq" | "deepseek" | "together" | "deepinfra" | "custom" | "pollinations";
   baseUrl: string;
   apiKey: string;
   defaultModel: string;
+}
+
+export interface OpenWeightModelInfo {
+  id: string;
+  object: "model";
+  created: number;
+  owned_by: string;
+  license: string;
+  price_usd_per_call: string;
+  payment_protocol: "x402-v2";
+  live: boolean;
+  provider: string;
+}
+
+const OPEN_WEIGHT_ALIASES: Record<string, { deepseek?: string; openrouter?: string; groq?: string; together?: string; deepinfra?: string }> = {
+  "deepseek-v3": { deepseek: "deepseek-chat", openrouter: "deepseek/deepseek-chat", together: "deepseek-ai/DeepSeek-V3", deepinfra: "deepseek-ai/DeepSeek-V3" },
+  "deepseek/deepseek-chat": { deepseek: "deepseek-chat", openrouter: "deepseek/deepseek-chat" },
+  "deepseek-chat": { deepseek: "deepseek-chat", openrouter: "deepseek/deepseek-chat" },
+  "deepseek-r1": { deepseek: "deepseek-reasoner", openrouter: "deepseek/deepseek-r1", together: "deepseek-ai/DeepSeek-R1", deepinfra: "deepseek-ai/DeepSeek-R1" },
+  "deepseek/deepseek-r1": { deepseek: "deepseek-reasoner", openrouter: "deepseek/deepseek-r1", together: "deepseek-ai/DeepSeek-R1", deepinfra: "deepseek-ai/DeepSeek-R1" },
+  "deepseek-reasoner": { deepseek: "deepseek-reasoner", openrouter: "deepseek/deepseek-r1" },
+  "llama-3.3-70b": { groq: "llama-3.3-70b-versatile", openrouter: "meta-llama/llama-3.3-70b-instruct", together: "meta-llama/Llama-3.3-70B-Instruct-Turbo", deepinfra: "meta-llama/Llama-3.3-70B-Instruct" },
+  "qwen-2.5-72b": { openrouter: "qwen/qwen-2.5-72b-instruct", together: "Qwen/Qwen2.5-72B-Instruct-Turbo", deepinfra: "Qwen/Qwen2.5-72B-Instruct" },
+  "mistral-large": { openrouter: "mistralai/mistral-large-2411" },
+  "hermes-3-405b": { openrouter: "nousresearch/hermes-3-llama-3.1-405b" },
+};
+
+export function listOpenAiCompatibleModels(): { object: "list"; data: OpenWeightModelInfo[] } {
+  const hasDeepSeek = Boolean(process.env.DEEPSEEK_API_KEY?.trim());
+  const hasOpenRouter = Boolean(process.env.OPENROUTER_API_KEY?.trim());
+  const hasGroq = Boolean(process.env.GROQ_API_KEY?.trim());
+  const hasTogether = Boolean(process.env.TOGETHER_API_KEY?.trim());
+  const hasDeepInfra = Boolean(process.env.DEEPINFRA_API_KEY?.trim());
+  const created = 1766000000;
+
+  const catalog: OpenWeightModelInfo[] = [
+    {
+      id: "deepseek-chat",
+      object: "model",
+      created,
+      owned_by: "deepseek",
+      license: "MIT (Open-Weight)",
+      price_usd_per_call: "$0.01",
+      payment_protocol: "x402-v2",
+      live: hasDeepSeek || hasOpenRouter,
+      provider: hasDeepSeek ? "deepseek" : hasOpenRouter ? "openrouter" : "pollinations-fallback",
+    },
+    {
+      id: "deepseek-reasoner",
+      object: "model",
+      created,
+      owned_by: "deepseek",
+      license: "MIT (Open-Weight Reasoning R1)",
+      price_usd_per_call: "$0.01",
+      payment_protocol: "x402-v2",
+      live: hasDeepSeek || hasOpenRouter || hasTogether || hasDeepInfra,
+      provider: hasDeepSeek ? "deepseek" : hasOpenRouter ? "openrouter" : hasTogether ? "together" : "unconfigured",
+    },
+    {
+      id: "deepseek-r1",
+      object: "model",
+      created,
+      owned_by: "deepseek",
+      license: "MIT (Open-Weight Alias -> deepseek-reasoner)",
+      price_usd_per_call: "$0.01",
+      payment_protocol: "x402-v2",
+      live: hasDeepSeek || hasOpenRouter || hasTogether || hasDeepInfra,
+      provider: hasDeepSeek ? "deepseek" : hasOpenRouter ? "openrouter" : "unconfigured",
+    },
+    {
+      id: "llama-3.3-70b",
+      object: "model",
+      created,
+      owned_by: "meta-llama",
+      license: "Llama 3.3 Community (Open-Weight)",
+      price_usd_per_call: "$0.01",
+      payment_protocol: "x402-v2",
+      live: hasGroq || hasOpenRouter || hasTogether || hasDeepInfra,
+      provider: hasGroq ? "groq" : hasOpenRouter ? "openrouter" : hasTogether ? "together" : hasDeepInfra ? "deepinfra" : "requires-groq-or-openrouter-key",
+    },
+    {
+      id: "qwen-2.5-72b",
+      object: "model",
+      created,
+      owned_by: "qwen",
+      license: "Apache-2.0 (Open-Weight)",
+      price_usd_per_call: "$0.01",
+      payment_protocol: "x402-v2",
+      live: hasOpenRouter || hasTogether || hasDeepInfra,
+      provider: hasOpenRouter ? "openrouter" : hasTogether ? "together" : hasDeepInfra ? "deepinfra" : "requires-openrouter-or-together-key",
+    },
+    {
+      id: "hermes-3-405b",
+      object: "model",
+      created,
+      owned_by: "nousresearch",
+      license: "Llama 3.1 Open-Weight (Uncensored Reasoning)",
+      price_usd_per_call: "$0.01",
+      payment_protocol: "x402-v2",
+      live: hasOpenRouter,
+      provider: hasOpenRouter ? "openrouter" : "requires-openrouter-key",
+    },
+  ];
+
+  return { object: "list", data: catalog.filter((m) => m.live) };
 }
 
 function resolveLlmProvider(requestedModel?: string): ResolvedProvider | null {
   const openRouterKey = process.env.OPENROUTER_API_KEY?.trim();
   const groqKey = process.env.GROQ_API_KEY?.trim();
   const deepSeekKey = process.env.DEEPSEEK_API_KEY?.trim();
+  const togetherKey = process.env.TOGETHER_API_KEY?.trim();
+  const deepInfraKey = process.env.DEEPINFRA_API_KEY?.trim();
   const customKey = process.env.LLM_ROUTER_API_KEY?.trim();
   const customUrl = process.env.LLM_ROUTER_BASE_URL?.trim();
+  const normalizedReq = requestedModel?.trim().toLowerCase();
+  const alias = normalizedReq ? OPEN_WEIGHT_ALIASES[normalizedReq] : undefined;
 
   if (customKey && customUrl) {
     return {
@@ -85,7 +194,7 @@ function resolveLlmProvider(requestedModel?: string): ResolvedProvider | null {
       provider: "groq",
       baseUrl: "https://api.groq.com/openai/v1",
       apiKey: groqKey,
-      defaultModel: requestedModel || "llama-3.3-70b-versatile",
+      defaultModel: alias?.groq || requestedModel || "llama-3.3-70b-versatile",
     };
   }
   if (deepSeekKey && (!requestedModel || /deepseek/i.test(requestedModel))) {
@@ -93,7 +202,7 @@ function resolveLlmProvider(requestedModel?: string): ResolvedProvider | null {
       provider: "deepseek",
       baseUrl: "https://api.deepseek.com/v1",
       apiKey: deepSeekKey,
-      defaultModel: requestedModel || "deepseek-chat",
+      defaultModel: alias?.deepseek || requestedModel || "deepseek-chat",
     };
   }
   if (openRouterKey) {
@@ -101,7 +210,23 @@ function resolveLlmProvider(requestedModel?: string): ResolvedProvider | null {
       provider: "openrouter",
       baseUrl: "https://openrouter.ai/api/v1",
       apiKey: openRouterKey,
-      defaultModel: requestedModel || "openai/gpt-4o-mini",
+      defaultModel: alias?.openrouter || requestedModel || "openai/gpt-4o-mini",
+    };
+  }
+  if (togetherKey) {
+    return {
+      provider: "together",
+      baseUrl: "https://api.together.xyz/v1",
+      apiKey: togetherKey,
+      defaultModel: alias?.together || requestedModel || "deepseek-ai/DeepSeek-V3",
+    };
+  }
+  if (deepInfraKey) {
+    return {
+      provider: "deepinfra",
+      baseUrl: "https://api.deepinfra.com/v1/openai",
+      apiKey: deepInfraKey,
+      defaultModel: alias?.deepinfra || requestedModel || "deepseek-ai/DeepSeek-V3",
     };
   }
   if (groqKey) {
@@ -117,7 +242,7 @@ function resolveLlmProvider(requestedModel?: string): ResolvedProvider | null {
       provider: "deepseek",
       baseUrl: "https://api.deepseek.com/v1",
       apiKey: deepSeekKey,
-      defaultModel: "deepseek-chat",
+      defaultModel: alias?.deepseek || "deepseek-chat",
     };
   }
   return POLLINATIONS_FALLBACK;

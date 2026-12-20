@@ -254,6 +254,7 @@ import {
   LLM_CHAT_PATH,
   LLM_CHAT_PRICE_USD,
   LlmChatRequestSchema,
+  listOpenAiCompatibleModels,
   runLlmChat,
 } from "./llm-router.js";
 import {
@@ -9830,6 +9831,11 @@ ${entries}
   // ---------------------------------------------------------------------------
   // Free Public Traffic-Magnet Endpoints (BlockRun Playbook — indexed as Public)
   // ---------------------------------------------------------------------------
+  app.get("/api/v1/models", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "public, max-age=60");
+    res.status(200).json(listOpenAiCompatibleModels());
+  });
+
   app.get("/api/v1/public/crypto/price/:symbol", async (req: Request, res: Response) => {
     try {
       const out = await fetchPublicSpotPrice(String(req.params.symbol || "BTC"), options.outboundFetch);
