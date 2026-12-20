@@ -9361,7 +9361,8 @@ ${entries}
         dnsLookup: options.dnsLookup,
         fetchImpl: options.outboundFetch,
       });
-      res.status(200).json(result);
+      const ed25519Attestation = attestationSigner.signPayload(ACTION_GATE_PATH, config.payTo, result);
+      res.status(200).json({ ...result, ed25519Attestation });
     } catch (err) {
       if (err instanceof SsrfBlockedError) {
         res.status(400).json({ error: "SSRF_BLOCKED", message: `${err.message}; payment was not settled.` });
