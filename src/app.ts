@@ -531,6 +531,17 @@ import {
 } from "./web.js";
 import { FunnelTracker, extractAttributionSource } from "./funnel.js";
 import {
+  AnalyticsStore,
+  classifyVisitor,
+  deriveEventType,
+  deviceKind,
+  parseReferrer,
+  parseUtm,
+  renderAnalyticsLoginHtml,
+  renderAnalyticsPanelHtml,
+  uaFamily,
+} from "./analytics.js";
+import {
   RADAR_FEED_COST_MICRO_USD,
   RADAR_FEED_PATH,
   buildRadarFeed,
@@ -720,6 +731,79 @@ export function createApp(options: CreateAppOptions): {
   // Signed reports can exceed the default JSON limit when pasted for verification.
   app.use("/api/v1/verify", express.json({ limit: "2mb" }));
   app.use(express.json({ limit: "64kb" }));
+  app.use("/admin/analytics/login", express.urlencoded({ extended: false, limit: "4kb" }));
+
+  // First-party visitor analytics (privacy-conscious: salted IP hash only,
+  // no fingerprinting, no third parties, batched async writes).
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const startedAt = Date.now();
+    const path = req.path || "/";
+    // Session cookie for browser page views (first-party, random, HttpOnly).
+    const cookieHeader = req.header("cookie") || "";
+    const sidMatch = cookieHeader.match(/(?:^|;\s*)bg_sid=([a-f0-9]{32})/);
+    let sessionRaw = sidMatch?.[1] || "";
+    const ua = req.header("user-agent") || "";
+    const visitorClass = classifyVisitor(ua, path, {
+      accept: req.header("accept"),
+      acceptLanguage: req.header("accept-language"),
+    });
+    if (!sessionRaw && req.method === "GET" && visitorClass === "human_candidate") {
+      sessionRaw = crypto.randomBytes(16).toString("hex");
+      const secure = req.header("x-forwarded-proto") === "https" || req.secure;
+      res.append(
+        "Set-Cookie",
+        `bg_sid=${sessionRaw}; Path=/; Max-Age=${30 * 24 * 3600}; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`
+      );
+    }
+    res.on("finish", () => {
+      try {
+        if (path.startsWith("/admin/analytics") || path === "/api/v1/admin/analytics" || path === "/favicon.svg") {
+          return;
+        }
+        const normalizedPath = path.replace(/\/+$/, "").toLowerCase() || "/";
+        const isPaidRoute = isPaidRouteMatch(req.method.toUpperCase(), normalizedPath);
+        const cfIp = req.header("cf-ray") ? req.header("cf-connecting-ip")?.trim() : undefined;
+        const clientIp = cfIp || req.ip || req.socket.remoteAddress || "unknown";
+        const utm = parseUtm(req.query as Record<string, unknown>);
+        const ref = parseReferrer(req.header("referer") || req.header("referrer"));
+        const day = new Date().toISOString().slice(0, 10);
+        const sessionHash = analyticsStore.hashSession(
+          sessionRaw || `${clientIp}|${ua}|${day}`
+        );
+        analyticsStore.record({
+          ts: new Date().toISOString(),
+          path: path.slice(0, 200),
+          method: req.method,
+          status: res.statusCode,
+          durationMs: Date.now() - startedAt,
+          eventType: deriveEventType(path, req.method, res.statusCode, isPaidRoute),
+          visitorClass,
+          uaFamily: uaFamily(ua),
+          device: deviceKind(ua),
+          referrerDomain: ref.referrerDomain,
+          referrerPath: ref.referrerPath,
+          utmSource: utm.utmSource,
+          utmMedium: utm.utmMedium,
+          utmCampaign: utm.utmCampaign,
+          country:
+            req.header("cf-ipcountry")?.trim() ||
+            req.header("x-vercel-ip-country")?.trim() ||
+            req.header("x-country")?.trim() ||
+            null,
+          city: req.header("cf-ipcity")?.trim() || null,
+          ipHash: analyticsStore.hashIp(clientIp),
+          sessionHash,
+          selfTest:
+            utm.utmSource === "selftest" ||
+            req.header("x-baseguard-selftest") === "1" ||
+            /baseguardselftest/i.test(ua),
+        });
+      } catch {
+        // analytics must never break a request
+      }
+    });
+    next();
+  });
 
   const paidMicroUsdcMap: Record<string, number> = {
     [PAID_ENDPOINT_PATH]: config.priceAtomicUsdc,
@@ -810,6 +894,11 @@ export function createApp(options: CreateAppOptions): {
   );
   const spotlightStore = new SpotlightStore(
     resolvePersistentFilePath(process.env.BASEGUARD_SPOTLIGHT_PATH, "spotlight.json", dataDir)
+  );
+  const analyticsStore = new AnalyticsStore(
+    process.env.BASEGUARD_ANALYTICS_PATH?.trim() ||
+      resolvePersistentFilePath(undefined, "visitor-analytics.jsonl", dataDir),
+    process.env.ANALYTICS_IP_SALT?.trim() || config.adminApiKey || "baseguard-analytics-v1"
   );
   let spotlightClaimChain: Promise<unknown> = Promise.resolve();
   const withSpotlightClaimLock = <T,>(fn: () => Promise<T>): Promise<T> => {
@@ -4570,6 +4659,84 @@ ${entries}
           "Deterministic 0-100 risk score, live bytecode & EIP-1967 proxy inspection, and SHA-256 attestation in <500ms.",
       },
     });
+  });
+
+  // Private first-party visitor analytics panel + JSON (fail-closed:
+  // disabled unless ADMIN_API_KEY is configured; never public).
+  const analyticsAdminAuthed = (req: Request): boolean => {
+    const expected = (config.adminApiKey || "").trim();
+    if (!expected) return false;
+    const timingEq = (a: string, b: string): boolean => {
+      const ba = Buffer.from(a, "utf8");
+      const bb = Buffer.from(b, "utf8");
+      return ba.length === bb.length && crypto.timingSafeEqual(ba, bb);
+    };
+    const headerKey =
+      req.header("x-admin-key") ||
+      (req.header("authorization") || "").replace(/^Bearer\s+/i, "") ||
+      "";
+    if (headerKey && timingEq(headerKey.trim(), expected)) return true;
+    const cookie = req.header("cookie") || "";
+    const m = cookie.match(/(?:^|;\s*)bg_admin=([a-f0-9]{64})/);
+    if (m) {
+      const want = crypto.createHmac("sha256", expected).update("baseguard-analytics-panel").digest("hex");
+      if (timingEq(m[1], want)) return true;
+    }
+    return false;
+  };
+  const analyticsHours = (req: Request): number => {
+    const raw = Number(req.query.hours);
+    return [24, 168, 720].includes(raw) ? raw : 24;
+  };
+  app.get("/admin/analytics", (req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    if (!config.adminApiKey) {
+      res.status(503).send(renderAnalyticsLoginHtml(false));
+      return;
+    }
+    if (!analyticsAdminAuthed(req)) {
+      res.status(401).send(renderAnalyticsLoginHtml(true));
+      return;
+    }
+    res.status(200).send(renderAnalyticsPanelHtml(analyticsStore.summary(analyticsHours(req))));
+  });
+  app.post("/admin/analytics/login", (req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    const expected = (config.adminApiKey || "").trim();
+    if (!expected) {
+      res.status(503).type("text/html; charset=utf-8").send(renderAnalyticsLoginHtml(false));
+      return;
+    }
+    const provided = typeof req.body?.key === "string" ? req.body.key.trim() : "";
+    const a = Buffer.from(provided, "utf8");
+    const b = Buffer.from(expected, "utf8");
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      res.status(401).type("text/html; charset=utf-8").send(renderAnalyticsLoginHtml(true));
+      return;
+    }
+    const token = crypto.createHmac("sha256", expected).update("baseguard-analytics-panel").digest("hex");
+    const secure = req.header("x-forwarded-proto") === "https" || req.secure;
+    res.append(
+      "Set-Cookie",
+      `bg_admin=${token}; Path=/admin; Max-Age=${7 * 24 * 3600}; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`
+    );
+    res.redirect(303, "/admin/analytics");
+  });
+  app.get("/api/v1/admin/analytics", (req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "no-store");
+    if (!config.adminApiKey) {
+      res.status(503).json({
+        error: "ADMIN_API_KEY_NOT_CONFIGURED",
+        message: "Analytics is disabled until ADMIN_API_KEY is configured.",
+      });
+      return;
+    }
+    if (!analyticsAdminAuthed(req)) {
+      res.status(401).json({ error: "UNAUTHORIZED", message: "Valid admin key required" });
+      return;
+    }
+    res.status(200).json(analyticsStore.summary(analyticsHours(req)));
   });
 
   app.get("/api/v1/metrics", (req: Request, res: Response) => {
