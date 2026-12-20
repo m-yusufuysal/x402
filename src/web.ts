@@ -293,9 +293,11 @@ export function renderShell(params: {
   <meta property="og:title" content="${escapeHtml(params.title)}" />
   <meta property="og:description" content="${escapeHtml(params.description)}" />
   <meta property="og:url" content="${escapeHtml(params.canonicalUrl)}" />
+  <meta property="og:image" content="${escapeHtml(params.baseUrl)}/logo.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${escapeHtml(params.title)}" />
   <meta name="twitter:description" content="${escapeHtml(params.description)}" />
+  <meta name="twitter:image" content="${escapeHtml(params.baseUrl)}/logo.png" />
   ${jsonLdScripts}
   <style>
     :root {

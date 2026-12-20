@@ -740,10 +740,13 @@ export function createApp(options: CreateAppOptions): {
     FallbackIp: new TokenBucketRateLimiter({ capacity: 120, refillPerSecond: 10, maxTrackedIps: 10_000 }),
   };
   const bootTime = Date.now();
+  // SEC-04: Keep Ed25519 attestation key strictly decoupled from ADMIN_API_KEY
   const attestationSigner = createAttestationSigner(
     config.publicBaseUrl,
-    process.env.BASEGUARD_ATTESTATION_SEED || config.adminApiKey
+    process.env.BASEGUARD_ATTESTATION_SEED?.trim() || undefined
   );
+  // SEC-01: In-flight deduplication lock for multi-chain x402 verify->settle race protection
+  const payAiInFlightSignatures = new Set<string>();
 
   const app = express();
   app.disable("x-powered-by");
@@ -1280,8 +1283,12 @@ export function createApp(options: CreateAppOptions): {
           const paymentRailHeader = String(
             res.getHeader("X-PAYMENT-RAIL") || res.locals.paymentRail || ""
           );
-          const isPrepaidRail = paymentRailHeader === "PREPAID_API_KEY";
-          const isRapidApiRail = paymentRailHeader === "rapidapi-subscription";
+          const NON_REFERRAL_RAILS = new Set([
+            "PREPAID_API_KEY",
+            "rapidapi-subscription",
+            "apihub-subscription",
+          ]);
+          const isNonReferralRail = NON_REFERRAL_RAILS.has(paymentRailHeader);
           const isIdempotencyReplay = String(res.getHeader("X-Idempotency-Replayed") || "") === "true";
           const isSelfReferral = Boolean(
             settledPayer && rawRef && settledPayer.toLowerCase() === rawRef.toLowerCase()
@@ -1289,8 +1296,7 @@ export function createApp(options: CreateAppOptions): {
           if (
             /^0x[a-fA-F0-9]{40}$/.test(rawRef) &&
             !isSelfReferral &&
-            !isPrepaidRail &&
-            !isRapidApiRail &&
+            !isNonReferralRail &&
             !isIdempotencyReplay
           ) {
             cashbackLedger.recordReferral(rawRef, paidAmountMicroUsdc, settledPayer);
@@ -5049,10 +5055,16 @@ ${entries}
       "";
     if (headerKey && timingEq(headerKey.trim(), expected)) return true;
     const cookie = req.header("cookie") || "";
-    const m = cookie.match(/(?:^|;\s*)bg_admin=([a-f0-9]{64})/);
+    const m = cookie.match(/(?:^|;\s*)bg_admin=(\d+)\.([a-f0-9]{64})/);
     if (m) {
-      const want = crypto.createHmac("sha256", expected).update("baseguard-analytics-panel").digest("hex");
-      if (timingEq(m[1], want)) return true;
+      const expSec = Number(m[1]);
+      if (Number.isFinite(expSec) && expSec > Math.floor(Date.now() / 1000)) {
+        const want = crypto
+          .createHmac("sha256", expected)
+          .update(`baseguard-analytics-panel:${expSec}`)
+          .digest("hex");
+        if (timingEq(m[2], want)) return true;
+      }
     }
     return false;
   };
@@ -5087,11 +5099,17 @@ ${entries}
       res.status(401).type("text/html; charset=utf-8").send(renderAnalyticsLoginHtml(true));
       return;
     }
-    const token = crypto.createHmac("sha256", expected).update("baseguard-analytics-panel").digest("hex");
+    const maxAgeSec = 7 * 24 * 3600;
+    const expSec = Math.floor(Date.now() / 1000) + maxAgeSec;
+    const sig = crypto
+      .createHmac("sha256", expected)
+      .update(`baseguard-analytics-panel:${expSec}`)
+      .digest("hex");
+    const token = `${expSec}.${sig}`;
     const secure = req.header("x-forwarded-proto") === "https" || req.secure;
     res.append(
       "Set-Cookie",
-      `bg_admin=${token}; Path=/admin; Max-Age=${7 * 24 * 3600}; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`
+      `bg_admin=${token}; Path=/admin; Max-Age=${maxAgeSec}; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`
     );
     res.redirect(303, "/admin/analytics");
   });
@@ -6858,6 +6876,27 @@ ${entries}
       });
 
       if (payAiPayment) {
+        const rawPaySig =
+          (req.header("PAYMENT-SIGNATURE") || req.header("X-PAYMENT") || "").trim() ||
+          JSON.stringify(payAiPayment.decodedPayload);
+        const inFlightKey = crypto.createHash("sha256").update(rawPaySig, "utf8").digest("hex");
+        if (payAiInFlightSignatures.has(inFlightKey)) {
+          res.status(409).json({
+            x402Version: 2,
+            error: "PAYMENT_SIGNATURE_IN_FLIGHT",
+            message: "Duplicate concurrent request with the same payment signature is already in flight.",
+            chargeOnError: false,
+            network: payAiPayment.spec.caip2,
+          });
+          return;
+        }
+        payAiInFlightSignatures.add(inFlightKey);
+        const releaseInFlightLock = () => {
+          payAiInFlightSignatures.delete(inFlightKey);
+        };
+        res.once("finish", releaseInFlightLock);
+        res.once("close", releaseInFlightLock);
+
         const payAiResource = `${config.publicBaseUrl}${normalizedPath}`;
         const paymentRequirements = buildPayAiRequirementForNetwork({
           spec: payAiPayment.spec,
@@ -6868,13 +6907,20 @@ ${entries}
           solanaFeePayer: payAiClient.getCachedSolanaFeePayer(),
         });
 
-        const verifyRes = await payAiClient.verify({
-          x402Version: payAiPayment.x402Version,
-          paymentPayload: payAiPayment.decodedPayload,
-          paymentRequirements,
-        });
+        let verifyRes;
+        try {
+          verifyRes = await payAiClient.verify({
+            x402Version: payAiPayment.x402Version,
+            paymentPayload: payAiPayment.decodedPayload,
+            paymentRequirements,
+          });
+        } catch (err) {
+          releaseInFlightLock();
+          throw err;
+        }
 
         if (!verifyRes.isValid) {
+          releaseInFlightLock();
           res.locals.forensicFailureReason = verifyRes.invalidReason || "PAYAI_PAYMENT_INVALID";
           res.status(402).json({
             x402Version: 2,

@@ -180,7 +180,7 @@ export function buildAgentCard(config: AppConfig) {
     name: config.agentName,
     version: config.agentVersion,
     description:
-      "Pay-per-call agent services: LLM chat, deep research with citations, live web search, structured scraping and market data, plus token risk and honeypot checks with signed evidence across 9 EVM mainnets and Solana. 66 pay-per-call x402 APIs and 42 MCP tools, USDC settlement across 10 networks, no API key. Human signed reports at baseguard.xyz/report ($29 Snapshot, $79 Signed Report).",
+      `Pay-per-call agent services: LLM chat, deep research with citations, company intel, structured scraping and market data, plus token risk and honeypot checks with signed evidence across 9 EVM mainnets and Solana. ${CATALOG_PAID_ENDPOINT_COUNT} pay-per-call x402 APIs and 42 MCP tools, USDC settlement across 10 networks, no API key. Human signed reports at baseguard.xyz/report ($29 Snapshot, $79 Signed Report).`,
     url: config.publicBaseUrl,
     documentationUrl: `${config.publicBaseUrl}/llms.txt`,
     active: true,
@@ -3898,7 +3898,7 @@ export function buildMcpServerCard(config: AppConfig) {
     displayName: config.agentName,
     version: config.agentVersion,
     description:
-      "66 pay-per-call x402 APIs and 42 MCP tools across 10 networks: LLM chat, deep research with citations, live web search, structured scraping, market data, token risk and honeypot checks, wallet sanctions screening and MCP security evaluation. USDC settlement, no API key.",
+      `${CATALOG_PAID_ENDPOINT_COUNT} pay-per-call x402 APIs and 42 MCP tools across 10 networks: company intel, full due diligence, LLM chat, deep research with citations, structured scraping, market data, token risk and honeypot checks, wallet sanctions screening and MCP security evaluation. USDC settlement, no API key.`,
     homepage: config.publicBaseUrl,
     documentation: `${config.publicBaseUrl}/llms.txt`,
     transport: {
