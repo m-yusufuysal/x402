@@ -138,6 +138,7 @@ describe("admin lockout + payTo surface consistency", () => {
     });
     const { app } = createApp({
       config,
+      keyless: { enabled: false },
       dnsLookup: async () => [{ address: "93.184.216.34", family: 4 }],
     } as never);
     server = await new Promise<Server>((resolve) => {

@@ -46,6 +46,7 @@ describe("PayAI Multi-Chain x402 v2 Settlement (6 Networks)", () => {
 
     const { app } = createApp({
       config,
+      keyless: { enabled: false },
       payAiFacilitator: mockPayAiClient,
       payAiEnabled: true,
       inspector: {

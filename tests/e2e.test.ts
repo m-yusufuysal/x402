@@ -150,7 +150,13 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
   let buyerKey: `0x${string}`;
   let buyerAddress: string;
 
+  let prevKeylessEnabled: string | undefined;
+
   beforeAll(async () => {
+    // Legacy E2E suite exercises immediate HTTP 402 x402 settlement on /api/v1/token-risk-audit;
+    // the keyless free tier is covered separately in tests/keyless.test.ts.
+    prevKeylessEnabled = process.env.KEYLESS_ENABLED;
+    process.env.KEYLESS_ENABLED = "false";
     tmpDir = mkdtempSync(join(tmpdir(), "x402-vitest-"));
     metricsPath = join(tmpDir, "telemetry.jsonl");
     facilitator = await startLocalFacilitator();
@@ -180,6 +186,8 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
   });
 
   afterAll(async () => {
+    if (prevKeylessEnabled === undefined) delete process.env.KEYLESS_ENABLED;
+    else process.env.KEYLESS_ENABLED = prevKeylessEnabled;
     await new Promise<void>((resolve, reject) =>
       server.close((err) => (err ? reject(err) : resolve()))
     );

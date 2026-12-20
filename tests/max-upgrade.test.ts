@@ -22,7 +22,7 @@ describe("Max upgrade 2026-12-19 (7 items)", () => {
       X402_NETWORK: "base",
       METRICS_LOG_PATH: join(tempDir, "metrics.jsonl"),
     });
-    const { app } = createApp({ config, dataDir: tempDir });
+    const { app } = createApp({ config, dataDir: tempDir, keyless: { enabled: false } });
     server = await new Promise<Server>((resolve) => {
       const s = app.listen(0, "127.0.0.1", () => resolve(s));
     });
