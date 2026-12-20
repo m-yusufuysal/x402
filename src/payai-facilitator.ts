@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Address } from "viem";
 import { parseUsdToMicroUsdc } from "./config.js";
 import { DEFAULT_SOLANA_TREASURY, SOLANA_CAIP2, SOLANA_USDC_MINT } from "./multichain-deposit.js";
@@ -267,7 +268,8 @@ export function parsePayAiPaymentHeader(params: {
   for (const candidate of candidates) {
     if (!candidate.raw || !candidate.raw.trim()) continue;
     try {
-      const jsonStr = Buffer.from(candidate.raw.trim(), "base64").toString("utf8");
+      const normalizedB64 = candidate.raw.replace(/\s+/g, "").replace(/-/g, "+").replace(/_/g, "/");
+      const jsonStr = Buffer.from(normalizedB64, "base64").toString("utf8");
       const parsed = JSON.parse(jsonStr) as Record<string, unknown>;
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
 
@@ -300,6 +302,47 @@ export function parsePayAiPaymentHeader(params: {
     }
   }
   return null;
+}
+
+/**
+ * Deterministic RFC 8785-style canonical JSON serialization (sorted keys,
+ * zero whitespace) so semantically identical payment payloads always hash to
+ * the exact same in-flight lock key regardless of base64/base64url encoding,
+ * padding, whitespace, or JSON key ordering.
+ */
+export function canonicalizePayAiValue(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return "[" + value.map((item) => canonicalizePayAiValue(item)).join(",") + "]";
+  }
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj)
+    .filter((k) => obj[k] !== undefined)
+    .sort();
+  return "{" + keys.map((k) => JSON.stringify(k) + ":" + canonicalizePayAiValue(obj[k])).join(",") + "}";
+}
+
+/**
+ * Computes a collision-resistant, canonical in-flight deduplication key for a
+ * parsed PayAI x402 payment header. Keys off the canonical inner cryptographic
+ * `payload` (signature / authorization / transaction) + network CAIP-2 when
+ * present so outer JSON wrapper mutations or base64/base64url re-encoding
+ * cannot bypass the concurrent verify->settle lock.
+ */
+export function computePayAiInFlightKey(
+  payment: Pick<ParsedPayAiPaymentHeader, "spec" | "decodedPayload">
+): string {
+  const innerPayload =
+    payment.decodedPayload && typeof payment.decodedPayload === "object" && "payload" in payment.decodedPayload && payment.decodedPayload.payload !== undefined
+      ? payment.decodedPayload.payload
+      : payment.decodedPayload;
+  const canonical = canonicalizePayAiValue({
+    network: payment.spec.caip2,
+    payload: innerPayload,
+  });
+  return createHash("sha256").update(canonical, "utf8").digest("hex");
 }
 
 export interface PayAiVerifyResult {

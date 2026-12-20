@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { lookup as dnsLookupPromise } from "node:dns/promises";
+import nodeHttp from "node:http";
+import nodeHttps from "node:https";
 import { isIP } from "node:net";
+import { Readable } from "node:stream";
 import {
   type Address,
   type Hex,
@@ -271,18 +274,25 @@ export function assertSafePublicUrl(rawUrl: string): URL {
   return parsed;
 }
 
-export async function assertSafePublicUrlWithDns(
+export interface ResolvedSafePublicUrl {
+  url: URL;
+  address: string;
+  family: 4 | 6;
+}
+
+export async function resolveSafePublicUrlWithDns(
   rawUrl: string,
   lookupFn: DnsLookupFn = defaultDnsLookup
-): Promise<URL> {
+): Promise<ResolvedSafePublicUrl> {
   const parsed = assertSafePublicUrl(rawUrl);
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
 
-  if (isIP(host) !== 0) {
+  const ipFamily = isIP(host);
+  if (ipFamily !== 0) {
     if (isPrivateOrReservedIp(host)) {
       throw new SsrfBlockedError("Private, loopback, link-local, or ULA IP addresses are blocked");
     }
-    return parsed;
+    return { url: parsed, address: host, family: ipFamily === 6 ? 6 : 4 };
   }
 
   let records: Array<{ address: string; family: number }>;
@@ -304,7 +314,20 @@ export async function assertSafePublicUrlWithDns(
     }
   }
 
-  return parsed;
+  const primary = records[0];
+  return {
+    url: parsed,
+    address: primary.address,
+    family: primary.family === 6 ? 6 : 4,
+  };
+}
+
+export async function assertSafePublicUrlWithDns(
+  rawUrl: string,
+  lookupFn: DnsLookupFn = defaultDnsLookup
+): Promise<URL> {
+  const resolved = await resolveSafePublicUrlWithDns(rawUrl, lookupFn);
+  return resolved.url;
 }
 
 async function readResponseTextBounded(res: Response, maxBytes: number): Promise<string> {
@@ -334,41 +357,143 @@ async function readResponseTextBounded(res: Response, maxBytes: number): Promise
   return Buffer.concat(chunks, totalBytes).toString("utf8");
 }
 
+/**
+ * Executes an HTTP/HTTPS request strictly pinned to a pre-validated public IP
+ * address, eliminating the DNS-rebinding TOCTOU window between DNS validation
+ * and socket connection while preserving TLS SNI and Host header verification.
+ */
+async function pinnedPublicHttpRequest(
+  resolved: ResolvedSafePublicUrl,
+  init: RequestInit
+): Promise<Response> {
+  const { url, address, family } = resolved;
+  const isHttps = url.protocol === "https:";
+  const hostname = url.hostname.replace(/^\[|\]$/g, "");
+  const port = url.port ? Number(url.port) : isHttps ? 443 : 80;
+
+  const headers: Record<string, string> = {};
+  if (init.headers) {
+    new Headers(init.headers).forEach((value, key) => {
+      headers[key] = value;
+    });
+  }
+  if (!Object.keys(headers).some((k) => k.toLowerCase() === "host")) {
+    headers["host"] = url.host;
+  }
+
+  let bodyBuf: Buffer | undefined;
+  if (init.body !== undefined && init.body !== null) {
+    if (typeof init.body === "string") {
+      bodyBuf = Buffer.from(init.body, "utf8");
+    } else if (init.body instanceof Uint8Array) {
+      bodyBuf = Buffer.from(init.body);
+    } else if (init.body instanceof ArrayBuffer) {
+      bodyBuf = Buffer.from(init.body);
+    } else if (init.body instanceof URLSearchParams) {
+      bodyBuf = Buffer.from(init.body.toString(), "utf8");
+    } else {
+      bodyBuf = Buffer.from(await new Response(init.body).arrayBuffer());
+    }
+  }
+
+  const pinnedLookup = (
+    _host: string,
+    opts: unknown,
+    cb?: (err: NodeJS.ErrnoException | null, addr: unknown, fam?: number) => void
+  ) => {
+    const callback = typeof opts === "function" ? (opts as (err: null, addr: string, fam: number) => void) : cb;
+    if (!callback) return;
+    if (opts && typeof opts === "object" && (opts as { all?: boolean }).all) {
+      callback(null, [{ address, family }] as unknown as string, family);
+    } else {
+      callback(null, address, family);
+    }
+  };
+
+  return await new Promise<Response>((resolve, reject) => {
+    const reqOpts: nodeHttps.RequestOptions = {
+      protocol: url.protocol,
+      hostname,
+      port,
+      path: `${url.pathname}${url.search}`,
+      method: (init.method ?? "GET").toUpperCase(),
+      headers,
+      signal: init.signal ?? undefined,
+      lookup: pinnedLookup as unknown as nodeHttps.RequestOptions["lookup"],
+      ...(isHttps ? { servername: hostname } : {}),
+    };
+
+    const req = (isHttps ? nodeHttps : nodeHttp).request(reqOpts, (incoming) => {
+      const status = incoming.statusCode ?? 502;
+      const resHeaders = new Headers();
+      for (const [k, v] of Object.entries(incoming.headers)) {
+        if (v === undefined) continue;
+        if (Array.isArray(v)) {
+          for (const item of v) resHeaders.append(k, item);
+        } else {
+          resHeaders.append(k, v);
+        }
+      }
+      const noBodyStatus = status === 204 || status === 205 || status === 304 || reqOpts.method === "HEAD";
+      const responseBody = noBodyStatus
+        ? null
+        : (Readable.toWeb(incoming) as unknown as BodyInit);
+      resolve(
+        new Response(responseBody, {
+          status,
+          statusText: incoming.statusMessage ?? "",
+          headers: resHeaders,
+        })
+      );
+    });
+
+    req.on("error", reject);
+    if (bodyBuf && bodyBuf.byteLength > 0) {
+      req.write(bodyBuf);
+    }
+    req.end();
+  });
+}
+
 export async function safePublicFetch(
   rawUrl: string,
   init: RequestInit,
   options?: { dnsLookup?: DnsLookupFn; maxRedirects?: number; fetchImpl?: typeof fetch }
 ): Promise<{ res: Response; finalUrl: URL }> {
   const maxRedirects = options?.maxRedirects ?? 3;
-  const fetchImpl = options?.fetchImpl ?? fetch;
-  let validatedUrl = await assertSafePublicUrlWithDns(rawUrl, options?.dnsLookup);
+  let resolved = await resolveSafePublicUrlWithDns(rawUrl, options?.dnsLookup);
 
   for (let hop = 0; hop <= maxRedirects; hop++) {
-    const res = await fetchImpl(validatedUrl.toString(), {
-      ...init,
-      redirect: "manual",
-    });
+    const res = options?.fetchImpl
+      ? await options.fetchImpl(resolved.url.toString(), {
+          ...init,
+          redirect: "manual",
+        })
+      : await pinnedPublicHttpRequest(resolved, init);
 
     if (res.status >= 300 && res.status < 400) {
       const location = res.headers.get("location");
       if (!location) {
-        return { res, finalUrl: validatedUrl };
+        return { res, finalUrl: resolved.url };
       }
       if (hop === maxRedirects) {
+        await res.body?.cancel().catch(() => {});
         throw new SsrfBlockedError("Too many HTTP redirects");
       }
       let resolvedNext: URL;
       try {
-        resolvedNext = new URL(location, validatedUrl);
+        resolvedNext = new URL(location, resolved.url);
       } catch {
+        await res.body?.cancel().catch(() => {});
         throw new SsrfBlockedError("Malformed redirect Location header");
       }
+      await res.body?.cancel().catch(() => {});
       // Strictly validate redirect target against DNS-rebinding & private ranges before following
-      validatedUrl = await assertSafePublicUrlWithDns(resolvedNext.toString(), options?.dnsLookup);
+      resolved = await resolveSafePublicUrlWithDns(resolvedNext.toString(), options?.dnsLookup);
       continue;
     }
 
-    return { res, finalUrl: validatedUrl };
+    return { res, finalUrl: resolved.url };
   }
 
   throw new SsrfBlockedError("Too many HTTP redirects");

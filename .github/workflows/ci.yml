@@ -16,5 +16,6 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
+      - run: npm run build
       - run: npx tsc --noEmit
-      - run: npx vitest run tests/catalog-consistency.test.ts tests/policy-enforcer.test.ts tests/agent-wall.test.ts tests/payai-multichain-x402.test.ts
+      - run: npm test

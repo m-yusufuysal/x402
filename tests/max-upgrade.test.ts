@@ -65,10 +65,10 @@ describe("Max upgrade 2026-12-19 (7 items)", () => {
     expect(decoded.resource.description).toContain("no charge");
   });
 
-  it("2. count consistency: llms 10 networks + 66/42, server-card 42 tools", async () => {
+  it("2. count consistency: llms 10 networks + 68/42, server-card 42 tools", async () => {
     const llms = await (await fetch(`${baseUrl}/llms.txt`)).text();
     expect(llms).toContain("10 networks");
-    expect(llms).toContain("66 pay-per-call");
+    expect(llms).toContain("68 pay-per-call");
     expect(llms).toContain("42 MCP tools");
     expect(llms).not.toContain("Dual-rail settlement on Base");
     const card = (await (await fetch(`${baseUrl}/.well-known/mcp/server-card.json`)).json()) as {

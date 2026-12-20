@@ -226,7 +226,7 @@ describe("Spotlight HTTP (mock Base RPC)", () => {
 
     const llms = await (await fetch(`${baseUrl}/llms.txt`)).text();
     expect(llms).toContain("Sponsored Spotlight");
-    expect(llms).toContain("66 pay-per-call x402 APIs");
+    expect(llms).toContain("68 pay-per-call x402 APIs");
     expect(llms.indexOf("Sponsored Spotlight")).toBeLessThan(llms.indexOf("Paid Agent Services"));
   });
 

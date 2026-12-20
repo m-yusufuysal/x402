@@ -18,6 +18,7 @@ import {
   buildPayAiMultiChainAccepts,
   buildPayAiRequirementForNetwork,
   createPayAiFacilitatorClient,
+  computePayAiInFlightKey,
   parsePayAiPaymentHeader,
   type PayAiFacilitatorClient,
 } from "./payai-facilitator.js";
@@ -665,6 +666,144 @@ export interface CreateAppOptions {
   payAiEnabled?: boolean;
 }
 
+/**
+ * SEC-02: Resolve client IP without blindly trusting spoofable CF-Ray /
+ * CF-Connecting-IP headers. Cloudflare headers are only honored when
+ * TRUST_CLOUDFLARE_HEADERS="true" (and, if CLOUDFLARE_ORIGIN_SECRET is set,
+ * when x-cf-origin-secret matches via constant-time comparison).
+ */
+export type ClientIpRequestLike =
+  | Pick<Request, "header" | "ip" | "socket">
+  | {
+      headers?: Record<string, string | string[] | undefined>;
+      ip?: string;
+      socket?: { remoteAddress?: string };
+    };
+
+export function resolveTrustedClientIp(req: ClientIpRequestLike): string {
+  const readHeader = (name: string): string | undefined => {
+    if ("header" in req && typeof req.header === "function") {
+      return req.header(name);
+    }
+    const raw = (req as { headers?: Record<string, string | string[] | undefined> }).headers?.[name.toLowerCase()];
+    return Array.isArray(raw) ? raw[0] : raw;
+  };
+  const trustCf = process.env.TRUST_CLOUDFLARE_HEADERS === "true";
+  if (trustCf && readHeader("cf-ray")) {
+    const cfIp = readHeader("cf-connecting-ip")?.trim();
+    if (cfIp) {
+      const originSecret = process.env.CLOUDFLARE_ORIGIN_SECRET?.trim();
+      if (!originSecret) {
+        return cfIp;
+      }
+      const presented = readHeader("x-cf-origin-secret")?.trim() || "";
+      const a = Buffer.from(presented, "utf8");
+      const b = Buffer.from(originSecret, "utf8");
+      if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+        return cfIp;
+      }
+    }
+  }
+  return req.ip || req.socket?.remoteAddress || "unknown";
+}
+
+export interface AdminAuthFailureState {
+  count: number;
+  lockedUntil: number;
+  updatedAt: number;
+}
+
+/**
+ * SEC-02: Bounded admin auth brute-force lockout tracker.
+ * Never wipes active lockouts via .clear() at capacity: prunes expired
+ * lockouts and stale entries first, then evicts only the oldest unlocked
+ * (or oldest overall) entry FIFO/LRU.
+ */
+export class AdminAuthLockoutTracker {
+  private readonly entries = new Map<string, AdminAuthFailureState>();
+  private readonly maxEntries: number;
+  private readonly maxFailures: number;
+  private readonly lockoutMs: number;
+  private readonly staleWindowMs: number;
+
+  constructor(opts?: {
+    maxEntries?: number;
+    maxFailures?: number;
+    lockoutMs?: number;
+    staleWindowMs?: number;
+  }) {
+    this.maxEntries = opts?.maxEntries ?? 10_000;
+    this.maxFailures = opts?.maxFailures ?? 10;
+    this.lockoutMs = opts?.lockoutMs ?? 15 * 60_000;
+    this.staleWindowMs = opts?.staleWindowMs ?? 15 * 60_000;
+  }
+
+  get size(): number {
+    return this.entries.size;
+  }
+
+  getLockoutRemainingSeconds(ip: string, now = Date.now()): number {
+    const state = this.entries.get(ip);
+    if (!state || state.lockedUntil <= now) return 0;
+    return Math.max(1, Math.ceil((state.lockedUntil - now) / 1000));
+  }
+
+  recordFailure(ip: string, now = Date.now()): { locked: boolean; state: AdminAuthFailureState } {
+    const existing = this.entries.get(ip);
+    if (existing) {
+      // Refresh LRU insertion order
+      this.entries.delete(ip);
+    } else if (this.entries.size >= this.maxEntries) {
+      this.evictForCapacity(now);
+    }
+
+    const cur: AdminAuthFailureState = existing
+      ? { ...existing, updatedAt: now }
+      : { count: 0, lockedUntil: 0, updatedAt: now };
+
+    cur.count += 1;
+    let locked = false;
+    if (cur.count >= this.maxFailures) {
+      cur.lockedUntil = now + this.lockoutMs;
+      cur.count = 0;
+      locked = true;
+    }
+    this.entries.set(ip, cur);
+    return { locked, state: cur };
+  }
+
+  recordSuccess(ip: string): void {
+    this.entries.delete(ip);
+  }
+
+  private evictForCapacity(now: number): void {
+    // Pass 1: prune expired lockouts and stale unlocked counters
+    for (const [k, v] of this.entries.entries()) {
+      const expiredLockout = v.lockedUntil > 0 && v.lockedUntil <= now;
+      const staleUnlocked = v.lockedUntil === 0 && now - v.updatedAt > this.staleWindowMs;
+      if (expiredLockout || staleUnlocked) {
+        this.entries.delete(k);
+      }
+    }
+    if (this.entries.size < this.maxEntries) return;
+
+    // Pass 2: evict oldest unlocked entry first so active lockouts are preserved
+    for (const [k, v] of this.entries.entries()) {
+      if (v.lockedUntil <= now) {
+        this.entries.delete(k);
+        if (this.entries.size < this.maxEntries) return;
+      }
+    }
+
+    // Pass 3: if 100% of entries are active lockouts, evict only the oldest entry
+    while (this.entries.size >= this.maxEntries) {
+      const oldestKey = this.entries.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.entries.delete(oldestKey);
+    }
+  }
+}
+
 export function createApp(options: CreateAppOptions): {
   app: Express;
   metrics: MetricsTracker;
@@ -789,8 +928,7 @@ export function createApp(options: CreateAppOptions): {
         }
         const normalizedPath = path.replace(/\/+$/, "").toLowerCase() || "/";
         const isPaidRoute = isPaidRouteMatch(req.method.toUpperCase(), normalizedPath);
-        const cfIp = req.header("cf-ray") ? req.header("cf-connecting-ip")?.trim() : undefined;
-        const clientIp = cfIp || req.ip || req.socket.remoteAddress || "unknown";
+        const clientIp = resolveTrustedClientIp(req);
         const utm = parseUtm(req.query as Record<string, unknown>);
         const ref = parseReferrer(req.header("referer") || req.header("referrer"));
         const day = new Date().toISOString().slice(0, 10);
@@ -1069,8 +1207,7 @@ export function createApp(options: CreateAppOptions): {
     const normalizedPath = req.path.replace(/\/+$/, "").toLowerCase() || "/";
     const methodUpper = req.method.toUpperCase();
     const isPaidRoute = isPaidRouteMatch(methodUpper, normalizedPath);
-    const cfConnectingIp = req.header("cf-ray") ? req.header("cf-connecting-ip")?.trim() : undefined;
-    const clientIp = cfConnectingIp || req.ip || req.socket.remoteAddress || "unknown";
+    const clientIp = resolveTrustedClientIp(req);
 
     let limiter: TokenBucketRateLimiter;
     let bucketKey: string;
@@ -1113,7 +1250,11 @@ export function createApp(options: CreateAppOptions): {
 
   // Admin brute-force lockout: 10 failed admin auths from one IP lock admin
   // surfaces for 15 minutes. Successful auth clears the counter.
-  const adminAuthFailures = new Map<string, { count: number; lockedUntil: number }>();
+  const adminAuthFailures = new AdminAuthLockoutTracker({
+    maxEntries: 10_000,
+    maxFailures: 10,
+    lockoutMs: 15 * 60_000,
+  });
   const isAdminPath = (path: string): boolean =>
     path.startsWith("/admin/") ||
     path.startsWith("/api/v1/admin/") ||
@@ -1122,28 +1263,21 @@ export function createApp(options: CreateAppOptions): {
   app.use((req: Request, res: Response, next: NextFunction) => {
     const path = (req.path || "/").replace(/\/+$/, "").toLowerCase() || "/";
     if (!isAdminPath(path)) { next(); return; }
-    const cfIp = req.header("cf-ray") ? req.header("cf-connecting-ip")?.trim() : undefined;
-    const ip = cfIp || req.ip || req.socket.remoteAddress || "unknown";
-    const state = adminAuthFailures.get(ip);
-    if (state && state.lockedUntil > Date.now()) {
-      const retry = Math.max(1, Math.ceil((state.lockedUntil - Date.now()) / 1000));
+    const ip = resolveTrustedClientIp(req);
+    const retry = adminAuthFailures.getLockoutRemainingSeconds(ip);
+    if (retry > 0) {
       res.setHeader("Retry-After", String(retry));
       res.status(429).json({ error: "ADMIN_LOCKED", message: "Too many failed admin attempts. Try again later.", retryAfterSeconds: retry });
       return;
     }
     res.on("finish", () => {
       if (res.statusCode === 401) {
-        const cur = adminAuthFailures.get(ip) ?? { count: 0, lockedUntil: 0 };
-        cur.count += 1;
-        if (cur.count >= 10) {
-          cur.lockedUntil = Date.now() + 15 * 60_000;
-          cur.count = 0;
+        const { locked } = adminAuthFailures.recordFailure(ip);
+        if (locked) {
           console.warn(`[SECURITY-ALARM] admin auth lockout for ip-hash-bucket after repeated failures on ${path}`);
         }
-        if (adminAuthFailures.size > 10_000) adminAuthFailures.clear();
-        adminAuthFailures.set(ip, cur);
       } else if (res.statusCode >= 200 && res.statusCode < 300) {
-        adminAuthFailures.delete(ip);
+        adminAuthFailures.recordSuccess(ip);
       }
     });
     next();
@@ -1169,8 +1303,7 @@ export function createApp(options: CreateAppOptions): {
             ? "preview"
             : null;
     if (!kind) { next(); return; }
-    const cfIp = req.header("cf-ray") ? req.header("cf-connecting-ip")?.trim() : undefined;
-    const ip = cfIp || req.ip || req.socket.remoteAddress || "unknown";
+    const ip = resolveTrustedClientIp(req);
     const verdict = sensitiveLimiters[kind].consume(ip);
     if (!verdict.allowed) {
       res.setHeader("Retry-After", String(verdict.retryAfterSeconds));
@@ -3222,7 +3355,7 @@ ${entries}
             : [config.networkMeta.caip2];
 
         // Try-before-you-buy: 1 free real call per IP per UTC day on core (non-LLM/low-cost) MCP tools
-        const forwardedFor = hdr("x-forwarded-for").split(",")[0]?.trim() || hdr("cf-connecting-ip").trim() || "unknown";
+        const forwardedFor = resolveTrustedClientIp(req);
         const utcDay = new Date().toISOString().slice(0, 10);
         const trialKey = `${utcDay}:${analyticsStore.hashIp(forwardedFor)}`;
         const usedToday = mcpDailyFreeTrialMap.get(trialKey) ?? 0;
@@ -3497,7 +3630,7 @@ ${entries}
         goalUsd: 1000000,
         sponsored: true,
         claim: "POST /api/v1/wall/precheck reserves a tile for 60 minutes with a unique exact USDC amount; pay it on Base from any wallet/exchange (no wallet connect, no signature), then POST /api/v1/wall/claim {reservationId, txHash}.",
-        note: "Advertising tiles only; zero effect on risk scores, rankings or verification. Not counted in the 66 pay-per-call x402 APIs.",
+        note: "Advertising tiles only; zero effect on risk scores, rankings or verification. Not counted in the 68 pay-per-call x402 APIs.",
       },
       spotlight: {
         page: "/spotlight",
@@ -3508,7 +3641,7 @@ ${entries}
         nextPriceUsd: spotlightStore.nextPriceMicroUsd / 1_000_000,
         sponsored: true,
         claim: "POST /api/v1/spotlight/precheck reserves a slot for 60 minutes with a unique exact USDC amount; pay it on Base from any wallet/exchange (no wallet connect, no signature), then POST /api/v1/spotlight/claim {reservationId, txHash}.",
-        note: "Sponsored placement in llms.txt only; zero effect on risk scores, rankings or verification. Not counted in the 66 pay-per-call x402 APIs.",
+        note: "Sponsored placement in llms.txt only; zero effect on risk scores, rankings or verification. Not counted in the 68 pay-per-call x402 APIs.",
       },
       discovery: {
         agentCard: "/.well-known/agent-card.json",
@@ -4827,8 +4960,7 @@ ${entries}
   });
 
   app.post("/api/v1/inbound/check", async (req: Request, res: Response) => {
-    const cfConnectingIp = req.header("cf-ray") ? req.header("cf-connecting-ip")?.trim() : undefined;
-    const clientIp = cfConnectingIp || req.ip || req.socket.remoteAddress || "unknown";
+    const clientIp = resolveTrustedClientIp(req);
     const verdict = inboundRateLimiter.consume(clientIp);
     res.setHeader("X-RateLimit-Limit", String(verdict.limit));
     res.setHeader("X-RateLimit-Remaining", String(verdict.remaining));
@@ -6660,8 +6792,7 @@ ${entries}
         ? await verifyXPaymentHeaderPayer(idemPaymentSig, config)
         : null;
       const idemEthTx = req.header("X-PAYMENT-ETH-TX")?.trim();
-      const idemCfIp = req.header("cf-ray") ? req.header("cf-connecting-ip")?.trim() : undefined;
-      const idemClientIp = idemCfIp || req.ip || req.socket.remoteAddress || "unknown";
+      const idemClientIp = resolveTrustedClientIp(req);
       const idemCallerIdentity = idemApiKey
         ? `apikey:${hashApiKey(idemApiKey)}`
         : idemWalletPayer
@@ -6876,10 +7007,7 @@ ${entries}
       });
 
       if (payAiPayment) {
-        const rawPaySig =
-          (req.header("PAYMENT-SIGNATURE") || req.header("X-PAYMENT") || "").trim() ||
-          JSON.stringify(payAiPayment.decodedPayload);
-        const inFlightKey = crypto.createHash("sha256").update(rawPaySig, "utf8").digest("hex");
+        const inFlightKey = computePayAiInFlightKey(payAiPayment);
         if (payAiInFlightSignatures.has(inFlightKey)) {
           res.status(409).json({
             x402Version: 2,
@@ -6891,11 +7019,24 @@ ${entries}
           return;
         }
         payAiInFlightSignatures.add(inFlightKey);
+        let settlingInFlight = false;
+        let lockReleased = false;
         const releaseInFlightLock = () => {
+          if (lockReleased) return;
+          lockReleased = true;
+          clearTimeout(lockSafetyTimer);
           payAiInFlightSignatures.delete(inFlightKey);
         };
-        res.once("finish", releaseInFlightLock);
-        res.once("close", releaseInFlightLock);
+        // Safety-net TTL only if a handler hangs indefinitely without finishing or settling;
+        // NEVER release on res "close" so client disconnects mid-handler/mid-settlement
+        // cannot bypass the concurrent verify->settle lock.
+        const lockSafetyTimer = setTimeout(releaseInFlightLock, 60_000);
+        lockSafetyTimer.unref();
+        res.once("finish", () => {
+          if (!settlingInFlight) {
+            releaseInFlightLock();
+          }
+        });
 
         const payAiResource = `${config.publicBaseUrl}${normalizedPath}`;
         const paymentRequirements = buildPayAiRequirementForNetwork({
@@ -6948,39 +7089,61 @@ ${entries}
             return origPayAiJson(body);
           }
           payAiSettled = true;
+          settlingInFlight = true;
           void (async () => {
-            const settleRes = await payAiClient.settle({
-              x402Version: payAiPayment.x402Version,
-              paymentPayload: payAiPayment.decodedPayload,
-              paymentRequirements,
-            });
-            if (!settleRes.success) {
-              res.locals.forensicFailureReason = settleRes.errorReason || "PAYAI_SETTLE_FAILED";
-              res.status(402);
-              origPayAiJson({
-                x402Version: 2,
-                error: settleRes.errorReason || "PAYAI_SETTLE_FAILED",
-                chargeOnError: false,
-                network: payAiPayment.spec.caip2,
+            try {
+              const settleRes = await payAiClient.settle({
+                x402Version: payAiPayment.x402Version,
+                paymentPayload: payAiPayment.decodedPayload,
+                paymentRequirements,
               });
-              return;
+              if (!settleRes.success) {
+                res.locals.forensicFailureReason = settleRes.errorReason || "PAYAI_SETTLE_FAILED";
+                if (!res.writableEnded) {
+                  res.status(402);
+                  origPayAiJson({
+                    x402Version: 2,
+                    error: settleRes.errorReason || "PAYAI_SETTLE_FAILED",
+                    chargeOnError: false,
+                    network: payAiPayment.spec.caip2,
+                  });
+                }
+                return;
+              }
+              const settlementB64 = Buffer.from(
+                JSON.stringify({
+                  success: true,
+                  transaction: settleRes.transaction ?? null,
+                  network: settleRes.network ?? payAiPayment.spec.caip2,
+                  payer: settleRes.payer ?? verifyRes.payer ?? null,
+                  paymentRail: payAiRail,
+                  facilitator: payAiPayment.spec.facilitator,
+                })
+              ).toString("base64");
+              if (!res.writableEnded) {
+                res.setHeader("X-PAYMENT-RAIL", payAiRail);
+                res.setHeader("X-PAYMENT-RESPONSE", settlementB64);
+                res.setHeader("PAYMENT-RESPONSE", settlementB64);
+                res.setHeader("X-Payment-Verified", "true");
+                res.setHeader("X-BaseGuard-Schema-Valid", "true");
+                origPayAiJson(attachEd25519Attestation(normalizedPath, body));
+              }
+            } catch (err) {
+              res.locals.forensicFailureReason =
+                err instanceof Error ? err.message : "PAYAI_SETTLE_ERROR";
+              if (!res.writableEnded) {
+                res.status(502);
+                origPayAiJson({
+                  x402Version: 2,
+                  error: "PAYAI_SETTLE_ERROR",
+                  chargeOnError: false,
+                  network: payAiPayment.spec.caip2,
+                });
+              }
+            } finally {
+              settlingInFlight = false;
+              releaseInFlightLock();
             }
-            const settlementB64 = Buffer.from(
-              JSON.stringify({
-                success: true,
-                transaction: settleRes.transaction ?? null,
-                network: settleRes.network ?? payAiPayment.spec.caip2,
-                payer: settleRes.payer ?? verifyRes.payer ?? null,
-                paymentRail: payAiRail,
-                facilitator: payAiPayment.spec.facilitator,
-              })
-            ).toString("base64");
-            res.setHeader("X-PAYMENT-RAIL", payAiRail);
-            res.setHeader("X-PAYMENT-RESPONSE", settlementB64);
-            res.setHeader("PAYMENT-RESPONSE", settlementB64);
-            res.setHeader("X-Payment-Verified", "true");
-            res.setHeader("X-BaseGuard-Schema-Valid", "true");
-            origPayAiJson(attachEd25519Attestation(normalizedPath, body));
           })();
           return res;
         }) as Response["json"];
@@ -8892,11 +9055,7 @@ ${entries}
 
   app.get(IP_PATH, (req: Request, res: Response) => {
     const t0 = Date.now();
-    const ip =
-      (req.header("cf-ray") ? req.header("cf-connecting-ip")?.trim() : undefined) ||
-      req.ip ||
-      req.socket.remoteAddress ||
-      "unknown";
+    const ip = resolveTrustedClientIp(req);
     res.setHeader("X-Oracle-Latency-Ms", String(Date.now() - t0));
     res.status(200).json({
       schemaVersion: "1.0.0",
