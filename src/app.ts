@@ -215,6 +215,9 @@ import { SharedRedeemedTxStore, resolvePersistentFilePath } from "./storage.js";
 import {
   AgentWallStore,
   WALL_RESERVATION_CLOCK_SKEW_MS,
+  WallLogoStore,
+  parseWallLogoUpload,
+  wallRectForIndexes,
   buildWallJson,
   buildWallLlmsSection,
   formatExactUsd,
@@ -730,6 +733,8 @@ export function createApp(options: CreateAppOptions): {
   app.use("/webhooks/creem", express.raw({ type: "*/*", limit: "256kb" }));
   // Signed reports can exceed the default JSON limit when pasted for verification.
   app.use("/api/v1/verify", express.json({ limit: "2mb" }));
+  // Wall precheck may carry a base64 logo upload (max 512KB decoded).
+  app.use("/api/v1/wall/precheck", express.json({ limit: "1mb" }));
   app.use(express.json({ limit: "64kb" }));
   app.use("/admin/analytics/login", express.urlencoded({ extended: false, limit: "4kb" }));
 
@@ -892,6 +897,7 @@ export function createApp(options: CreateAppOptions): {
   const agentWallStore = new AgentWallStore(
     resolvePersistentFilePath(process.env.BASEGUARD_WALL_PATH, "agent-wall.json", dataDir)
   );
+  const wallLogoStore = new WallLogoStore(join(dataDir, "wall-logos"));
   const spotlightStore = new SpotlightStore(
     resolvePersistentFilePath(process.env.BASEGUARD_SPOTLIGHT_PATH, "spotlight.json", dataDir)
   );
@@ -3459,6 +3465,19 @@ ${entries}
     );
   });
 
+  app.get("/wall-logos/:file", (req: Request, res: Response) => {
+    const logo = wallLogoStore.read(typeof req.params.file === "string" ? req.params.file : "");
+    if (!logo) {
+      res.status(404).json({ error: "LOGO_NOT_FOUND" });
+      return;
+    }
+    res.setHeader("Content-Type", logo.contentType);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.send(logo.buffer);
+  });
+
   app.get("/api/v1/wall.json", (_req: Request, res: Response) => {
     res.setHeader("Cache-Control", "public, max-age=60");
     res.json(buildWallJson(config.publicBaseUrl, agentWallStore));
@@ -3485,19 +3504,48 @@ ${entries}
       });
       return;
     }
-    // Hash-only flow: reserve tile + tier price for 60 minutes with a
-    // unique exact payment amount. No wallet connect, no signature.
+    // Optional logo: uploaded file (base64 png/jpg/webp, max 512KB) wins
+    // over logoUrl. Stored under /data with a random name; SVG rejected.
+    let logoUrl = input.logoUrl;
+    const logoUpload = (req.body ?? {}).logoUpload;
+    if (logoUpload !== undefined && logoUpload !== null && logoUpload !== "") {
+      const parsed = parseWallLogoUpload(logoUpload);
+      if (!parsed.ok) {
+        res.status(400).json({ error: parsed.code, message: parsed.message });
+        return;
+      }
+      logoUrl = wallLogoStore.save(parsed.upload);
+      if (!logoUrl) {
+        res.status(502).json({ error: "LOGO_STORE_FAILED", message: "Logo could not be stored. Try a logoUrl instead." });
+        return;
+      }
+    }
+    // Hash-only flow: reserve tile/block + tier price for 60 minutes with
+    // a unique exact payment amount. No wallet connect, no signature.
     const created = await withWallClaimLock(async () =>
-      agentWallStore.createReservation({ ...input, tipMicroUsd: tip.tipMicroUsd })
+      agentWallStore.createReservation({ ...input, logoUrl, tipMicroUsd: tip.tipMicroUsd })
     );
     if (!created.ok) {
+      const taken = created.takenIndexes ?? [];
+      const reserved = created.reservedIndexes ?? [];
       const message =
         created.reason === "WALL_SOLD_OUT"
           ? "All 100,000 Agent Wall tiles are sold or reserved."
-          : created.reason === "TILE_TAKEN"
-            ? `Tile #${input.tileIndex} is already sold. Pick another or omit tileIndex for auto-assign.`
-            : `Tile #${input.tileIndex} is reserved by another buyer for up to 60 minutes. Pick another or omit tileIndex for auto-assign.`;
-      res.status(409).json({ error: created.reason, message });
+          : created.reason === "BLOCK_TOO_LARGE"
+            ? "A block can contain at most 10,000 tiles per reservation. Split it into smaller blocks."
+            : created.reason === "TILE_TAKEN"
+              ? taken.length > 1
+                ? `Block rejected: ${taken.length} tile(s) in it are already sold (${taken.slice(0, 10).map((i) => "#" + i).join(", ")}${taken.length > 10 ? ", …" : ""}). Nothing was reserved; pick a fully empty block.`
+                : `Tile #${taken[0] ?? input.tileIndex} is already sold. Pick another or omit tileIndex for auto-assign.`
+              : reserved.length > 1
+                ? `Block rejected: ${reserved.length} tile(s) in it are reserved by another buyer for up to 60 minutes. Nothing was reserved; pick a fully empty block.`
+                : `Tile #${reserved[0] ?? input.tileIndex} is reserved by another buyer for up to 60 minutes. Pick another or omit tileIndex for auto-assign.`;
+      res.status(409).json({
+        error: created.reason,
+        message,
+        ...(taken.length ? { takenIndexes: taken } : {}),
+        ...(reserved.length ? { reservedIndexes: reserved } : {}),
+      });
       return;
     }
     const r = created.reservation;
@@ -3506,6 +3554,14 @@ ${entries}
       sponsored: true,
       reservationId: r.id,
       tileIndex: r.tileIndex,
+      tileIndexes: r.tileIndexes ?? [r.tileIndex],
+      tileCount: r.tileIndexes?.length ?? 1,
+      block: r.tileIndexes && r.tileIndexes.length > 1 ? wallRectForIndexes(r.tileIndexes) : null,
+      logoUrl: r.logoUrl
+        ? r.logoUrl.startsWith("/")
+          ? `${config.publicBaseUrl}${r.logoUrl}`
+          : r.logoUrl
+        : null,
       soldTiles: agentWallStore.soldCount,
       priceMicroUsd: r.priceMicroUsd,
       priceUsd: r.priceMicroUsd / 1_000_000,
@@ -3590,11 +3646,20 @@ ${entries}
         // Idempotent replay: same tx already claimed this tile/tip.
         const existing = agentWallStore.getByTxHash(txHash);
         if (existing) {
-          if (reservation.kind !== "tile" || existing.index !== reservation.tileIndex || existing.name !== reservation.name) {
+          const reservedIndexes = reservation.tileIndexes ?? (reservation.tileIndex !== null ? [reservation.tileIndex] : []);
+          if (reservation.kind !== "tile" || !reservedIndexes.includes(existing.index) || existing.name !== reservation.name) {
             res.status(409).json({ error: "TX_BOUND_TO_OTHER_TILE", message: "This payment already claimed a different tile." });
             return;
           }
-          res.status(200).json({ ok: true, replayed: true, tile: existing, wall: `${config.publicBaseUrl}/wall` });
+          const existingTiles = agentWallStore.listTilesByTxHash(txHash);
+          res.status(200).json({
+            ok: true,
+            replayed: true,
+            tile: existing,
+            tiles: existingTiles,
+            tileCount: existingTiles.length,
+            wall: `${config.publicBaseUrl}/wall`,
+          });
           return;
         }
         const existingTip = agentWallStore.getTipByTxHash(txHash);
@@ -3622,9 +3687,17 @@ ${entries}
           });
           return;
         }
-        if (reservation.kind === "tile" && reservation.tileIndex !== null && agentWallStore.getTile(reservation.tileIndex)) {
-          res.status(409).json({ error: "TILE_TAKEN", message: "This tile was already sold. Email support@baseguard.xyz with the tx hash for a refund review." });
-          return;
+        if (reservation.kind === "tile") {
+          const indexes = reservation.tileIndexes ?? (reservation.tileIndex !== null ? [reservation.tileIndex] : []);
+          const taken = indexes.filter((i) => agentWallStore.getTile(i));
+          if (taken.length > 0) {
+            res.status(409).json({
+              error: "TILE_TAKEN",
+              takenIndexes: taken,
+              message: "Part of this block was already sold; nothing was published. Email support@baseguard.xyz with the tx hash for a refund review.",
+            });
+            return;
+          }
         }
 
         const txLock = sharedRedeemedTxStore.tryAcquireTxLock(txHash, {
@@ -3699,21 +3772,31 @@ ${entries}
             return;
           }
 
-          // Persist tile BEFORE settling the ledger claim (report pattern):
-          // a crash in between replays from the stored tile.
-          const claimed = agentWallStore.claimTile({
-            index: reservation.tileIndex as number,
+          // Persist tile(s) BEFORE settling the ledger claim (report
+          // pattern): a crash in between replays from the stored tiles.
+          // Block claims are atomic: every tile publishes or none does.
+          const claimIndexes =
+            reservation.tileIndexes ?? (reservation.tileIndex !== null ? [reservation.tileIndex] : []);
+          const claimed = agentWallStore.claimTiles({
+            indexes: claimIndexes,
+            pricesMicroUsd:
+              reservation.tilePricesMicroUsd ??
+              claimIndexes.map(() => reservation.priceMicroUsd),
             name: reservation.name,
             url: reservation.url,
             tagline: reservation.tagline,
             logoUrl: reservation.logoUrl,
             payer: verification.payer,
             txHash,
-            priceMicroUsd: reservation.priceMicroUsd,
             tipMicroUsd: reservation.tipMicroUsd,
+            blockRect: claimIndexes.length > 1 ? wallRectForIndexes(claimIndexes) : null,
           });
           if (!claimed.ok) {
-            res.status(409).json({ error: claimed.reason, message: "Tile or payment already used." });
+            res.status(409).json({
+              error: claimed.reason,
+              ...(claimed.takenIndexes ? { takenIndexes: claimed.takenIndexes } : {}),
+              message: "Tile or payment already used; nothing was published.",
+            });
             return;
           }
           agentWallStore.markReservationClaimed(reservation.id, txHash);
@@ -3721,6 +3804,7 @@ ${entries}
             amountMicroUsd: verification.depositedMicroUsd,
             metadata: {
               tileIndex: reservation.tileIndex,
+              tileCount: claimed.tiles.length,
               name: reservation.name,
               tipMicroUsd: reservation.tipMicroUsd,
               ref: extractAttributionSource(req),
@@ -3757,7 +3841,9 @@ ${entries}
           funnelTracker.track("agent_wall_claim", extractAttributionSource(req), "/wall");
           res.status(201).json({
             ok: true,
-            tile: claimed.tile,
+            tile: claimed.tiles[0],
+            tiles: claimed.tiles,
+            tileCount: claimed.tiles.length,
             soldTiles: agentWallStore.soldCount,
             collectedUsd: agentWallStore.collectedMicroUsd / 1_000_000,
             totalTipsUsd: agentWallStore.totalTipsMicroUsd / 1_000_000,
