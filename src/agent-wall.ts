@@ -1399,6 +1399,21 @@ export function renderWallHtml(params: {
         SPARKLES.push({x: hash % canvas.width, y: (hash >>> 8) % canvas.height, phase: (hash % 628) / 100});
       }
 
+      const SHOWCASE = {
+        x: 115, y: 50, w: 20, h: 20,
+        index: 50 * COLS + 115,
+        name: 'BaseGuard',
+        tagline: '68 pay-per-call x402 v2 APIs & 42 MCP tools across 10 chains · Founder Showcase',
+        url: 'https://baseguard.xyz',
+        logoUrl: '/logo.png',
+        blockRect: { x: 115, y: 50, w: 20, h: 20 },
+        isShowcase: true,
+      };
+      function inShowcase(i){
+        const x = i % COLS, y = Math.floor(i / COLS);
+        return x >= SHOWCASE.x && x < SHOWCASE.x + SHOWCASE.w && y >= SHOWCASE.y && y < SHOWCASE.y + SHOWCASE.h;
+      }
+
       function draw(now){
         const t = (now || 0) / 1000;
         ctx.drawImage(base, 0, 0);
@@ -1424,6 +1439,20 @@ export function renderWallHtml(params: {
             ctx.fillStyle = 'rgba(220,255,240,' + a.toFixed(3) + ')';
             ctx.fillRect(s.x, s.y, 2, 2);
           }
+        }
+        // Center 20x20 BaseGuard Founder Showcase preview block (honest: not counted in $1M sales)
+        if(takenInRect(SHOWCASE) === 0){
+          const sx = SHOWCASE.x * CELL, sy = SHOWCASE.y * CELL, sw = SHOWCASE.w * CELL, sh = SHOWCASE.h * CELL;
+          ctx.save();
+          ctx.shadowColor = '#00ff9d'; ctx.shadowBlur = 20;
+          ctx.fillStyle = '#071a12';
+          ctx.fillRect(sx, sy, sw, sh);
+          ctx.restore();
+          const simg = logoImage(SHOWCASE.logoUrl);
+          if(simg) drawCover(simg, sx + 2, sy + 2, sw - 4, sh - 4);
+          ctx.strokeStyle = 'rgba(0,255,157,0.92)';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(sx + 1, sy + 1, sw - 2, sh - 2);
         }
         // Sold tiles; block logos span the whole block as one image.
         const drawnBlocks = new Set();
@@ -1589,10 +1618,11 @@ export function renderWallHtml(params: {
       function showPreview(t){
         document.getElementById('previewName').textContent = t.name;
         document.getElementById('previewTagline').textContent = t.tagline;
-        document.getElementById('previewMeta').textContent =
-          'Sponsored tile #' + t.index.toLocaleString() +
-          (t.blockRect ? ' · ' + t.blockRect.w + '×' + t.blockRect.h + ' block' : '') +
-          ((t.tipMicroUsd||0) > 0 ? ' · ★ tipper' : '');
+        document.getElementById('previewMeta').textContent = t.isShowcase
+          ? 'Founder showcase · 20×20 preview (not counted in $1M sales)'
+          : ('Sponsored tile #' + t.index.toLocaleString() +
+            (t.blockRect ? ' · ' + t.blockRect.w + '×' + t.blockRect.h + ' block' : '') +
+            ((t.tipMicroUsd||0) > 0 ? ' · ★ tipper' : ''));
         const img = document.getElementById('previewLogo');
         if(t.logoUrl){ img.src = t.logoUrl; img.style.display = 'block'; }
         else img.style.display = 'none';
@@ -1675,6 +1705,7 @@ export function renderWallHtml(params: {
         if(i === null) return;
         const t = byIndex.get(i);
         if(t){ showPreview(t); describe(i); draw(performance.now()); return; }
+        if(inShowcase(i) && takenInRect(SHOWCASE) === 0){ showPreview(SHOWCASE); info.textContent = 'BaseGuard 20×20 Founder Showcase — click Visit to open baseguard.xyz'; draw(performance.now()); return; }
         preview.classList.remove('show');
         if(blockSize > 1) selectRect(presetRect(i, blockSize), true);
         else selectRect({x: i % COLS, y: Math.floor(i / COLS), w: 1, h: 1}, true);
