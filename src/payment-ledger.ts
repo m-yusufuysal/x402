@@ -11,7 +11,7 @@ export type PaymentRail =
   | "card_mor"
   | "multichain_deposit";
 
-export type PaymentPurpose = "credits" | "telegram-pro" | "api_call" | "report" | "wall" | "wall-tip";
+export type PaymentPurpose = "credits" | "telegram-pro" | "api_call" | "report" | "wall" | "wall-tip" | "spotlight";
 
 export type PaymentClaimStatus = "claimed" | "settled" | "refunded" | "disputed";
 

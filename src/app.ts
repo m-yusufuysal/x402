@@ -224,6 +224,14 @@ import {
   validateWallTipInput,
   wallPriceMicroUsdForSoldCount,
 } from "./agent-wall.js";
+import {
+  SPOTLIGHT_RESERVATION_CLOCK_SKEW_MS,
+  SpotlightStore,
+  buildSpotlightJson,
+  buildSpotlightLlmsSection,
+  renderSpotlightHtml,
+  validateSpotlightInput,
+} from "./spotlight.js";
 import type { PaymentLedger } from "./payment-ledger.js";
 import {
   LLM_CHAT_DESCRIPTION,
@@ -800,6 +808,15 @@ export function createApp(options: CreateAppOptions): {
   const agentWallStore = new AgentWallStore(
     resolvePersistentFilePath(process.env.BASEGUARD_WALL_PATH, "agent-wall.json", dataDir)
   );
+  const spotlightStore = new SpotlightStore(
+    resolvePersistentFilePath(process.env.BASEGUARD_SPOTLIGHT_PATH, "spotlight.json", dataDir)
+  );
+  let spotlightClaimChain: Promise<unknown> = Promise.resolve();
+  const withSpotlightClaimLock = <T,>(fn: () => Promise<T>): Promise<T> => {
+    const run = spotlightClaimChain.then(fn, fn);
+    spotlightClaimChain = run.catch(() => undefined);
+    return run;
+  };
   // Serializes wall claims so tier price (by sold count) and tile
   // assignment are atomic across concurrent buyers.
   let wallClaimChain: Promise<unknown> = Promise.resolve();
@@ -1134,12 +1151,22 @@ export function createApp(options: CreateAppOptions): {
     res.json(buildAgentRegistration(config));
   });
 
+  const buildLlmsWithSponsored = () => {
+    const base = buildLlmsTxt(config);
+    const marker = "\n## Paid Agent Services";
+    const spotlight = buildSpotlightLlmsSection(config.publicBaseUrl, spotlightStore);
+    const withSpotlight = base.includes(marker)
+      ? base.replace(marker, spotlight + marker)
+      : base + spotlight;
+    return withSpotlight + buildWallLlmsSection(config.publicBaseUrl, agentWallStore);
+  };
+
   app.get("/llms.txt", (_req: Request, res: Response) => {
-    sendMarkdown(res, buildLlmsTxt(config) + buildWallLlmsSection(config.publicBaseUrl, agentWallStore), "public, max-age=60");
+    sendMarkdown(res, buildLlmsWithSponsored(), "public, max-age=60");
   });
 
   app.get("/api/llms.txt", (_req: Request, res: Response) => {
-    sendMarkdown(res, buildLlmsTxt(config) + buildWallLlmsSection(config.publicBaseUrl, agentWallStore), "public, max-age=60");
+    sendMarkdown(res, buildLlmsWithSponsored(), "public, max-age=60");
   });
 
   app.get("/llms-full.txt", (_req: Request, res: Response) => {
@@ -3086,6 +3113,17 @@ ${entries}
         claim: "POST /api/v1/wall/precheck reserves a tile for 60 minutes with a unique exact USDC amount; pay it on Base from any wallet/exchange (no wallet connect, no signature), then POST /api/v1/wall/claim {reservationId, txHash}.",
         note: "Advertising tiles only; zero effect on risk scores, rankings or verification. Not counted in the 66 pay-per-call x402 APIs.",
       },
+      spotlight: {
+        page: "/spotlight",
+        json: "/api/v1/spotlight.json",
+        slotCount: 5,
+        freeSlots: spotlightStore.freeSlotCount(),
+        durationDays: 7,
+        nextPriceUsd: spotlightStore.nextPriceMicroUsd / 1_000_000,
+        sponsored: true,
+        claim: "POST /api/v1/spotlight/precheck reserves a slot for 60 minutes with a unique exact USDC amount; pay it on Base from any wallet/exchange (no wallet connect, no signature), then POST /api/v1/spotlight/claim {reservationId, txHash}.",
+        note: "Sponsored placement in llms.txt only; zero effect on risk scores, rankings or verification. Not counted in the 66 pay-per-call x402 APIs.",
+      },
       discovery: {
         agentCard: "/.well-known/agent-card.json",
         x402Manifest: "/.well-known/x402.json",
@@ -3642,6 +3680,223 @@ ${entries}
         }
       } catch {
         res.status(502).json({ error: "WALL_CLAIM_FAILED", message: "Claim failed; your payment was NOT redeemed. Retry the same request, or email support@baseguard.xyz with the tx hash." });
+      }
+    });
+  });
+
+
+  app.get("/spotlight", (req: Request, res: Response) => {
+    funnelTracker.track("page_view", extractAttributionSource(req), "/spotlight");
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=60");
+    res.send(
+      renderSpotlightHtml({
+        baseUrl: config.publicBaseUrl,
+        network: config.network,
+        payTo: config.payTo,
+        usdcAddress: config.networkMeta.usdcAddress,
+        store: spotlightStore,
+      })
+    );
+  });
+
+  app.get("/api/v1/spotlight.json", (_req: Request, res: Response) => {
+    res.setHeader("Cache-Control", "public, max-age=60");
+    res.json(buildSpotlightJson(config.publicBaseUrl, spotlightStore));
+  });
+
+  app.post("/api/v1/spotlight/precheck", async (req: Request, res: Response) => {
+    const validation = validateSpotlightInput((req.body ?? {}) as Record<string, unknown>);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.code, message: validation.message });
+      return;
+    }
+    const { input } = validation;
+    const screen = await wallScreenUrl(input.url);
+    if (!screen.ok) {
+      res.status(422).json({
+        error: "URL_REJECTED",
+        message: "This URL failed the phishing/drainer screen and cannot be published in the spotlight. Do not pay for this slot.",
+        screen,
+      });
+      return;
+    }
+    const created = await withSpotlightClaimLock(async () =>
+      spotlightStore.createReservation(input)
+    );
+    if (!created.ok) {
+      res.status(409).json({
+        error: created.reason,
+        message: "All 5 spotlight slots are active or reserved. Slots free up after 7 days; check GET /api/v1/spotlight.json.",
+      });
+      return;
+    }
+    const r = created.reservation;
+    res.json({
+      ok: true,
+      sponsored: true,
+      reservationId: r.id,
+      slotIndex: r.slotIndex,
+      freeSlots: spotlightStore.freeSlotCount(),
+      priceMicroUsd: r.priceMicroUsd,
+      priceUsd: r.priceMicroUsd / 1_000_000,
+      durationDays: 7,
+      amountMicroUsd: r.amountMicroUsd,
+      amountUsdExact: formatExactUsd(r.amountMicroUsd),
+      tailMicroUsd: r.amountMicroUsd - r.priceMicroUsd,
+      payTo: config.payTo,
+      usdcAddress: config.networkMeta.usdcAddress,
+      network: "base",
+      chainId: 8453,
+      eip681: `ethereum:${config.networkMeta.usdcAddress}@8453/transfer?address=${config.payTo}&uint256=${r.amountMicroUsd}`,
+      expiresAt: r.expiresAt,
+      screen,
+      note: "No wallet connect, no signature. Send the EXACT amountUsdExact USDC on Base from any wallet or exchange within 60 minutes — the unique tail binds the payment to your reservation. Then POST /api/v1/spotlight/claim with {reservationId, txHash}.",
+    });
+  });
+
+  app.post("/api/v1/spotlight/claim", async (req: Request, res: Response) => {
+    const reservationId = typeof req.body?.reservationId === "string" ? req.body.reservationId.trim() : "";
+    const txHash = typeof req.body?.txHash === "string" ? req.body.txHash.trim() : "";
+    if (!reservationId || !txHash) {
+      res.status(400).json({
+        error: "INVALID_REQUEST",
+        message: "Provide reservationId and txHash. Run POST /api/v1/spotlight/precheck first to reserve a slot and get your exact amount.",
+      });
+      return;
+    }
+
+    await withSpotlightClaimLock(async () => {
+      try {
+        const reservation = spotlightStore.getReservation(reservationId);
+        if (!reservation) {
+          res.status(404).json({
+            error: "RESERVATION_NOT_FOUND",
+            message: "Unknown reservationId. Run POST /api/v1/spotlight/precheck to reserve a slot first; do not pay before reserving.",
+          });
+          return;
+        }
+
+        const existing = spotlightStore.getByTxHash(txHash);
+        if (existing) {
+          if (existing.slotIndex !== reservation.slotIndex || existing.name !== reservation.name) {
+            res.status(409).json({ error: "TX_BOUND_TO_OTHER_SLOT", message: "This payment already claimed a different spotlight slot." });
+            return;
+          }
+          res.status(200).json({ ok: true, replayed: true, slot: existing, spotlight: `${config.publicBaseUrl}/spotlight` });
+          return;
+        }
+        if (reservation.status === "claimed") {
+          res.status(409).json({ error: "RESERVATION_ALREADY_CLAIMED", message: "This reservation was already claimed with a different tx hash." });
+          return;
+        }
+
+        const screen = await wallScreenUrl(reservation.url);
+        if (!screen.ok) {
+          res.status(422).json({
+            error: "URL_REJECTED",
+            message: "This URL failed the phishing/drainer screen and was not published. If you already paid, email support@baseguard.xyz with the tx hash for a refund review.",
+            screen,
+          });
+          return;
+        }
+        if (spotlightStore.getSlot(reservation.slotIndex)) {
+          res.status(409).json({ error: "SLOT_TAKEN", message: "This slot was already sold. Email support@baseguard.xyz with the tx hash for a refund review." });
+          return;
+        }
+
+        const txLock = sharedRedeemedTxStore.tryAcquireTxLock(txHash, { purpose: "spotlight" });
+        if (!txLock.ok) {
+          res.status(409).json({ error: txLock.reason === "IN_PROGRESS" ? "TX_ALREADY_IN_PROGRESS" : "TX_ALREADY_REDEEMED", message: "This payment has already been redeemed or is being verified." });
+          return;
+        }
+        try {
+          if (creditStore.isTxRedeemed(txHash)) {
+            res.status(409).json({ error: "TX_ALREADY_REDEEMED", message: "This payment has already been redeemed." });
+            return;
+          }
+          const verification = await verifyBaseUsdcDepositTx({
+            txHash,
+            payTo: config.payTo,
+            fetchImpl: options.outboundFetch,
+          });
+          if (!verification.ok) {
+            res.status(402).json({ error: verification.code, message: verification.message, payTo: config.payTo });
+            return;
+          }
+          if (verification.depositedMicroUsd !== reservation.amountMicroUsd) {
+            res.status(402).json({
+              error: "AMOUNT_MISMATCH",
+              message: `This reservation requires exactly ${formatExactUsd(reservation.amountMicroUsd)} USDC (slot price + unique tail); the tx paid ${formatExactUsd(verification.depositedMicroUsd)} USDC. The exact amount is how we bind the payment to you without a wallet signature. Email support@baseguard.xyz with the tx hash if you paid the wrong amount.`,
+            });
+            return;
+          }
+          const blockMs = (verification.blockTimestamp ?? 0) * 1000;
+          const windowStart = Date.parse(reservation.createdAt) - SPOTLIGHT_RESERVATION_CLOCK_SKEW_MS;
+          const windowEnd = Date.parse(reservation.expiresAt) + SPOTLIGHT_RESERVATION_CLOCK_SKEW_MS;
+          if (!verification.blockTimestamp || blockMs < windowStart || blockMs > windowEnd) {
+            res.status(402).json({
+              error: "PAYMENT_OUTSIDE_RESERVATION_WINDOW",
+              message: "The payment block time is outside this reservation's 60-minute window. Reserve again for a fresh exact amount, or email support@baseguard.xyz with the tx hash.",
+            });
+            return;
+          }
+
+          const claimed = spotlightStore.claimSlot({
+            slotIndex: reservation.slotIndex,
+            name: reservation.name,
+            url: reservation.url,
+            tagline: reservation.tagline,
+            payer: verification.payer,
+            txHash,
+            priceMicroUsd: reservation.priceMicroUsd,
+          });
+          if (!claimed.ok) {
+            res.status(409).json({ error: claimed.reason, message: "Slot or payment already used." });
+            return;
+          }
+          spotlightStore.markReservationClaimed(reservation.id, txHash);
+          const settled = sharedRedeemedTxStore.markRedeemed(txHash, "spotlight", verification.payer, {
+            amountMicroUsd: verification.depositedMicroUsd,
+            metadata: {
+              slotIndex: reservation.slotIndex,
+              name: reservation.name,
+              expiresAt: claimed.slot.expiresAt,
+              ref: extractAttributionSource(req),
+            },
+            entries: [
+              {
+                account: "asset:base_usdc",
+                direction: "DEBIT" as const,
+                amountMicroUsd: verification.depositedMicroUsd,
+                note: `spotlight settlement (${txHash.toLowerCase()})`,
+              },
+              {
+                account: "revenue:spotlight",
+                direction: "CREDIT" as const,
+                amountMicroUsd: verification.depositedMicroUsd,
+                note: `spotlight slot beneficiary (${verification.payer})`,
+              },
+            ],
+          });
+          if (!settled && !sharedRedeemedTxStore.isRedeemed(txHash)) {
+            res.status(502).json({ error: "SPOTLIGHT_SETTLE_FAILED", message: "Slot stored but settlement failed; retry the same request to receive it." });
+            return;
+          }
+          funnelTracker.track("page_view", extractAttributionSource(req), "/spotlight");
+          res.status(201).json({
+            ok: true,
+            slot: claimed.slot,
+            freeSlots: spotlightStore.freeSlotCount(),
+            spotlight: `${config.publicBaseUrl}/spotlight`,
+            spotlightJson: `${config.publicBaseUrl}/api/v1/spotlight.json`,
+            llmsTxt: `${config.publicBaseUrl}/llms.txt`,
+          });
+        } finally {
+          sharedRedeemedTxStore.releaseTxLock(txHash);
+        }
+      } catch {
+        res.status(502).json({ error: "SPOTLIGHT_CLAIM_FAILED", message: "Claim failed; your payment was NOT redeemed. Retry the same request, or email support@baseguard.xyz with the tx hash." });
       }
     });
   });
