@@ -255,7 +255,7 @@ export interface AcceptedSolanaDepositEntry {
 }
 
 export function getAcceptedSolanaDepositEntry(
-  payTo: string = process.env.SOLANA_PAY_TO || DEFAULT_SOLANA_TREASURY
+  payTo: string = DEFAULT_SOLANA_TREASURY
 ): AcceptedSolanaDepositEntry {
   return {
     chain: "solana",
@@ -931,7 +931,7 @@ export async function verifySolanaDepositTx(
   }
   const asset: "usdc" | "native" = rawAsset === "usdc" ? "usdc" : "native";
 
-  const expectedPayTo = (input.expectedPayTo || process.env.SOLANA_PAY_TO || DEFAULT_SOLANA_TREASURY).trim();
+  const expectedPayTo = (input.expectedPayTo || DEFAULT_SOLANA_TREASURY).trim();
   if (!SOLANA_ADDR_RE.test(expectedPayTo)) {
     return {
       ok: false,
