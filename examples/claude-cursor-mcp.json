@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "baseguard": {
+      "url": "https://baseguard.xyz/mcp",
+      "headers": {
+        "X-BaseGuard-Key": "OPTIONAL_BG_LIVE_KEY_FROM_HTTPS_BASEGUARD_XYZ_CREDITS"
+      }
+    }
+  }
+}

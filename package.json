@@ -6,11 +6,14 @@
   "license": "MIT",
   "main": "dist/server.js",
   "bin": {
+    "baseguard": "./bin/baseguard-cli.mjs",
     "baseguard-mcp": "./dist/mcp-server.js",
     "baseguard-x402-mcp": "./dist/mcp-server.js"
   },
   "files": [
+    "bin",
     "dist",
+    "examples",
     "README.md",
     "smithery.yaml",
     "glama.json",
