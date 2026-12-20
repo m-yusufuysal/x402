@@ -1104,6 +1104,12 @@ export function renderWallHtml(params: {
       .wall-more>details>summary::-webkit-details-marker{display:none}
       .wall-more>details>summary span{font-size:.75rem;color:var(--mint-cream);font-weight:400}
       .wall-more>details[open]>summary{margin-bottom:12px}
+      .wall-hovertip{position:absolute;z-index:25;pointer-events:none;display:none;max-width:270px;background:rgba(4,16,12,.96);border:1px solid rgba(0,255,157,.7);border-radius:10px;padding:8px 10px;box-shadow:0 8px 26px rgba(0,0,0,.65),0 0 18px rgba(0,255,157,.2);backdrop-filter:blur(6px)}
+      .wall-hovertip.show{display:flex;align-items:center;gap:8px}
+      .wall-hovertip img{width:30px;height:30px;border-radius:6px;object-fit:cover;border:1px solid rgba(0,255,157,.4);flex-shrink:0}
+      .wall-hovertip b{display:block;color:#fff;font-size:.82rem;line-height:1.2}
+      .wall-hovertip .wt-url{display:block;color:var(--matrix-glow);font-size:.72rem;font-family:ui-monospace,monospace;margin:1px 0 2px;word-break:break-all}
+      .wall-hovertip .wt-tag{display:block;color:var(--mint-cream);font-size:.71rem;line-height:1.25}
       @media(max-width:960px){
         .wall-workspace{grid-template-columns:1fr}
         .wall-claim{position:static}
@@ -1154,6 +1160,7 @@ export function renderWallHtml(params: {
           <div class="wall-scroll">
             <canvas id="wallCanvas" width="1000" height="1600"></canvas>
           </div>
+          <div class="wall-hovertip" id="hoverTip" aria-hidden="true"></div>
           <div class="wall-preview" id="tilePreview" role="dialog" aria-label="Tile preview">
             <div class="wall-preview-head">
               <img id="previewLogo" alt="" referrerpolicy="no-referrer" style="display:none">
@@ -1666,10 +1673,51 @@ export function renderWallHtml(params: {
           }, 420);
         }
       });
+      const hoverTip = document.getElementById('hoverTip');
+      const scrollWrap = document.querySelector('.wall-scrollwrap');
+      function updateHoverTip(ev, tile){
+        if(!hoverTip || !scrollWrap) return;
+        if(!tile){ hoverTip.classList.remove('show'); return; }
+        hoverTip.innerHTML = '';
+        if(tile.logoUrl){
+          const im = document.createElement('img');
+          im.src = tile.logoUrl; im.alt = ''; im.referrerPolicy = 'no-referrer';
+          hoverTip.appendChild(im);
+        }
+        const box = document.createElement('div');
+        const nameEl = document.createElement('b'); nameEl.textContent = tile.name;
+        const urlEl = document.createElement('span'); urlEl.className = 'wt-url'; urlEl.textContent = tile.url;
+        const tagEl = document.createElement('span'); tagEl.className = 'wt-tag'; tagEl.textContent = tile.tagline;
+        box.appendChild(nameEl); box.appendChild(urlEl); box.appendChild(tagEl);
+        hoverTip.appendChild(box);
+        const wr = scrollWrap.getBoundingClientRect();
+        const x = Math.min(wr.width - 280, Math.max(10, ev.clientX - wr.left + 14));
+        const y = Math.min(wr.height - 84, Math.max(10, ev.clientY - wr.top + 14));
+        hoverTip.style.left = x + 'px';
+        hoverTip.style.top = y + 'px';
+        hoverTip.classList.add('show');
+      }
+
       canvas.addEventListener('pointermove', ev => {
         pointer = pointerAt(ev);
         const i = tileAt(ev);
-        if(i !== null){ hover = i; if(!dragging) describe(i); }
+        if(i !== null){
+          hover = i;
+          if(!dragging){
+            const ht = byIndex.get(i) || (inShowcase(i) && takenInRect(SHOWCASE) === 0 ? SHOWCASE : null);
+            if(ht){
+              info.textContent = ht.name + ' · ' + ht.url + ' — ' + ht.tagline;
+              updateHoverTip(ev, ht);
+            } else {
+              describe(i);
+              updateHoverTip(ev, null);
+            }
+          } else {
+            updateHoverTip(ev, null);
+          }
+        } else {
+          updateHoverTip(ev, null);
+        }
         if(downAt && ev.pointerType === 'touch' && !dragging &&
            Math.hypot(ev.clientX - downAt.x, ev.clientY - downAt.y) > 12){
           clearTimeout(longPressTimer);
@@ -1720,6 +1768,7 @@ export function renderWallHtml(params: {
       });
       canvas.addEventListener('pointerleave', () => {
         pointer = null; hover = null;
+        if(hoverTip) hoverTip.classList.remove('show');
         if(reducedMotion) draw(performance.now());
       });
 
