@@ -1,5 +1,6 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { dirname } from "node:path";
 import { escapeHtml, renderShell } from "./web.js";
 import { backupCorruptJsonFile } from "./storage.js";
@@ -45,6 +46,55 @@ export function wallPriceMicroUsdForSoldCount(soldCount: number): number | null 
   return null;
 }
 
+/** Max tiles in one block reservation (one payment, one tx hash). */
+export const WALL_MAX_BLOCK_TILES = 10_000;
+
+/**
+ * Per-tile prices for a block of `count` tiles starting at the current
+ * committed count: each tile takes the tier price of its sequential
+ * position, so a block crossing a tier boundary sums each tile's own
+ * price and the $1,000,000 total is preserved exactly.
+ */
+export function wallBlockPricesMicroUsd(committedCount: number, count: number): number[] | null {
+  if (!Number.isInteger(count) || count < 1 || committedCount < 0) return null;
+  if (committedCount + count > WALL_TOTAL_TILES) return null;
+  const prices: number[] = [];
+  for (let k = 0; k < count; k++) {
+    const price = wallPriceMicroUsdForSoldCount(committedCount + k);
+    if (price === null) return null;
+    prices.push(price);
+  }
+  return prices;
+}
+
+export interface WallBlockRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Rectangle for a tile list when it forms a full rectangle, else null. */
+export function wallRectForIndexes(indexes: number[]): WallBlockRect | null {
+  if (indexes.length === 0) return null;
+  const xs = indexes.map((i) => i % WALL_COLS);
+  const ys = indexes.map((i) => Math.floor(i / WALL_COLS));
+  const x = Math.min(...xs), y = Math.min(...ys);
+  const w = Math.max(...xs) - x + 1, h = Math.max(...ys) - y + 1;
+  if (w * h !== indexes.length) return null;
+  const set = new Set(indexes);
+  for (const i of wallBlockTileIndexes({ x, y, w, h })) if (!set.has(i)) return null;
+  return { x, y, w, h };
+}
+
+export function wallBlockTileIndexes(rect: WallBlockRect): number[] {
+  const indexes: number[] = [];
+  for (let y = rect.y; y < rect.y + rect.h; y++) {
+    for (let x = rect.x; x < rect.x + rect.w; x++) indexes.push(y * WALL_COLS + x);
+  }
+  return indexes;
+}
+
 export function formatUsd(microUsd: number): string {
   const usd = microUsd / 1_000_000;
   return Number.isInteger(usd) ? `$${usd.toLocaleString("en-US")}` : `$${usd.toFixed(2)}`;
@@ -63,6 +113,9 @@ export interface WallTile {
   priceMicroUsd: number;
   /** Optional tip paid on top of the tile price. Not part of the $1M math. */
   tipMicroUsd: number;
+  /** Block purchases: shared block id + rectangle so the logo can span it. */
+  blockId?: string | null;
+  blockRect?: WallBlockRect | null;
   claimedAt: string;
   sponsored: true;
 }
@@ -85,6 +138,10 @@ export interface WallClaimInput {
   tagline: string;
   logoUrl?: string | null;
   tileIndex?: number | null;
+  /** Block purchase: explicit tile list (max WALL_MAX_BLOCK_TILES). */
+  tileIndexes?: number[] | null;
+  /** Block purchase: rectangle alternative to tileIndexes. */
+  block?: WallBlockRect | null;
 }
 
 /**
@@ -108,6 +165,11 @@ export interface WallReservation {
   message: string;
   logoUrl: string | null;
   tileIndex: number | null;
+  /** Block reservations: every tile locked by this reservation. */
+  tileIndexes?: number[];
+  /** Block reservations: per-tile tier prices, aligned with tileIndexes. */
+  tilePricesMicroUsd?: number[];
+  /** Single tile price, or the block total for block reservations. */
   priceMicroUsd: number;
   tipMicroUsd: number;
   /** Exact amount to pay: priceMicroUsd + unique random tail. */
@@ -140,7 +202,17 @@ function validHttpsUrl(value: unknown): string | null {
 }
 
 export type WallValidation =
-  | { ok: true; input: Required<Omit<WallClaimInput, "tileIndex">> & { tileIndex: number | null } }
+  | {
+      ok: true;
+      input: {
+        name: string;
+        url: string;
+        tagline: string;
+        logoUrl: string | null;
+        tileIndex: number | null;
+        tileIndexes: number[] | null;
+      };
+    }
   | { ok: false; code: string; message: string };
 
 export function validateWallClaimInput(body: Record<string, unknown>): WallValidation {
@@ -163,7 +235,64 @@ export function validateWallClaimInput(body: Record<string, unknown>): WallValid
     }
     tileIndex = n;
   }
-  return { ok: true, input: { name, url, tagline, logoUrl, tileIndex } };
+  // Block purchase: {block:{x,y,w,h}} or {tileIndexes:[...]} / {tileIds:[...]}.
+  let tileIndexes: number[] | null = null;
+  const rawList = body.tileIndexes ?? body.tileIds;
+  if (body.block !== undefined && body.block !== null) {
+    const b = body.block as Record<string, unknown>;
+    const x = Number(b.x), y = Number(b.y), w = Number(b.w), h = Number(b.h);
+    if (
+      ![x, y, w, h].every(Number.isInteger) ||
+      x < 0 || y < 0 || w < 1 || h < 1 ||
+      x + w > WALL_COLS || y + h > WALL_ROWS
+    ) {
+      return {
+        ok: false,
+        code: "INVALID_BLOCK",
+        message: `block must be {x,y,w,h} integers inside the ${WALL_COLS}x${WALL_ROWS} grid.`,
+      };
+    }
+    if (w * h > WALL_MAX_BLOCK_TILES) {
+      return {
+        ok: false,
+        code: "BLOCK_TOO_LARGE",
+        message: `A block can contain at most ${WALL_MAX_BLOCK_TILES.toLocaleString("en-US")} tiles per reservation; this block has ${(w * h).toLocaleString("en-US")}. Split it into smaller blocks.`,
+      };
+    }
+    tileIndexes = wallBlockTileIndexes({ x, y, w, h });
+  } else if (rawList !== undefined && rawList !== null) {
+    if (!Array.isArray(rawList) || rawList.length === 0) {
+      return { ok: false, code: "INVALID_BLOCK", message: "tileIndexes must be a non-empty array of tile indexes." };
+    }
+    if (rawList.length > WALL_MAX_BLOCK_TILES) {
+      return {
+        ok: false,
+        code: "BLOCK_TOO_LARGE",
+        message: `A block can contain at most ${WALL_MAX_BLOCK_TILES.toLocaleString("en-US")} tiles per reservation; this block has ${rawList.length.toLocaleString("en-US")}. Split it into smaller blocks.`,
+      };
+    }
+    const seen = new Set<number>();
+    for (const raw of rawList) {
+      const n = Number(raw);
+      if (!Number.isInteger(n) || n < 0 || n >= WALL_TOTAL_TILES) {
+        return { ok: false, code: "INVALID_TILE", message: `Every tile index must be an integer 0-${WALL_TOTAL_TILES - 1}.` };
+      }
+      if (seen.has(n)) {
+        return { ok: false, code: "INVALID_BLOCK", message: `Tile #${n} appears twice in the block.` };
+      }
+      seen.add(n);
+    }
+    tileIndexes = [...seen].sort((a, b) => a - b);
+  }
+  if (tileIndexes !== null && tileIndex !== null && !(tileIndexes.length === 1 && tileIndexes[0] === tileIndex)) {
+    return {
+      ok: false,
+      code: "INVALID_BLOCK",
+      message: "Provide either tileIndex (single tile) or block/tileIndexes (block), not both.",
+    };
+  }
+  if (tileIndexes !== null && tileIndexes.length === 1) tileIndex = tileIndexes[0];
+  return { ok: true, input: { name, url, tagline, logoUrl, tileIndex, tileIndexes } };
 }
 
 /** Parse an optional tip (USD number or string) into micro-USD. */
@@ -181,6 +310,94 @@ export function parseTipMicroUsd(
     return { ok: false, code: "INVALID_TIP", message: "tipUsd must be between $0.10 and $100,000." };
   }
   return { ok: true, tipMicroUsd: Math.round(usd * 1_000_000) };
+}
+
+/** Max uploaded logo size (decoded bytes). */
+export const WALL_LOGO_MAX_BYTES = 512 * 1024;
+
+export interface WallLogoUpload {
+  buffer: Buffer;
+  ext: "png" | "jpg" | "webp";
+  contentType: "image/png" | "image/jpeg" | "image/webp";
+}
+
+/**
+ * Validate an uploaded logo sent as base64 (optionally a data URL).
+ * Type is decided by magic bytes, never by the claimed name/type.
+ * SVG is rejected outright: it can carry script.
+ */
+export function parseWallLogoUpload(
+  value: unknown
+): { ok: true; upload: WallLogoUpload } | { ok: false; code: string; message: string } {
+  if (typeof value !== "string" || value.length === 0) {
+    return { ok: false, code: "INVALID_LOGO", message: "logoUpload must be a base64-encoded png, jpg or webp image." };
+  }
+  const base64 = value.replace(/^data:image\/[a-z0-9.+-]+;base64,/i, "").replace(/\s+/g, "");
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64) || base64.length % 4 === 1) {
+    return { ok: false, code: "INVALID_LOGO", message: "logoUpload must be valid base64." };
+  }
+  // Reject oversize before decoding the whole payload.
+  if (Math.floor((base64.length * 3) / 4) > WALL_LOGO_MAX_BYTES + 3) {
+    return {
+      ok: false,
+      code: "LOGO_TOO_LARGE",
+      message: `Logo must be at most ${Math.round(WALL_LOGO_MAX_BYTES / 1024)}KB.`,
+    };
+  }
+  let buffer: Buffer;
+  try {
+    buffer = Buffer.from(base64, "base64");
+  } catch {
+    return { ok: false, code: "INVALID_LOGO", message: "logoUpload must be valid base64." };
+  }
+  if (buffer.length === 0 || buffer.length > WALL_LOGO_MAX_BYTES) {
+    return {
+      ok: false,
+      code: "LOGO_TOO_LARGE",
+      message: `Logo must be between 1 byte and ${Math.round(WALL_LOGO_MAX_BYTES / 1024)}KB.`,
+    };
+  }
+  const isPng =
+    buffer.length > 8 &&
+    buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47 &&
+    buffer[4] === 0x0d && buffer[5] === 0x0a && buffer[6] === 0x1a && buffer[7] === 0x0a;
+  const isJpeg = buffer.length > 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  const isWebp =
+    buffer.length > 12 &&
+    buffer.toString("ascii", 0, 4) === "RIFF" &&
+    buffer.toString("ascii", 8, 12) === "WEBP";
+  if (isPng) return { ok: true, upload: { buffer, ext: "png", contentType: "image/png" } };
+  if (isJpeg) return { ok: true, upload: { buffer, ext: "jpg", contentType: "image/jpeg" } };
+  if (isWebp) return { ok: true, upload: { buffer, ext: "webp", contentType: "image/webp" } };
+  return {
+    ok: false,
+    code: "INVALID_LOGO_TYPE",
+    message: "Logo must be a png, jpg or webp image (SVG is not accepted).",
+  };
+}
+
+const WALL_LOGO_FILE_RE = /^[a-f0-9]{32}\.(png|jpg|webp)$/;
+
+/** Stores uploaded wall logos under <dataDir>/wall-logos with random names. */
+export class WallLogoStore {
+  constructor(private readonly dir: string | null) {}
+
+  save(upload: WallLogoUpload): string | null {
+    if (!this.dir) return null;
+    mkdirSync(this.dir, { recursive: true });
+    const name = `${randomUUID().replace(/-/g, "")}.${upload.ext}`;
+    writeFileSync(join(this.dir, name), upload.buffer);
+    return `/wall-logos/${name}`;
+  }
+
+  read(fileName: string): { buffer: Buffer; contentType: string } | null {
+    if (!this.dir || !WALL_LOGO_FILE_RE.test(fileName)) return null;
+    const path = join(this.dir, fileName);
+    if (!existsSync(path)) return null;
+    const ext = fileName.split(".").pop();
+    const contentType = ext === "png" ? "image/png" : ext === "jpg" ? "image/jpeg" : "image/webp";
+    return { buffer: readFileSync(path), contentType };
+  }
 }
 
 export type WallTipValidation =
@@ -274,10 +491,27 @@ export class AgentWallStore {
 
   /** Sold + actively reserved tiles: the count tier pricing is based on. */
   get committedCount(): number {
-    return (
-      this.tiles.size +
-      this.activeReservations().filter((r) => r.kind === "tile").length
-    );
+    let reserved = 0;
+    for (const r of this.activeReservations()) {
+      if (r.kind === "tile") reserved += r.tileIndexes?.length ?? 1;
+    }
+    return this.tiles.size + reserved;
+  }
+
+  /** Every tile index locked by active tile reservations. */
+  reservedTileIndexes(now = Date.now()): Set<number> {
+    const indexes = new Set<number>();
+    for (const r of this.activeReservations(now)) {
+      if (r.kind !== "tile") continue;
+      if (r.tileIndexes?.length) for (const i of r.tileIndexes) indexes.add(i);
+      else if (r.tileIndex !== null) indexes.add(r.tileIndex);
+    }
+    return indexes;
+  }
+
+  listTilesByTxHash(txHash: string): WallTile[] {
+    const key = txHash.trim().toLowerCase();
+    return this.listTiles().filter((t) => t.txHash.toLowerCase() === key);
   }
 
   /** All tips (on tiles + tip-only). Separate from the $1M tile math. */
@@ -332,12 +566,14 @@ export class AgentWallStore {
   }
 
   isTileReserved(index: number, now = Date.now()): boolean {
-    return this.activeReservations(now).some((r) => r.kind === "tile" && r.tileIndex === index);
+    return this.reservedTileIndexes(now).has(index);
   }
 
   /**
-   * Create a 60-minute reservation locking tile + tier price, with a
-   * unique exact payment amount (price + random 1..9999 micro tail).
+   * Create a 60-minute reservation locking tile(s) + tier price(s), with a
+   * unique exact payment amount (total + random 1..9999 micro tail).
+   * Block reservations are atomic: if any tile in the block is sold or
+   * reserved, the whole block is rejected and nothing is locked.
    */
   createReservation(input: {
     name: string;
@@ -345,32 +581,43 @@ export class AgentWallStore {
     tagline: string;
     logoUrl: string | null;
     tileIndex: number | null;
+    tileIndexes?: number[] | null;
     tipMicroUsd?: number;
   }):
     | { ok: true; reservation: WallReservation }
-    | { ok: false; reason: "WALL_SOLD_OUT" | "TILE_TAKEN" | "TILE_RESERVED" } {
+    | {
+        ok: false;
+        reason: "WALL_SOLD_OUT" | "TILE_TAKEN" | "TILE_RESERVED" | "BLOCK_TOO_LARGE";
+        takenIndexes?: number[];
+        reservedIndexes?: number[];
+      } {
     const now = Date.now();
-    const priceMicroUsd = wallPriceMicroUsdForSoldCount(this.committedCount);
-    if (priceMicroUsd === null) return { ok: false, reason: "WALL_SOLD_OUT" };
-    const reservedIndexes = new Set(
-      this.activeReservations(now)
-        .filter((r) => r.kind === "tile" && r.tileIndex !== null)
-        .map((r) => r.tileIndex as number)
-    );
-    let tileIndex = input.tileIndex;
-    if (tileIndex !== null) {
-      if (this.tiles.has(tileIndex)) return { ok: false, reason: "TILE_TAKEN" };
-      if (reservedIndexes.has(tileIndex)) return { ok: false, reason: "TILE_RESERVED" };
+    const reservedIndexes = this.reservedTileIndexes(now);
+    let tileIndexes: number[] | null =
+      input.tileIndexes && input.tileIndexes.length > 0 ? [...input.tileIndexes] : null;
+    if (tileIndexes !== null && tileIndexes.length > WALL_MAX_BLOCK_TILES) {
+      return { ok: false, reason: "BLOCK_TOO_LARGE" };
+    }
+    if (tileIndexes === null && input.tileIndex !== null) tileIndexes = [input.tileIndex];
+    if (tileIndexes !== null) {
+      const taken = tileIndexes.filter((i) => this.tiles.has(i));
+      if (taken.length > 0) return { ok: false, reason: "TILE_TAKEN", takenIndexes: taken };
+      const reserved = tileIndexes.filter((i) => reservedIndexes.has(i));
+      if (reserved.length > 0) return { ok: false, reason: "TILE_RESERVED", reservedIndexes: reserved };
     } else {
-      tileIndex = null;
+      let found: number | null = null;
       for (let i = 0; i < WALL_TOTAL_TILES; i++) {
         if (!this.tiles.has(i) && !reservedIndexes.has(i)) {
-          tileIndex = i;
+          found = i;
           break;
         }
       }
-      if (tileIndex === null) return { ok: false, reason: "WALL_SOLD_OUT" };
+      if (found === null) return { ok: false, reason: "WALL_SOLD_OUT" };
+      tileIndexes = [found];
     }
+    const tilePrices = wallBlockPricesMicroUsd(this.committedCount, tileIndexes.length);
+    if (tilePrices === null) return { ok: false, reason: "WALL_SOLD_OUT" };
+    const priceMicroUsd = tilePrices.reduce((sum, p) => sum + p, 0);
     const tipMicroUsd = Math.max(0, Math.round(input.tipMicroUsd ?? 0));
     const baseMicroUsd = priceMicroUsd + tipMicroUsd;
     const activeAmounts = new Set(this.activeReservations(now).map((r) => r.amountMicroUsd));
@@ -386,7 +633,9 @@ export class AgentWallStore {
       tagline: input.tagline,
       message: "",
       logoUrl: input.logoUrl,
-      tileIndex,
+      tileIndex: tileIndexes[0],
+      tileIndexes,
+      tilePricesMicroUsd: tilePrices,
       priceMicroUsd,
       tipMicroUsd,
       amountMicroUsd,
@@ -456,7 +705,58 @@ export class AgentWallStore {
   /**
    * Synchronous check+insert+persist: atomic within the Node process.
    * Callers serialize claims with a mutex so price-by-sold-count is stable.
+   * Block claims insert every tile or none; the tip rides on the first
+   * tile only so tip totals are never multiplied by block size.
    */
+  claimTiles(input: {
+    indexes: number[];
+    pricesMicroUsd: number[];
+    name: string;
+    url: string;
+    tagline: string;
+    logoUrl: string | null;
+    payer: string;
+    txHash: string;
+    tipMicroUsd?: number;
+    blockRect?: WallBlockRect | null;
+  }):
+    | { ok: true; tiles: WallTile[] }
+    | { ok: false; reason: "TILE_TAKEN" | "TX_ALREADY_USED"; takenIndexes?: number[] } {
+    const txKey = input.txHash.toLowerCase();
+    if (this.byTxHash.has(txKey) || this.tips.has(txKey)) return { ok: false, reason: "TX_ALREADY_USED" };
+    const taken = input.indexes.filter((i) => this.tiles.has(i));
+    if (taken.length > 0) return { ok: false, reason: "TILE_TAKEN", takenIndexes: taken };
+    const blockId = input.indexes.length > 1 ? randomUUID() : null;
+    const claimedAt = new Date().toISOString();
+    const tiles: WallTile[] = input.indexes.map((index, k) => ({
+      index,
+      x: index % WALL_COLS,
+      y: Math.floor(index / WALL_COLS),
+      name: input.name,
+      url: input.url,
+      tagline: input.tagline,
+      logoUrl: input.logoUrl,
+      payer: input.payer,
+      txHash: txKey,
+      priceMicroUsd: input.pricesMicroUsd[k] ?? input.pricesMicroUsd[0] ?? 0,
+      tipMicroUsd: k === 0 ? Math.max(0, Math.round(input.tipMicroUsd ?? 0)) : 0,
+      blockId,
+      blockRect: blockId ? (input.blockRect ?? null) : null,
+      claimedAt,
+      sponsored: true as const,
+    }));
+    for (const tile of tiles) this.tiles.set(tile.index, tile);
+    this.byTxHash.set(txKey, tiles[0]);
+    try {
+      this.persist();
+    } catch (err) {
+      for (const tile of tiles) this.tiles.delete(tile.index);
+      this.byTxHash.delete(txKey);
+      throw err;
+    }
+    return { ok: true, tiles };
+  }
+
   claimTile(input: {
     index: number;
     name: string;
@@ -468,33 +768,19 @@ export class AgentWallStore {
     priceMicroUsd: number;
     tipMicroUsd?: number;
   }): { ok: true; tile: WallTile } | { ok: false; reason: "TILE_TAKEN" | "TX_ALREADY_USED" } {
-    if (this.byTxHash.has(input.txHash.toLowerCase())) return { ok: false, reason: "TX_ALREADY_USED" };
-    if (this.tiles.has(input.index)) return { ok: false, reason: "TILE_TAKEN" };
-    const tile: WallTile = {
-      index: input.index,
-      x: input.index % WALL_COLS,
-      y: Math.floor(input.index / WALL_COLS),
+    const claimed = this.claimTiles({
+      indexes: [input.index],
+      pricesMicroUsd: [input.priceMicroUsd],
       name: input.name,
       url: input.url,
       tagline: input.tagline,
       logoUrl: input.logoUrl,
       payer: input.payer,
-      txHash: input.txHash.toLowerCase(),
-      priceMicroUsd: input.priceMicroUsd,
-      tipMicroUsd: Math.max(0, Math.round(input.tipMicroUsd ?? 0)),
-      claimedAt: new Date().toISOString(),
-      sponsored: true,
-    };
-    this.tiles.set(tile.index, tile);
-    this.byTxHash.set(tile.txHash, tile);
-    try {
-      this.persist();
-    } catch (err) {
-      this.tiles.delete(tile.index);
-      this.byTxHash.delete(tile.txHash);
-      throw err;
-    }
-    return { ok: true, tile };
+      txHash: input.txHash,
+      tipMicroUsd: input.tipMicroUsd,
+    });
+    if (!claimed.ok) return claimed;
+    return { ok: true, tile: claimed.tiles[0] };
   }
 
   private persist(): void {
@@ -541,7 +827,7 @@ export function buildWallJson(baseUrl: string, store: AgentWallStore) {
       howItWorks:
         "No wallet connect, no signature. 1) Precheck reserves your tile for 60 minutes and returns a unique exact USDC amount. 2) Send that exact amount on Base from any wallet or exchange. 3) Claim with the tx hash; the tile publishes.",
       precheck: `POST ${baseUrl}/api/v1/wall/precheck`,
-      precheckBody: "{name, url, tagline, logoUrl?, tileIndex?, tipUsd?} — optional tipUsd adds a tip on top of the tile price (visual tipper badge, zero score/ranking effect).",
+      precheckBody: "{name, url, tagline, logoUrl?, logoUpload?, tileIndex?, block?, tileIndexes?, tipUsd?} — logoUpload is base64 png/jpg/webp (max 512KB, SVG rejected) stored and served as logoUrl; block is {x,y,w,h} or tileIndexes a tile list (max 10,000 tiles, one reservation, one exact amount = sum of per-tile tier prices + optional tip + micro tail; rejected atomically if any tile is sold/reserved). Optional tipUsd adds a tip on top (visual tipper badge, zero score/ranking effect).",
       claim: `POST ${baseUrl}/api/v1/wall/claim`,
       claimBody: "{reservationId, txHash}",
       payment:
@@ -556,7 +842,13 @@ export function buildWallJson(baseUrl: string, store: AgentWallStore) {
     },
     totalTipsMicroUsd: store.totalTipsMicroUsd,
     totalTipsUsd: store.totalTipsMicroUsd / 1_000_000,
-    tiles: store.listTiles().map((t) => ({ ...t, tipUsd: (t.tipMicroUsd ?? 0) / 1_000_000, tipper: (t.tipMicroUsd ?? 0) > 0 })),
+    tiles: store.listTiles().map((t) => ({
+      ...t,
+      logoUrl: t.logoUrl && t.logoUrl.startsWith("/") ? `${baseUrl}${t.logoUrl}` : t.logoUrl,
+      link: t.url,
+      tipUsd: (t.tipMicroUsd ?? 0) / 1_000_000,
+      tipper: (t.tipMicroUsd ?? 0) > 0,
+    })),
     tips: store.listTips().map((t) => ({ ...t, tipUsd: t.tipMicroUsd / 1_000_000 })),
   };
 }
@@ -567,7 +859,7 @@ export function buildWallLlmsSection(baseUrl: string, store: AgentWallStore): st
   const lines = [
     "",
     "## Sponsored Agent Wall (Advertising — Not Endorsement)",
-    `The Agent Wall is a ${WALL_COLS}x${WALL_ROWS} grid of ${WALL_TOTAL_TILES.toLocaleString("en-US")} sponsored tiles for agents and agent services, priced in tiers summing to exactly $1,000,000. Tiles are advertising only and have ZERO effect on BaseGuard risk scores, rankings or verification outcomes. Page: GET ${baseUrl}/wall — machine-readable: GET ${baseUrl}/api/v1/wall.json. Sold: ${sold}/${WALL_TOTAL_TILES.toLocaleString("en-US")} tiles, collected ${formatUsd(store.collectedMicroUsd)} of $1,000,000${nextPrice === null ? " (sold out)" : `, next tile ${formatUsd(nextPrice)} USDC on Base`}. Claim (no wallet connect, no signature): POST ${baseUrl}/api/v1/wall/precheck with {name,url,tagline,logoUrl?,tileIndex?} — this reserves the tile for 60 minutes and returns a unique exact USDC amount (tile price + micro tail) and payTo. Send that exact amount on Base from any wallet or exchange, then POST ${baseUrl}/api/v1/wall/claim with {reservationId,txHash}. Optional tipUsd in precheck adds a tip on top of the tile price (tipper badge on the tile, zero score/ranking effect). Tip without a tile: POST ${baseUrl}/api/v1/wall/tip/precheck with {name?,message?,url?,tipUsd}, pay the exact amount, claim with {reservationId,txHash}. Tips total ${formatUsd(store.totalTipsMicroUsd)} so far and are separate from the $1,000,000 tile math. Links pass a phishing/drainer screen before publication.`,
+    `The Agent Wall is a ${WALL_COLS}x${WALL_ROWS} grid of ${WALL_TOTAL_TILES.toLocaleString("en-US")} sponsored tiles for agents and agent services, priced in tiers summing to exactly $1,000,000. Tiles are advertising only and have ZERO effect on BaseGuard risk scores, rankings or verification outcomes. Page: GET ${baseUrl}/wall — machine-readable: GET ${baseUrl}/api/v1/wall.json. Sold: ${sold}/${WALL_TOTAL_TILES.toLocaleString("en-US")} tiles, collected ${formatUsd(store.collectedMicroUsd)} of $1,000,000${nextPrice === null ? " (sold out)" : `, next tile ${formatUsd(nextPrice)} USDC on Base`}. Claim (no wallet connect, no signature): POST ${baseUrl}/api/v1/wall/precheck with {name,url,tagline,logoUrl?,tileIndex?} — this reserves the tile for 60 minutes and returns a unique exact USDC amount (tile price + micro tail) and payTo. Send that exact amount on Base from any wallet or exchange, then POST ${baseUrl}/api/v1/wall/claim with {reservationId,txHash}. Block purchase: add block:{x,y,w,h} or tileIndexes:[...] (max 10,000 tiles) for one reservation and one exact amount covering every tile; the logo (logoUrl or base64 logoUpload png/jpg/webp max 512KB) spans the block. Optional tipUsd in precheck adds a tip on top of the tile price (tipper badge on the tile, zero score/ranking effect). Tip without a tile: POST ${baseUrl}/api/v1/wall/tip/precheck with {name?,message?,url?,tipUsd}, pay the exact amount, claim with {reservationId,txHash}. Tips total ${formatUsd(store.totalTipsMicroUsd)} so far and are separate from the $1,000,000 tile math. Links pass a phishing/drainer screen before publication.`,
   ];
   const tiles = store.listTiles();
   if (tiles.length === 0) {
@@ -575,7 +867,7 @@ export function buildWallLlmsSection(baseUrl: string, store: AgentWallStore): st
   } else {
     for (const t of tiles.slice(0, 200)) {
       lines.push(
-        `- [sponsored tile #${t.index}${(t.tipMicroUsd ?? 0) > 0 ? `, tipper ${formatUsd(t.tipMicroUsd)}` : ""}] ${t.name} — ${t.tagline} — ${t.url}`
+        `- [sponsored tile #${t.index}${(t.tipMicroUsd ?? 0) > 0 ? `, tipper ${formatUsd(t.tipMicroUsd)}` : ""}] ${t.name} — ${t.tagline} — ${t.url}${t.logoUrl ? ` — logo: ${t.logoUrl.startsWith("/") ? baseUrl + t.logoUrl : t.logoUrl}` : ""}`
       );
     }
     if (tiles.length > 200) lines.push(`- …and ${tiles.length - 200} more sponsored tiles in ${baseUrl}/api/v1/wall.json`);
@@ -649,13 +941,13 @@ export function renderWallHtml(params: {
       .wall-progress{height:12px;border-radius:999px;background:rgba(255,255,255,.07);overflow:hidden;border:1px solid var(--border)}
       .wall-progress i{display:block;height:100%;width:${Math.max(pct, sold > 0 ? 0.6 : 0).toFixed(4)}%;background:linear-gradient(90deg,#00704a,#00ff9d,#cba258);border-radius:999px;box-shadow:0 0 14px rgba(0,255,157,.55)}
       .wall-progress-label{display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:.72rem;color:var(--muted-sage);margin-top:6px}
-      .wall-frame{margin-top:22px;border:1px solid var(--border-strong);border-radius:16px;overflow:hidden;background:#020a06;box-shadow:0 0 0 1px rgba(0,0,0,.4),0 18px 50px rgba(0,0,0,.5),0 0 42px rgba(0,255,157,.12)}
+      .wall-frame{margin-top:22px;border:1px solid var(--border-strong);border-radius:16px;overflow:hidden;background:#04140d;box-shadow:0 0 0 1px rgba(0,0,0,.4),0 18px 50px rgba(0,0,0,.5),0 0 42px rgba(0,255,157,.12)}
       .wall-toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;background:rgba(13,34,26,.9);border-bottom:1px solid var(--border)}
       .wall-toolbar button{appearance:none;border:1px solid var(--border);background:rgba(0,255,157,.06);color:var(--mint-cream);border-radius:9px;min-width:38px;height:38px;font-size:1rem;cursor:pointer}
       .wall-toolbar button:active{transform:scale(.96)}
       #tileInfo{font-family:var(--font-mono);font-size:.78rem;color:var(--mint-cream);flex:1;min-width:180px}
       .wall-scroll{overflow:auto;-webkit-overflow-scrolling:touch;max-height:72vh}
-      #wallCanvas{width:100%;display:block;image-rendering:pixelated;cursor:pointer;touch-action:manipulation}
+      #wallCanvas{width:100%;display:block;cursor:pointer;touch-action:pan-y}
       .wall-why{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:26px 0 6px}
       .wall-why article{background:rgba(13,34,26,.72);border:1px solid var(--border);border-radius:14px;padding:16px}
       .wall-why h3{margin:0 0 6px;font-size:1rem;color:#fff}
@@ -719,6 +1011,32 @@ export function renderWallHtml(params: {
       .wall-tipbtn.on{background:linear-gradient(135deg,#cba258,#f6d58c);color:#241a05;box-shadow:0 6px 20px rgba(203,162,88,.35)}
       .wall-tiprow input{width:130px}
       .wall-trust{margin-top:22px;border-left:3px solid var(--caramel-gold);padding:4px 0 4px 14px;color:var(--mint-cream);font-size:.94rem}
+
+      .wall-legend{display:flex;flex-wrap:wrap;gap:6px 14px;padding:9px 12px;background:rgba(7,24,17,.92);border-bottom:1px solid var(--border);font-family:var(--font-mono);font-size:.7rem;color:var(--muted-sage)}
+      .wall-legend span{display:inline-flex;align-items:center;gap:6px}
+      .wall-legend i{width:11px;height:11px;border-radius:3px;display:inline-block;box-shadow:inset 0 0 0 1px rgba(255,255,255,.25)}
+      .wall-blockbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;background:rgba(7,24,17,.92);border-bottom:1px solid var(--border)}
+      .wall-blockbar .wall-blocklabel{font-family:var(--font-mono);font-size:.68rem;letter-spacing:.12em;text-transform:uppercase;color:var(--muted-sage)}
+      .wall-sizebtn{appearance:none;border:1px solid var(--border);background:rgba(0,255,157,.06);color:var(--mint-cream);border-radius:999px;padding:8px 14px;font-weight:700;cursor:pointer;font-size:.85rem}
+      .wall-sizebtn.on{background:linear-gradient(135deg,#00ff9d,#00a862);color:#03110b;border-color:transparent}
+      #selectionInfo{font-family:var(--font-mono);font-size:.8rem;color:#fff;flex:1;min-width:200px}
+      #selectionInfo .wall-sel-warn{color:#ff9d9d}
+      .wall-scrollwrap{position:relative}
+      .wall-preview{position:absolute;left:12px;bottom:12px;max-width:min(340px,calc(100% - 24px));background:rgba(4,17,11,.96);border:1px solid var(--border-strong);border-radius:14px;padding:14px;box-shadow:0 16px 44px rgba(0,0,0,.55);display:none;z-index:3}
+      .wall-preview.show{display:block}
+      .wall-preview-head{display:flex;gap:12px;align-items:center}
+      .wall-preview img{width:52px;height:52px;object-fit:cover;border-radius:10px;background:#0d221a;flex:none}
+      .wall-preview h3{margin:0;color:#fff;font-size:1.05rem;line-height:1.2}
+      .wall-preview p{margin:4px 0 0;color:var(--mint-cream);font-size:.9rem}
+      .wall-preview .wall-preview-meta{font-family:var(--font-mono);font-size:.68rem;letter-spacing:.1em;text-transform:uppercase;color:var(--caramel-gold);margin-top:6px}
+      .wall-preview-actions{display:flex;gap:8px;margin-top:12px}
+      .wall-preview-actions a{flex:1;text-align:center;background:linear-gradient(135deg,#00ff9d,#00a862);color:#03110b;font-weight:800;border-radius:10px;padding:11px 12px;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .wall-preview-actions button{appearance:none;border:1px solid var(--border);background:transparent;color:var(--mint-cream);border-radius:10px;padding:11px 14px;cursor:pointer;font-weight:700}
+      .wall-logopreview{display:none;align-items:center;gap:12px;border:1px dashed rgba(0,255,157,.4);border-radius:12px;padding:10px 12px;background:rgba(0,255,157,.05)}
+      .wall-logopreview.show{display:flex}
+      .wall-logopreview img{width:56px;height:56px;object-fit:cover;border-radius:10px;background:#0d221a}
+      .wall-logopreview span{color:var(--mint-cream);font-size:.88rem}
+      .wall-form input[type=file]{padding:11px 14px;font-size:.92rem}
       @media (max-width:640px){
         .wall-stats{grid-template-columns:repeat(3,1fr);gap:7px}
         .wall-stat{padding:11px 9px 9px;border-radius:11px}
@@ -745,10 +1063,42 @@ export function renderWallHtml(params: {
       <div class="wall-toolbar">
         <button type="button" id="zoomOut" aria-label="Zoom out">−</button>
         <button type="button" id="zoomIn" aria-label="Zoom in">+</button>
-        <span id="tileInfo">Touch the wall. Tap an empty tile to claim it, a lit tile to visit.</span>
+        <span id="tileInfo">Touch the wall. Drag to select a block, tap an empty tile to claim it, a lit tile to preview its brand.</span>
       </div>
-      <div class="wall-scroll">
-        <canvas id="wallCanvas" width="1000" height="1600"></canvas>
+      <div class="wall-legend" aria-label="Price tier zones">
+        <span><i style="background:#00e68c"></i>$1 founding zone · first 1,000</span>
+        <span><i style="background:#00b8a9"></i>$3 zone</span>
+        <span><i style="background:#1e9be0"></i>$5 zone</span>
+        <span><i style="background:#7a5cff"></i>$10 zone</span>
+        <span><i style="background:#cba258"></i>$14.30 zone</span>
+        <span>lit tile = sold · sponsored</span>
+      </div>
+      <div class="wall-blockbar" aria-label="Block size">
+        <span class="wall-blocklabel">Block</span>
+        <button type="button" class="wall-sizebtn on" data-size="1">1×1</button>
+        <button type="button" class="wall-sizebtn" data-size="5">5×5</button>
+        <button type="button" class="wall-sizebtn" data-size="10">10×10</button>
+        <button type="button" class="wall-sizebtn" data-size="0">Free drag</button>
+        <span id="selectionInfo">Drag on the wall (long-press on mobile) to select a block — price updates live.</span>
+      </div>
+      <div class="wall-scrollwrap">
+        <div class="wall-scroll">
+          <canvas id="wallCanvas" width="1000" height="1600"></canvas>
+        </div>
+        <div class="wall-preview" id="tilePreview" role="dialog" aria-label="Tile preview">
+          <div class="wall-preview-head">
+            <img id="previewLogo" alt="" referrerpolicy="no-referrer" style="display:none">
+            <div>
+              <h3 id="previewName"></h3>
+              <p id="previewTagline"></p>
+              <div class="wall-preview-meta" id="previewMeta"></div>
+            </div>
+          </div>
+          <div class="wall-preview-actions">
+            <a id="previewLink" href="#" target="_blank" rel="noopener noreferrer nofollow sponsored">Visit</a>
+            <button type="button" id="previewClose">Close</button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -775,6 +1125,13 @@ export function renderWallHtml(params: {
         <div class="wall-row">
           <label>Tagline<input name="tagline" required maxlength="90" placeholder="One line agents will read" autocomplete="off"></label>
           <label>Logo URL (optional)<input name="logoUrl" type="url" placeholder="https://…/logo.png" autocomplete="off"></label>
+        </div>
+        <label>…or upload your logo / brand photo (optional, png/jpg/webp, max 512KB — spans your whole block)
+          <input name="logoFile" type="file" accept="image/png,image/jpeg,image/webp">
+        </label>
+        <div class="wall-logopreview" id="logoPreviewBox">
+          <img id="logoPreviewImg" alt="Your logo preview">
+          <span id="logoPreviewText">This is how your brand will appear on the wall.</span>
         </div>
         <label>Add a tip (optional — ★ tipper badge + extra glow on your tile)</label>
         <div class="wall-tiprow" id="tipRow">
@@ -855,74 +1212,418 @@ export function renderWallHtml(params: {
     <script>
       const TILES = ${tilesJson};
       const COLS = ${WALL_COLS}, ROWS = ${WALL_ROWS}, CELL = 4;
+      const COMMITTED = ${store.committedCount};
+      const TIERS = ${JSON.stringify(WALL_TIERS)};
+      const MAX_BLOCK = 10000;
       const byIndex = new Map(TILES.map(t => [t.index, t]));
       const canvas = document.getElementById('wallCanvas');
       const ctx = canvas.getContext('2d');
       const info = document.getElementById('tileInfo');
-      let hover = null, selected = null, pulse = 0;
+      const selectionInfo = document.getElementById('selectionInfo');
+      const reserveBtn = document.getElementById('reserveBtn');
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      let hover = null, selected = null, selectedRect = null, dragRect = null;
+      let pointer = null, blockSize = 1;
+
       function colorFor(name){let h=0;for(const c of name)h=(h*31+c.charCodeAt(0))%360;return 'hsl('+h+',85%,58%)';}
-      function draw(){
-        const g = ctx.createLinearGradient(0,0,0,canvas.height);
-        g.addColorStop(0,'#03130b'); g.addColorStop(.5,'#020a06'); g.addColorStop(1,'#04140d');
-        ctx.fillStyle = g; ctx.fillRect(0,0,canvas.width,canvas.height);
-        ctx.fillStyle = 'rgba(0,255,157,0.055)';
-        for(let y=0;y<ROWS;y+=2)for(let x=(y%4===0?0:1);x<COLS;x+=2)ctx.fillRect(x*CELL+1,y*CELL+1,2,2);
-        ctx.strokeStyle = 'rgba(0,255,157,0.08)'; ctx.lineWidth = 1;
-        for(let x=0;x<=COLS;x+=25){ctx.beginPath();ctx.moveTo(x*CELL,0);ctx.lineTo(x*CELL,canvas.height);ctx.stroke();}
-        for(let y=0;y<=ROWS;y+=25){ctx.beginPath();ctx.moveTo(0,y*CELL);ctx.lineTo(canvas.width,y*CELL);ctx.stroke();}
-        for(const t of TILES){
-          const tipper = (t.tipMicroUsd||0) > 0;
+      function priceForPosition(pos){
+        for(const t of TIERS){ if(pos < t.fromSold + t.tileCount) return t.priceMicroUsd; }
+        return null;
+      }
+      function blockPriceMicro(count){
+        let total = 0;
+        for(let k=0;k<count;k++){ const p = priceForPosition(COMMITTED + k); if(p===null) return null; total += p; }
+        return total;
+      }
+      function fmtUsd(micro){
+        const v = micro/1000000;
+        return '$' + (Number.isInteger(v) ? v.toLocaleString('en-US') : v.toFixed(2));
+      }
+      function rectIndexes(r){
+        const out = [];
+        for(let y=r.y;y<r.y+r.h;y++) for(let x=r.x;x<r.x+r.w;x++) out.push(y*COLS+x);
+        return out;
+      }
+      function takenInRect(r){
+        let n = 0;
+        for(let y=r.y;y<r.y+r.h;y++) for(let x=r.x;x<r.x+r.w;x++) if(byIndex.has(y*COLS+x)) n++;
+        return n;
+      }
+
+      // ---- Pre-rendered empty wall: a visible mosaic, never a black box.
+      // Tier zones follow fill order: the founding $1 zone (first 1,000
+      // tiles, top rows) glows emerald; later tiers shift hue. Every tile
+      // gets a deterministic tone so the grid reads at any zoom.
+      const ZONE_BOUNDS = [1000, 10000, 30000, 60000, 100000];
+      const ZONE_SHADES = [
+        ['#0b6b42','#0e7d4d','#119157','#15a864','#1cbf74','#0d7448'],
+        ['#075e57','#087066','#0a8276','#0d9486','#11a797','#096a61'],
+        ['#0b4a73','#0d5786','#106499','#1472ad','#1b83c3','#0e5f8f'],
+        ['#37256e','#412c82','#4c3496','#573daa','#6448c0','#46308c'],
+        ['#6e5518','#7d621d','#8d7023','#9d7f2a','#ae8f34','#84661f'],
+      ];
+      const base = document.createElement('canvas');
+      base.width = canvas.width; base.height = canvas.height;
+      (function renderBase(){
+        const b = base.getContext('2d');
+        const g = b.createLinearGradient(0,0,0,base.height);
+        g.addColorStop(0,'#052417'); g.addColorStop(.45,'#041a12'); g.addColorStop(1,'#0a1a08');
+        b.fillStyle = g; b.fillRect(0,0,base.width,base.height);
+        for(let i=0;i<COLS*ROWS;i++){
+          let zone = 0;
+          while(i >= ZONE_BOUNDS[zone]) zone++;
+          const shades = ZONE_SHADES[zone];
+          const hash = (Math.imul(i + 1, 2654435761) >>> 0);
+          b.fillStyle = shades[hash % shades.length];
+          const x = (i % COLS) * CELL, y = Math.floor(i / COLS) * CELL;
+          b.fillRect(x + 0.5, y + 0.5, CELL - 1, CELL - 1);
+          if(hash % 89 === 0){
+            b.fillStyle = 'rgba(255,255,255,0.20)';
+            b.fillRect(x + 1.5, y + 1.5, 1.4, 1.4);
+          }
+        }
+        // Zone boundary glow lines; founding zone gets a bright frame.
+        b.save();
+        for(let z=0;z<ZONE_BOUNDS.length-1;z++){
+          const y = (ZONE_BOUNDS[z] / COLS) * CELL;
+          b.shadowColor = 'rgba(0,255,157,0.8)'; b.shadowBlur = 8;
+          b.strokeStyle = 'rgba(0,255,157,0.55)'; b.lineWidth = 1.6;
+          b.beginPath(); b.moveTo(0,y); b.lineTo(base.width,y); b.stroke();
+        }
+        b.shadowColor = '#00ff9d'; b.shadowBlur = 14;
+        b.strokeStyle = 'rgba(0,255,157,0.9)'; b.lineWidth = 2;
+        b.strokeRect(1, 1, base.width - 2, (1000 / COLS) * CELL - 1);
+        b.restore();
+        // Soft diagonal sheen so the surface feels lit, not flat.
+        const sheen = b.createLinearGradient(0,0,base.width,base.height);
+        sheen.addColorStop(0,'rgba(255,255,255,0.07)');
+        sheen.addColorStop(.35,'rgba(255,255,255,0)');
+        sheen.addColorStop(.7,'rgba(0,255,157,0.05)');
+        sheen.addColorStop(1,'rgba(255,255,255,0)');
+        b.fillStyle = sheen; b.fillRect(0,0,base.width,base.height);
+      })();
+
+      const logoImages = new Map();
+      function logoImage(url){
+        if(!url) return null;
+        let img = logoImages.get(url);
+        if(!img){
+          img = new Image();
+          img.referrerPolicy = 'no-referrer';
+          img.onload = () => draw(performance.now());
+          img.src = url;
+          logoImages.set(url, img);
+        }
+        return img.complete && img.naturalWidth > 0 ? img : null;
+      }
+      function drawCover(img, x, y, w, h){
+        const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+        const dw = img.naturalWidth * scale, dh = img.naturalHeight * scale;
+        ctx.save();
+        ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+        ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+        ctx.restore();
+      }
+
+      const SPARKLES = [];
+      for(let k=0;k<160;k++){
+        const hash = (Math.imul(k + 7, 2246822519) >>> 0);
+        SPARKLES.push({x: hash % canvas.width, y: (hash >>> 8) % canvas.height, phase: (hash % 628) / 100});
+      }
+
+      function draw(now){
+        const t = (now || 0) / 1000;
+        ctx.drawImage(base, 0, 0);
+        if(!reducedMotion){
+          // Breathing light.
+          const bx = canvas.width * (0.5 + 0.28 * Math.sin(t * 0.22));
+          const by = canvas.height * (0.32 + 0.2 * Math.cos(t * 0.17));
+          const breathe = ctx.createRadialGradient(bx, by, 0, bx, by, 560);
+          const alpha = 0.10 + 0.045 * Math.sin(t * 1.4);
+          breathe.addColorStop(0, 'rgba(0,255,157,' + alpha.toFixed(3) + ')');
+          breathe.addColorStop(1, 'rgba(0,255,157,0)');
+          ctx.fillStyle = breathe; ctx.fillRect(0,0,canvas.width,canvas.height);
+          // Slow light sweep travelling down the wall.
+          const sweepY = ((t * 46) % (canvas.height + 480)) - 240;
+          const sweep = ctx.createLinearGradient(0, sweepY - 160, 0, sweepY + 160);
+          sweep.addColorStop(0, 'rgba(125,255,206,0)');
+          sweep.addColorStop(.5, 'rgba(125,255,206,0.10)');
+          sweep.addColorStop(1, 'rgba(125,255,206,0)');
+          ctx.fillStyle = sweep; ctx.fillRect(0, sweepY - 160, canvas.width, 320);
+          // Twinkling sparkles.
+          for(const s of SPARKLES){
+            const a = 0.12 + 0.5 * Math.abs(Math.sin(t * 1.7 + s.phase));
+            ctx.fillStyle = 'rgba(220,255,240,' + a.toFixed(3) + ')';
+            ctx.fillRect(s.x, s.y, 2, 2);
+          }
+        }
+        // Sold tiles; block logos span the whole block as one image.
+        const drawnBlocks = new Set();
+        for(const tile of TILES){
+          const tipper = (tile.tipMicroUsd || 0) > 0;
+          if(tile.blockId && tile.blockRect && tile.logoUrl){
+            if(drawnBlocks.has(tile.blockId)) continue;
+            drawnBlocks.add(tile.blockId);
+            const r = tile.blockRect;
+            const img = logoImage(tile.logoUrl);
+            ctx.save();
+            ctx.shadowColor = tipper ? '#cba258' : '#00ff9d'; ctx.shadowBlur = 16;
+            ctx.fillStyle = colorFor(tile.name);
+            ctx.fillRect(r.x*CELL, r.y*CELL, r.w*CELL, r.h*CELL);
+            ctx.restore();
+            if(img) drawCover(img, r.x*CELL, r.y*CELL, r.w*CELL, r.h*CELL);
+            ctx.strokeStyle = tipper ? 'rgba(246,213,140,0.95)' : 'rgba(255,255,255,0.75)';
+            ctx.lineWidth = 1.6;
+            ctx.strokeRect(r.x*CELL + .8, r.y*CELL + .8, r.w*CELL - 1.6, r.h*CELL - 1.6);
+            continue;
+          }
           ctx.save();
-          ctx.shadowColor = tipper ? '#cba258' : colorFor(t.name);
-          ctx.shadowBlur = tipper ? 18 : 9;
-          ctx.fillStyle = colorFor(t.name);
-          ctx.fillRect(t.x*CELL,t.y*CELL,CELL,CELL);
+          ctx.shadowColor = tipper ? '#cba258' : colorFor(tile.name);
+          ctx.shadowBlur = tipper ? 18 : 10;
+          ctx.fillStyle = colorFor(tile.name);
+          ctx.fillRect(tile.x*CELL - 1, tile.y*CELL - 1, CELL + 2, CELL + 2);
           ctx.restore();
-          if(tipper){ ctx.strokeStyle='rgba(246,213,140,0.95)'; ctx.lineWidth=1; ctx.strokeRect(t.x*CELL-1.5,t.y*CELL-1.5,CELL+3,CELL+3); }
+          const img = logoImage(tile.logoUrl);
+          if(img) drawCover(img, tile.x*CELL - 1, tile.y*CELL - 1, CELL + 2, CELL + 2);
+          if(tipper){
+            ctx.strokeStyle = 'rgba(246,213,140,0.95)'; ctx.lineWidth = 1;
+            ctx.strokeRect(tile.x*CELL - 2.5, tile.y*CELL - 2.5, CELL + 5, CELL + 5);
+          }
         }
-        if(hover!==null && !byIndex.has(hover)){
-          const x=hover%COLS, y=Math.floor(hover/COLS);
-          ctx.save(); ctx.shadowColor='#00ff9d'; ctx.shadowBlur=16;
-          ctx.fillStyle='rgba(0,255,157,0.85)'; ctx.fillRect(x*CELL,y*CELL,CELL,CELL); ctx.restore();
+        // Pointer glow.
+        if(pointer){
+          const glow = ctx.createRadialGradient(pointer.x, pointer.y, 0, pointer.x, pointer.y, 130);
+          glow.addColorStop(0, 'rgba(0,255,157,0.30)');
+          glow.addColorStop(.55, 'rgba(0,255,157,0.12)');
+          glow.addColorStop(1, 'rgba(0,255,157,0)');
+          ctx.fillStyle = glow;
+          ctx.fillRect(pointer.x - 130, pointer.y - 130, 260, 260);
         }
-        if(selected!==null){
-          const x=selected%COLS, y=Math.floor(selected/COLS);
-          const a=0.55+0.45*Math.sin(pulse);
-          ctx.strokeStyle='rgba(203,162,88,'+a.toFixed(3)+')'; ctx.lineWidth=2;
-          ctx.strokeRect(x*CELL-3,y*CELL-3,CELL+6,CELL+6);
+        if(hover !== null && !byIndex.has(hover) && !dragRect){
+          const x = (hover % COLS) * CELL, y = Math.floor(hover / COLS) * CELL;
+          ctx.save();
+          ctx.shadowColor = '#00ff9d'; ctx.shadowBlur = 18;
+          ctx.fillStyle = 'rgba(0,255,157,0.95)';
+          ctx.fillRect(x - 1, y - 1, CELL + 2, CELL + 2);
+          ctx.restore();
+          ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = 1.6;
+          ctx.strokeRect(x - 5, y - 5, CELL + 10, CELL + 10);
+        }
+        const rect = dragRect || selectedRect;
+        if(rect){
+          const pulseA = reducedMotion ? 0.85 : 0.6 + 0.4 * Math.sin(t * 4.2);
+          ctx.fillStyle = 'rgba(0,255,157,0.30)';
+          ctx.fillRect(rect.x*CELL, rect.y*CELL, rect.w*CELL, rect.h*CELL);
+          // Sold tiles inside the selection flash red: block cannot include them.
+          ctx.fillStyle = 'rgba(255,64,64,0.85)';
+          for(let yy=rect.y;yy<rect.y+rect.h;yy++)
+            for(let xx=rect.x;xx<rect.x+rect.w;xx++)
+              if(byIndex.has(yy*COLS+xx)) ctx.fillRect(xx*CELL, yy*CELL, CELL, CELL);
+          ctx.save();
+          ctx.shadowColor = '#00ff9d'; ctx.shadowBlur = 14;
+          ctx.strokeStyle = 'rgba(0,255,157,' + pulseA.toFixed(3) + ')';
+          ctx.lineWidth = 2.4;
+          ctx.strokeRect(rect.x*CELL - 1, rect.y*CELL - 1, rect.w*CELL + 2, rect.h*CELL + 2);
+          ctx.restore();
+        } else if(selected !== null){
+          const x = (selected % COLS) * CELL, y = Math.floor(selected / COLS) * CELL;
+          const a = reducedMotion ? 0.9 : 0.55 + 0.45 * Math.sin(t * 4.2);
+          ctx.strokeStyle = 'rgba(246,213,140,' + a.toFixed(3) + ')'; ctx.lineWidth = 2.2;
+          ctx.strokeRect(x - 4, y - 4, CELL + 8, CELL + 8);
         }
       }
-      draw();
-      setInterval(()=>{ pulse+=0.35; if(selected!==null) draw(); },120);
+
+      let wallVisible = true, lastFrame = 0;
+      if('IntersectionObserver' in window){
+        new IntersectionObserver(entries => { wallVisible = entries[0].isIntersecting; }).observe(canvas);
+      }
+      function loop(now){
+        if(wallVisible && !document.hidden && now - lastFrame > 33){
+          lastFrame = now;
+          draw(now);
+        }
+        if(!reducedMotion) requestAnimationFrame(loop);
+      }
+      draw(performance.now());
+      if(!reducedMotion) requestAnimationFrame(loop);
+
       let zoom = 100;
       document.getElementById('zoomIn').onclick = () => { zoom = Math.min(400, zoom*1.5); canvas.style.width = zoom + '%'; };
       document.getElementById('zoomOut').onclick = () => { zoom = Math.max(50, zoom/1.5); canvas.style.width = zoom + '%'; };
+
       function tileAt(ev){
         const r = canvas.getBoundingClientRect();
-        const cx = ev.touches ? ev.touches[0].clientX : ev.clientX;
-        const cy = ev.touches ? ev.touches[0].clientY : ev.clientY;
-        const x = Math.floor((cx-r.left)/r.width*COLS);
-        const y = Math.floor((cy-r.top)/r.height*ROWS);
+        const x = Math.floor((ev.clientX - r.left) / r.width * COLS);
+        const y = Math.floor((ev.clientY - r.top) / r.height * ROWS);
         if(x<0||y<0||x>=COLS||y>=ROWS) return null;
         return y*COLS+x;
       }
+      function pointerAt(ev){
+        const r = canvas.getBoundingClientRect();
+        return {
+          x: (ev.clientX - r.left) / r.width * canvas.width,
+          y: (ev.clientY - r.top) / r.height * canvas.height,
+        };
+      }
       function describe(i){
         const t = byIndex.get(i);
-        info.textContent = t ? ('#'+i.toLocaleString()+' '+t.name+' — '+t.tagline+' (sponsored'+((t.tipMicroUsd||0)>0?' · ★ tipper':'')+')') : ('Tile #'+i.toLocaleString()+' available — tap to claim');
+        info.textContent = t
+          ? ('#' + i.toLocaleString() + ' ' + t.name + ' — ' + t.tagline + ' (sponsored' + ((t.tipMicroUsd||0)>0 ? ' · ★ tipper' : '') + ') — tap for preview')
+          : ('Tile #' + i.toLocaleString() + ' available — tap to claim, drag for a block');
       }
-      canvas.addEventListener('mousemove', ev => { const i=tileAt(ev); if(i===null)return; hover=i; describe(i); draw(); });
-      canvas.addEventListener('mouseleave', () => { hover=null; draw(); });
-      canvas.addEventListener('touchmove', ev => { const i=tileAt(ev); if(i===null)return; hover=i; describe(i); draw(); }, {passive:true});
-      canvas.addEventListener('click', ev => {
-        const i = tileAt(ev); if(i===null) return;
-        const t = byIndex.get(i);
-        if(t){ window.open(t.url, '_blank', 'noopener'); return; }
-        selected = i;
-        document.querySelector('[name=tileIndex]').value = i;
-        info.textContent = 'Tile #'+i.toLocaleString()+' selected — reserve it below';
-        draw();
-        document.getElementById('claim').scrollIntoView({behavior:'smooth',block:'start'});
+      function updateSelectionSummary(){
+        const rect = dragRect || selectedRect;
+        if(!rect){
+          selectionInfo.textContent = 'Drag on the wall (long-press on mobile) to select a block — price updates live.';
+          reserveBtn.textContent = 'Reserve my tile';
+          reserveBtn.disabled = false;
+          return;
+        }
+        const count = rect.w * rect.h;
+        const taken = takenInRect(rect);
+        const total = blockPriceMicro(count);
+        let text = rect.w + '×' + rect.h + ' block · ' + count.toLocaleString() + ' tile' + (count>1?'s':'') +
+          (total !== null ? ' · total ' + fmtUsd(total) : ' · wall sold out');
+        if(count > MAX_BLOCK) text += ' · over the 10,000-tile block limit';
+        selectionInfo.innerHTML = '';
+        selectionInfo.appendChild(document.createTextNode(text));
+        if(taken > 0){
+          const warn = document.createElement('span');
+          warn.className = 'wall-sel-warn';
+          warn.textContent = ' · ' + taken + ' sold tile' + (taken>1?'s':'') + ' inside (red) — pick a fully empty block';
+          selectionInfo.appendChild(warn);
+        }
+        reserveBtn.textContent = count > 1
+          ? 'Reserve ' + count.toLocaleString() + ' tiles' + (total !== null ? ' — ' + fmtUsd(total) : '')
+          : 'Reserve my tile' + (total !== null ? ' — ' + fmtUsd(total) : '');
+        reserveBtn.disabled = taken > 0 || count > MAX_BLOCK || total === null;
+      }
+      function selectRect(rect, scroll){
+        selectedRect = rect;
+        selected = rect.y * COLS + rect.x;
+        document.querySelector('[name=tileIndex]').value = rect.w * rect.h === 1 ? selected : '';
+        info.textContent = rect.w * rect.h > 1
+          ? (rect.w + '×' + rect.h + ' block selected — reserve it below, one payment for all tiles')
+          : ('Tile #' + selected.toLocaleString() + ' selected — reserve it below');
+        updateSelectionSummary();
+        draw(performance.now());
+        if(scroll) document.getElementById('claim').scrollIntoView({behavior: reducedMotion ? 'auto' : 'smooth', block:'start'});
+      }
+      function presetRect(centerIndex, size){
+        const cx = centerIndex % COLS, cy = Math.floor(centerIndex / COLS);
+        const x = Math.max(0, Math.min(COLS - size, cx - Math.floor(size/2)));
+        const y = Math.max(0, Math.min(ROWS - size, cy - Math.floor(size/2)));
+        return {x, y, w: size, h: size};
+      }
+
+      // Brand preview card: see where a tile leads before visiting.
+      const preview = document.getElementById('tilePreview');
+      function showPreview(t){
+        document.getElementById('previewName').textContent = t.name;
+        document.getElementById('previewTagline').textContent = t.tagline;
+        document.getElementById('previewMeta').textContent =
+          'Sponsored tile #' + t.index.toLocaleString() +
+          (t.blockRect ? ' · ' + t.blockRect.w + '×' + t.blockRect.h + ' block' : '') +
+          ((t.tipMicroUsd||0) > 0 ? ' · ★ tipper' : '');
+        const img = document.getElementById('previewLogo');
+        if(t.logoUrl){ img.src = t.logoUrl; img.style.display = 'block'; }
+        else img.style.display = 'none';
+        const link = document.getElementById('previewLink');
+        link.href = t.url;
+        let host = t.url;
+        try { host = new URL(t.url).hostname; } catch(e) {}
+        link.textContent = 'Visit ' + host + ' ↗';
+        preview.classList.add('show');
+      }
+      document.getElementById('previewClose').onclick = () => preview.classList.remove('show');
+
+      document.querySelectorAll('.wall-sizebtn').forEach(btn => {
+        btn.onclick = () => {
+          document.querySelectorAll('.wall-sizebtn').forEach(b => b.classList.remove('on'));
+          btn.classList.add('on');
+          blockSize = Number(btn.dataset.size);
+          selectionInfo.textContent = blockSize === 0
+            ? 'Free drag: press and drag any rectangle on the wall (long-press first on mobile).'
+            : blockSize === 1
+              ? 'Tap a tile to claim it, or drag for a custom block.'
+              : 'Tap the wall to place a ' + blockSize + '×' + blockSize + ' block, or drag for a custom size.';
+        };
       });
+
+      let dragStart = null, dragging = false, longPressTimer = null, downAt = null;
+      canvas.addEventListener('pointerdown', ev => {
+        const i = tileAt(ev);
+        if(i === null) return;
+        downAt = {x: ev.clientX, y: ev.clientY, index: i, pointerType: ev.pointerType};
+        dragStart = {x: i % COLS, y: Math.floor(i / COLS)};
+        dragging = false;
+        if(ev.pointerType === 'touch'){
+          longPressTimer = setTimeout(() => {
+            dragging = true;
+            canvas.style.touchAction = 'none';
+            try { canvas.setPointerCapture(ev.pointerId); } catch(e) {}
+            dragRect = {x: dragStart.x, y: dragStart.y, w: 1, h: 1};
+            updateSelectionSummary();
+            draw(performance.now());
+          }, 420);
+        }
+      });
+      canvas.addEventListener('pointermove', ev => {
+        pointer = pointerAt(ev);
+        const i = tileAt(ev);
+        if(i !== null){ hover = i; if(!dragging) describe(i); }
+        if(downAt && ev.pointerType === 'touch' && !dragging &&
+           Math.hypot(ev.clientX - downAt.x, ev.clientY - downAt.y) > 12){
+          clearTimeout(longPressTimer);
+        }
+        if(downAt && dragStart && i !== null && (dragging || ev.pointerType !== 'touch')){
+          const cx = i % COLS, cy = Math.floor(i / COLS);
+          const rect = {
+            x: Math.min(dragStart.x, cx), y: Math.min(dragStart.y, cy),
+            w: Math.abs(cx - dragStart.x) + 1, h: Math.abs(cy - dragStart.y) + 1,
+          };
+          if(rect.w * rect.h > 1 || dragging){
+            dragging = true;
+            dragRect = rect;
+            updateSelectionSummary();
+          }
+        }
+        if(reducedMotion) draw(performance.now());
+      });
+      function endPointer(ev){
+        clearTimeout(longPressTimer);
+        canvas.style.touchAction = 'pan-y';
+        const wasDragging = dragging;
+        const rect = dragRect;
+        dragging = false; dragRect = null;
+        const start = downAt;
+        downAt = null; dragStart = null;
+        if(wasDragging && rect && rect.w * rect.h > 1){
+          selectRect(rect, false);
+          return;
+        }
+        if(!start) return;
+        const i = tileAt(ev);
+        if(i === null) return;
+        const t = byIndex.get(i);
+        if(t){ showPreview(t); describe(i); draw(performance.now()); return; }
+        preview.classList.remove('show');
+        if(blockSize > 1) selectRect(presetRect(i, blockSize), true);
+        else selectRect({x: i % COLS, y: Math.floor(i / COLS), w: 1, h: 1}, true);
+      }
+      canvas.addEventListener('pointerup', endPointer);
+      canvas.addEventListener('pointercancel', () => {
+        clearTimeout(longPressTimer);
+        dragging = false; dragRect = null; downAt = null; dragStart = null;
+        canvas.style.touchAction = 'pan-y';
+        updateSelectionSummary();
+        draw(performance.now());
+      });
+      canvas.addEventListener('pointerleave', () => {
+        pointer = null; hover = null;
+        if(reducedMotion) draw(performance.now());
+      });
+
       function wireTipRow(rowId, customName){
         const row = document.getElementById(rowId);
         let value = Number(row.querySelector('.wall-tipbtn.on')?.dataset.tip || 0);
@@ -947,11 +1648,47 @@ export function renderWallHtml(params: {
       const out = document.getElementById('claimOut');
       const payBox = document.getElementById('payBox');
       let reservation = null, countdownTimer = null;
+      let logoUploadData = null;
+      const logoPreviewBox = document.getElementById('logoPreviewBox');
+      const logoPreviewImg = document.getElementById('logoPreviewImg');
+      const logoPreviewText = document.getElementById('logoPreviewText');
+      function showLogoPreview(src, text){
+        if(src){
+          logoPreviewImg.src = src;
+          logoPreviewText.textContent = text;
+          logoPreviewBox.classList.add('show');
+        } else {
+          logoPreviewBox.classList.remove('show');
+        }
+      }
+      form.logoFile.addEventListener('change', () => {
+        const file = form.logoFile.files && form.logoFile.files[0];
+        logoUploadData = null;
+        if(!file){ showLogoPreview(form.logoUrl.value || null, 'Logo from URL — shown on your tile/block.'); return; }
+        if(file.size > 512 * 1024){
+          showLogoPreview(null);
+          out.textContent = '✗ Logo is over 512KB — pick a smaller png/jpg/webp.';
+          form.logoFile.value = '';
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          logoUploadData = String(reader.result);
+          showLogoPreview(logoUploadData, 'Uploaded logo — it will span your whole block on the wall.');
+        };
+        reader.readAsDataURL(file);
+      });
+      form.logoUrl.addEventListener('input', () => {
+        if(!logoUploadData) showLogoPreview(form.logoUrl.value || null, 'Logo from URL — shown on your tile/block.');
+      });
       function formBody(){
         const fd = new FormData(form);
         const b = { name: fd.get('name'), url: fd.get('url'), tagline: fd.get('tagline') };
-        if(fd.get('logoUrl')) b.logoUrl = fd.get('logoUrl');
-        if(fd.get('tileIndex') !== '') b.tileIndex = Number(fd.get('tileIndex'));
+        if(logoUploadData) b.logoUpload = logoUploadData;
+        else if(fd.get('logoUrl')) b.logoUrl = fd.get('logoUrl');
+        if(selectedRect && selectedRect.w * selectedRect.h > 1) b.block = selectedRect;
+        else if(fd.get('tileIndex') !== '') b.tileIndex = Number(fd.get('tileIndex'));
+        else if(selected !== null) b.tileIndex = selected;
         const tipUsd = getTileTip();
         if(tipUsd > 0) b.tipUsd = tipUsd;
         return b;
@@ -966,23 +1703,29 @@ export function renderWallHtml(params: {
       });
       document.getElementById('reserveBtn').onclick = async ev => {
         const btn = ev.currentTarget;
-        btn.disabled = true; out.textContent = 'Reserving your tile…';
+        btn.disabled = true; out.textContent = 'Reserving your tile(s)…';
         try {
           const res = await fetch('/api/v1/wall/precheck', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify(formBody()) });
           const data = await res.json();
           if(!res.ok){ out.textContent = '✗ ' + (data.message || data.error || 'Reservation failed'); return; }
           reservation = data;
-          selected = data.tileIndex; draw();
+          selected = data.tileIndex;
+          if(data.block) selectedRect = data.block;
+          draw(performance.now());
           document.getElementById('payAmount').innerHTML = data.amountUsdExact + ' <small>USDC · tile $' + data.priceUsd + (data.tipUsd > 0 ? ' + ★ tip $' + data.tipUsd : '') + ' + unique tail</small>';
           document.getElementById('payAmountCode').textContent = data.amountUsdExact;
           document.getElementById('payToCode').textContent = data.payTo;
-          document.getElementById('payTile').textContent = '#' + data.tileIndex.toLocaleString();
+          document.getElementById('payTile').textContent = data.tileCount > 1
+            ? data.tileCount.toLocaleString() + ' tiles (block)'
+            : '#' + data.tileIndex.toLocaleString();
           const qr = document.getElementById('payQr');
           qr.src = 'https://api.qrserver.com/v1/create-qr-code/?size=132x132&data=' + encodeURIComponent(data.eip681);
           qr.style.display = 'block';
           document.getElementById('payDeeplink').href = data.eip681;
           payBox.classList.add('show');
-          out.textContent = '✓ Tile #' + data.tileIndex.toLocaleString() + ' locked for 60 minutes. Send the exact amount, then paste the tx hash.';
+          out.textContent = data.tileCount > 1
+            ? '✓ ' + data.tileCount.toLocaleString() + '-tile block locked for 60 minutes — one payment covers every tile. Send the exact amount, then paste the tx hash.'
+            : '✓ Tile #' + data.tileIndex.toLocaleString() + ' locked for 60 minutes. Send the exact amount, then paste the tx hash.';
           const expires = Date.parse(data.expiresAt);
           clearInterval(countdownTimer);
           const tick = () => {
@@ -994,7 +1737,7 @@ export function renderWallHtml(params: {
           tick(); countdownTimer = setInterval(tick, 1000);
           payBox.scrollIntoView({behavior:'smooth',block:'center'});
         } catch(e){ out.textContent = '✗ Network error — try again.'; }
-        finally { btn.disabled = false; }
+        finally { updateSelectionSummary(); }
       };
       form.onsubmit = async ev => {
         ev.preventDefault();
@@ -1007,7 +1750,9 @@ export function renderWallHtml(params: {
           const res = await fetch('/api/v1/wall/claim', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ reservationId: reservation.reservationId, txHash }) });
           const data = await res.json();
           if(res.ok){
-            out.textContent = '🎉 Tile #' + data.tile.index.toLocaleString() + ' is live: ' + data.tile.name + ' — ' + data.tile.tagline + ' (sponsored). Reloading the wall…';
+            out.textContent = data.tileCount > 1
+              ? '🎉 Your ' + data.tileCount.toLocaleString() + '-tile block is live: ' + data.tile.name + ' — ' + data.tile.tagline + ' (sponsored). Reloading the wall…'
+              : '🎉 Tile #' + data.tile.index.toLocaleString() + ' is live: ' + data.tile.name + ' — ' + data.tile.tagline + ' (sponsored). Reloading the wall…';
             setTimeout(() => location.reload(), 1800);
           } else {
             out.textContent = '✗ ' + (data.message || data.error || 'Claim failed');

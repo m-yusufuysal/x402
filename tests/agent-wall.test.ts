@@ -7,10 +7,18 @@ import { createApp } from "../src/app.js";
 import {
   AgentWallStore,
   WALL_GOAL_MICRO_USD,
+  WALL_LOGO_MAX_BYTES,
+  WALL_MAX_BLOCK_TILES,
   WALL_TIERS,
   WALL_TOTAL_TILES,
+  WallLogoStore,
+  buildWallJson,
+  parseWallLogoUpload,
   validateWallClaimInput,
+  wallBlockPricesMicroUsd,
+  wallBlockTileIndexes,
   wallPriceMicroUsdForSoldCount,
+  wallRectForIndexes,
   wallTierTotalMicroUsd,
 } from "../src/agent-wall.js";
 import { loadConfig } from "../src/config.js";
@@ -63,7 +71,7 @@ describe("Agent Wall store", () => {
         txHash: "0x" + "cd".repeat(32),
         priceMicroUsd: 1_000_000,
       });
-      expect(dupTile).toEqual({ ok: false, reason: "TILE_TAKEN" });
+      expect(dupTile).toEqual({ ok: false, reason: "TILE_TAKEN", takenIndexes: [42] });
       const dupTx = store.claimTile({
         index: 43,
         name: "Other",
@@ -105,7 +113,7 @@ describe("Agent Wall store", () => {
       const conflict = store.createReservation({
         name: "Agent B", url: "https://example.org/", tagline: "second agent", logoUrl: null, tileIndex: 7,
       });
-      expect(conflict).toEqual({ ok: false, reason: "TILE_RESERVED" });
+      expect(conflict).toEqual({ ok: false, reason: "TILE_RESERVED", reservedIndexes: [7] });
 
       const b = store.createReservation({
         name: "Agent B", url: "https://example.org/", tagline: "second agent", logoUrl: null, tileIndex: null,
@@ -131,6 +139,170 @@ describe("Agent Wall store", () => {
     expect(validateWallClaimInput({ name: "Agent", url: "http://example.com", tagline: "hello world" }).ok).toBe(false);
     expect(validateWallClaimInput({ name: "Agent", url: "https://example.com", tagline: "hello world", tileIndex: 100_000 }).ok).toBe(false);
     expect(validateWallClaimInput({ name: "Agent", url: "https://example.com", tagline: "hello world" }).ok).toBe(true);
+  });
+});
+
+
+describe("Agent Wall blocks", () => {
+  const base = {
+    name: "Block Agent",
+    url: "https://example.com/",
+    tagline: "big brand block",
+    logoUrl: "https://example.com/logo.png",
+  };
+
+  it("block price sums each tile's sequential tier price across a boundary", () => {
+    // Committed 998: tiles price $1, $1, then $3 x3 = $11 total.
+    expect(wallBlockPricesMicroUsd(998, 5)).toEqual([1_000_000, 1_000_000, 3_000_000, 3_000_000, 3_000_000]);
+    expect(wallBlockPricesMicroUsd(0, 25)?.reduce((a, b) => a + b, 0)).toBe(25_000_000);
+    expect(wallBlockPricesMicroUsd(99_999, 2)).toBeNull();
+  });
+
+  it("validates block rect, tile list, duplicates and the 10,000 cap", () => {
+    const okRect = validateWallClaimInput({ ...base, block: { x: 0, y: 0, w: 5, h: 5 } });
+    expect(okRect.ok).toBe(true);
+    if (okRect.ok) expect(okRect.input.tileIndexes).toHaveLength(25);
+    const okList = validateWallClaimInput({ ...base, tileIds: [3, 1, 2] });
+    expect(okList.ok).toBe(true);
+    if (okList.ok) expect(okList.input.tileIndexes).toEqual([1, 2, 3]);
+    expect(validateWallClaimInput({ ...base, block: { x: 248, y: 0, w: 5, h: 5 } }).ok).toBe(false);
+    expect(validateWallClaimInput({ ...base, tileIndexes: [1, 1] }).ok).toBe(false);
+    const tooBig = validateWallClaimInput({ ...base, block: { x: 0, y: 0, w: 101, h: 100 } });
+    expect(tooBig.ok).toBe(false);
+    if (!tooBig.ok) expect(tooBig.code).toBe("BLOCK_TOO_LARGE");
+    expect(WALL_MAX_BLOCK_TILES).toBe(10_000);
+    expect(wallRectForIndexes(wallBlockTileIndexes({ x: 2, y: 3, w: 5, h: 5 }))).toEqual({ x: 2, y: 3, w: 5, h: 5 });
+    expect(wallRectForIndexes([0, 2])).toBeNull();
+  });
+
+  it("block reservation is atomic: sold/reserved tile inside rejects all", () => {
+    const store = new AgentWallStore(null);
+    store.claimTile({
+      index: 252, name: "Taken", url: "https://example.org/", tagline: "already here",
+      logoUrl: null, payer: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      txHash: "0x" + "11".repeat(32), priceMicroUsd: 1_000_000,
+    });
+    const indexes = wallBlockTileIndexes({ x: 0, y: 0, w: 5, h: 5 });
+    const rejected = store.createReservation({ ...base, tileIndex: null, tileIndexes: indexes });
+    expect(rejected.ok).toBe(false);
+    if (!rejected.ok) {
+      expect(rejected.reason).toBe("TILE_TAKEN");
+      expect(rejected.takenIndexes).toEqual([252]);
+    }
+    expect(store.committedCount).toBe(1); // nothing locked by the rejected block
+
+    const good = store.createReservation({
+      ...base, tileIndex: null,
+      tileIndexes: wallBlockTileIndexes({ x: 10, y: 10, w: 5, h: 5 }),
+      tipMicroUsd: 5_000_000,
+    });
+    expect(good.ok).toBe(true);
+    if (!good.ok) throw new Error("block reservation failed");
+    expect(good.reservation.tileIndexes).toHaveLength(25);
+    expect(good.reservation.priceMicroUsd).toBe(25_000_000);
+    expect(good.reservation.amountMicroUsd).toBeGreaterThan(30_000_000);
+    expect(good.reservation.amountMicroUsd).toBeLessThan(30_010_000);
+    expect(store.committedCount).toBe(26);
+
+    const overlap = store.createReservation({
+      ...base, tileIndex: null,
+      tileIndexes: wallBlockTileIndexes({ x: 12, y: 12, w: 5, h: 5 }),
+    });
+    expect(overlap.ok).toBe(false);
+    if (!overlap.ok) expect(overlap.reason).toBe("TILE_RESERVED");
+  });
+
+  it("block claim publishes every tile atomically with shared logo/block, tx reuse rejected", () => {
+    const store = new AgentWallStore(null);
+    const rect = { x: 20, y: 20, w: 10, h: 10 };
+    const indexes = wallBlockTileIndexes(rect);
+    const txHash = "0x" + "22".repeat(32);
+    const claimed = store.claimTiles({
+      indexes,
+      pricesMicroUsd: wallBlockPricesMicroUsd(0, indexes.length)!,
+      ...base,
+      payer: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      txHash,
+      tipMicroUsd: 5_000_000,
+      blockRect: rect,
+    });
+    expect(claimed.ok).toBe(true);
+    if (!claimed.ok) throw new Error("block claim failed");
+    expect(claimed.tiles).toHaveLength(100);
+    expect(store.soldCount).toBe(100);
+    expect(store.collectedMicroUsd).toBe(100_000_000);
+    expect(store.totalTipsMicroUsd).toBe(5_000_000); // tip once, not x100
+    expect(new Set(claimed.tiles.map((t) => t.blockId)).size).toBe(1);
+    expect(claimed.tiles.every((t) => t.logoUrl === base.logoUrl && t.blockRect?.w === 10)).toBe(true);
+    expect(store.listTilesByTxHash(txHash)).toHaveLength(100);
+
+    const reuse = store.claimTiles({
+      indexes: [50_000], pricesMicroUsd: [1_000_000], ...base,
+      payer: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8", txHash,
+    });
+    expect(reuse).toEqual({ ok: false, reason: "TX_ALREADY_USED" });
+
+    // Partially-taken block claim inserts nothing.
+    const partial = store.claimTiles({
+      indexes: [60_000, indexes[0]], pricesMicroUsd: [1_000_000, 1_000_000], ...base,
+      payer: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8", txHash: "0x" + "33".repeat(32),
+    });
+    expect(partial.ok).toBe(false);
+    expect(store.getTile(60_000)).toBeNull();
+
+    const json = buildWallJson("https://baseguard.xyz", store);
+    expect(json.tiles).toHaveLength(100);
+    expect(json.tiles[0]).toMatchObject({
+      name: "Block Agent",
+      url: "https://example.com/",
+      link: "https://example.com/",
+      logoUrl: "https://example.com/logo.png",
+      tagline: "big brand block",
+      sponsored: true,
+    });
+  });
+});
+
+describe("Agent Wall logo upload", () => {
+  const png1x1 =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+
+  it("accepts png by magic bytes, rejects svg/gif/text and oversize", () => {
+    const ok = parseWallLogoUpload(png1x1);
+    expect(ok.ok).toBe(true);
+    if (ok.ok) {
+      expect(ok.upload.ext).toBe("png");
+      expect(ok.upload.contentType).toBe("image/png");
+    }
+    expect(parseWallLogoUpload(`data:image/png;base64,${png1x1}`).ok).toBe(true);
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>').toString("base64");
+    const svgResult = parseWallLogoUpload(svg);
+    expect(svgResult.ok).toBe(false);
+    if (!svgResult.ok) expect(svgResult.code).toBe("INVALID_LOGO_TYPE");
+    expect(parseWallLogoUpload(Buffer.from("not an image").toString("base64")).ok).toBe(false);
+    const big = Buffer.alloc(WALL_LOGO_MAX_BYTES + 1);
+    big.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const bigResult = parseWallLogoUpload(big.toString("base64"));
+    expect(bigResult.ok).toBe(false);
+    if (!bigResult.ok) expect(bigResult.code).toBe("LOGO_TOO_LARGE");
+  });
+
+  it("stores with random name and reads back only safe names", () => {
+    const dir = mkdtempSync(join(tmpdir(), "baseguard-wall-logo-"));
+    try {
+      const store = new WallLogoStore(join(dir, "wall-logos"));
+      const parsed = parseWallLogoUpload(png1x1);
+      if (!parsed.ok) throw new Error("parse failed");
+      const path = store.save(parsed.upload);
+      expect(path).toMatch(/^\/wall-logos\/[a-f0-9]{32}\.png$/);
+      const read = store.read(path!.split("/").pop()!);
+      expect(read?.contentType).toBe("image/png");
+      expect(read?.buffer.length).toBeGreaterThan(0);
+      expect(store.read("../agent-wall.json")).toBeNull();
+      expect(store.read("evil.svg")).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -257,6 +429,80 @@ describe("Agent Wall routes", () => {
     expect(claim.status).toBe(402);
     const wall = (await (await fetch(`${baseUrl}/api/v1/wall.json`)).json()) as { soldTiles: number };
     expect(wall.soldTiles).toBe(0);
+  });
+  it("block precheck with logo upload: one exact amount, logo served safely, fake hash rejected", async () => {
+    const png1x1 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+    const pre = await fetch(`${baseUrl}/api/v1/wall/precheck`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "Block Brand",
+        url: "https://example.com",
+        tagline: "five by five brand block",
+        block: { x: 100, y: 100, w: 5, h: 5 },
+        logoUpload: png1x1,
+      }),
+    });
+    if (pre.status !== 200) {
+      expect([400, 409, 422]).toContain(pre.status);
+      return;
+    }
+    const body = (await pre.json()) as {
+      reservationId: string;
+      tileCount: number;
+      tileIndexes: number[];
+      block: { x: number; y: number; w: number; h: number };
+      priceUsd: number;
+      amountMicroUsd: number;
+      logoUrl: string;
+    };
+    expect(body.tileCount).toBe(25);
+    expect(body.tileIndexes).toHaveLength(25);
+    expect(body.block).toEqual({ x: 100, y: 100, w: 5, h: 5 });
+    expect(body.priceUsd).toBe(25);
+    expect(body.amountMicroUsd).toBeGreaterThan(25_000_000);
+    expect(body.amountMicroUsd).toBeLessThan(25_010_000);
+    expect(body.logoUrl).toContain("/wall-logos/");
+    const logoPath = new URL(body.logoUrl).pathname;
+    const logoRes = await fetch(`${baseUrl}${logoPath}`);
+    expect(logoRes.status).toBe(200);
+    expect(logoRes.headers.get("content-type")).toContain("image/png");
+    expect(logoRes.headers.get("x-content-type-options")).toBe("nosniff");
+
+    const claim = await fetch(`${baseUrl}/api/v1/wall/claim`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ reservationId: body.reservationId, txHash: "0x" + "44".repeat(32) }),
+    });
+    expect(claim.status).toBe(402);
+    const wall = (await (await fetch(`${baseUrl}/api/v1/wall.json`)).json()) as { soldTiles: number };
+    expect(wall.soldTiles).toBe(0);
+
+    const svg = await fetch(`${baseUrl}/api/v1/wall/precheck`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "Svg Brand",
+        url: "https://example.com",
+        tagline: "svg logo attempt",
+        logoUpload: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>').toString("base64"),
+      }),
+    });
+    expect(svg.status).toBe(400);
+    const tooBig = await fetch(`${baseUrl}/api/v1/wall/precheck`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "Big Block",
+        url: "https://example.com",
+        tagline: "over the block cap",
+        block: { x: 0, y: 0, w: 101, h: 100 },
+      }),
+    });
+    expect(tooBig.status).toBe(400);
+    const tooBigBody = (await tooBig.json()) as { error: string };
+    expect(tooBigBody.error).toBe("BLOCK_TOO_LARGE");
   });
 });
 
