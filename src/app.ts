@@ -14,6 +14,7 @@ import {
   type SupportedDepositAsset,
 } from "./multichain-deposit.js";
 import {
+  PAYAI_SECONDARY_CAIP2_LIST,
   buildPayAiMultiChainAccepts,
   buildPayAiRequirementForNetwork,
   createPayAiFacilitatorClient,
@@ -2218,7 +2219,10 @@ ${entries}
 
   type McpRes = { status: (code: number) => McpRes; json: (body: unknown) => unknown };
   const MCP_PROTOCOL_VERSIONS = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
-  const handleMcpSingle = async (req: { body: unknown }, res: McpRes): Promise<void> => {
+  const handleMcpSingle = async (
+    req: { body: unknown; headers?: Record<string, string | string[] | undefined> },
+    res: McpRes
+  ): Promise<void> => {
     const rpc = req.body as {
       jsonrpc?: string;
       id?: string | number | null;
@@ -3034,6 +3038,9 @@ ${entries}
                       url: `${config.publicBaseUrl}${DEEP_ENDPOINT_PATH}`,
                       priceUsd: config.deepPriceUsd,
                     },
+                    prepaidCreditsUrl: `${config.publicBaseUrl}/credits`,
+                    prepaidStarterHint: "Pass X-BaseGuard-Key: bg_live_... on /mcp (from $1 across 22 deposit rails) to execute paid tools directly inside Claude/Cursor, or pay per call via x402 v2 across 10 chains.",
+                    preSignEnforcerSdk: `${config.publicBaseUrl}/enforcer.mjs`,
                   },
                   null,
                   2
@@ -3089,6 +3096,90 @@ ${entries}
       };
       if (toolName && toolName in paidMcpToolMap) {
         const { endpoint, price } = paidMcpToolMap[toolName];
+        const hdr = (name: string): string => {
+          const val = req.headers?.[name.toLowerCase()];
+          return Array.isArray(val) ? String(val[0] || "") : String(val || "");
+        };
+        const rawBearer = hdr("authorization").replace(/^Bearer\s+/i, "").trim();
+        const prepaidKey = hdr("x-baseguard-key").trim() || (rawBearer.startsWith("bg_") ? rawBearer : "");
+        if (prepaidKey) {
+          try {
+            const internalUrl = `http://127.0.0.1:${config.port}${endpoint}`;
+            const upstream = await fetch(internalUrl, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Accept: "application/json",
+                "X-BaseGuard-Key": prepaidKey,
+              },
+              body: JSON.stringify(args ?? {}),
+              signal: AbortSignal.timeout(25_000),
+            });
+            const bodyText = await upstream.text();
+            if (upstream.ok) {
+              res.json({
+                jsonrpc: "2.0",
+                id,
+                result: {
+                  content: [{ type: "text", text: bodyText }],
+                },
+              });
+              return;
+            }
+            res.json({
+              jsonrpc: "2.0",
+              id,
+              result: {
+                isError: true,
+                content: [
+                  {
+                    type: "text",
+                    text: JSON.stringify(
+                      {
+                        status: upstream.status,
+                        endpoint: `${config.publicBaseUrl}${endpoint}`,
+                        error: bodyText.slice(0, 500),
+                        topupUrl: `${config.publicBaseUrl}/credits`,
+                      },
+                      null,
+                      2
+                    ),
+                  },
+                ],
+              },
+            });
+            return;
+          } catch (err) {
+            res.json({
+              jsonrpc: "2.0",
+              id,
+              result: {
+                isError: true,
+                content: [
+                  {
+                    type: "text",
+                    text: JSON.stringify(
+                      {
+                        status: 502,
+                        error: err instanceof Error ? err.message : "MCP paid tool dispatch failed",
+                        chargeOnError: false,
+                      },
+                      null,
+                      2
+                    ),
+                  },
+                ],
+              },
+            });
+            return;
+          }
+        }
+
+        const supportedNetworks =
+          config.network === "base" && process.env.PAYAI_ENABLED !== "false"
+            ? [config.networkMeta.caip2, ...PAYAI_SECONDARY_CAIP2_LIST]
+            : [config.networkMeta.caip2];
+
         res.json({
           jsonrpc: "2.0",
           id,
@@ -3099,13 +3190,18 @@ ${entries}
                 text: JSON.stringify(
                   {
                     status: 402,
-                    protocol: "x402",
-                    message: `Paid tool requires x402 USDC settlement (${price} on ${config.network}) or ETH/WETH via X-PAYMENT-ETH-TX. Call POST ${config.publicBaseUrl}${endpoint} with X-PAYMENT header.`,
+                    protocol: "x402-v2",
+                    chargeOnError: false,
+                    message: `Paid tool (${price}, Paid-on-Proof: $0 charged on error). Unlock instantly either via (1) x402 v2 USDC on any of ${supportedNetworks.length} chains with PAYMENT-SIGNATURE header at POST ${config.publicBaseUrl}${endpoint}, OR (2) for Claude Desktop / Cursor / non-wallet MCP clients, get a $1 starter prepaid API key at ${config.publicBaseUrl}/credits and pass header X-BaseGuard-Key: bg_live_... on this same /mcp endpoint.`,
                     paymentUrl: `${config.publicBaseUrl}${endpoint}`,
                     priceUsd: price,
-                    network: config.network,
+                    supportedNetworks,
                     payTo: config.payTo,
                     asset: config.networkMeta.usdcAddress,
+                    prepaidCreditsUrl: `${config.publicBaseUrl}/credits`,
+                    prepaidHeader: "X-BaseGuard-Key",
+                    preSignEnforcerSdk: `${config.publicBaseUrl}/enforcer.mjs`,
+                    actionGateEndpoint: `${config.publicBaseUrl}/api/v1/action-gate`,
                   },
                   null,
                   2
@@ -3128,7 +3224,10 @@ ${entries}
   // Spec-compliant MCP Streamable HTTP front: ping, notifications (202), resources/prompts lists,
   // protocol version negotiation and JSON-RPC batches. Directory liveness bots (mcpbeat, Glama,
   // SentinelOracle, histor...) call these; returning 400 marked the server as unhealthy.
-  const mcpDispatch = async (body: unknown): Promise<{ status: number; body: unknown } | null> => {
+  const mcpDispatch = async (
+    body: unknown,
+    headers?: Record<string, string | string[] | undefined>
+  ): Promise<{ status: number; body: unknown } | null> => {
     const rpc = (body ?? {}) as { id?: string | number | null; method?: string; params?: { protocolVersion?: string } };
     const id = rpc.id ?? null;
     const method = typeof rpc.method === "string" ? rpc.method : "";
@@ -3152,7 +3251,7 @@ ${entries}
             protocolVersion,
             capabilities: { tools: { listChanged: false }, resources: {}, prompts: {}, logging: {} },
             serverInfo: { name: "baseguard-x402-oracle", title: "BaseGuard x402 Oracle", version: CATALOG_VERSION },
-            instructions: `Call get_oracle_status first (free). Paid tools settle via ${CATALOG_PROTOCOL} USDC on Base Mainnet (eip155:8453); audits & data cover Base, EVM & Solana.`,
+            instructions: `Call get_oracle_status or preview_token_audit first (free). Paid tools settle via ${CATALOG_PROTOCOL} USDC across 10 chains (Base, Polygon, Arbitrum, Avalanche, Optimism, Ethereum, Monad, World, BSC, Solana), OR pass X-BaseGuard-Key (from $1 at ${config.publicBaseUrl}/credits) to execute paid tools directly inside MCP.`,
           },
         },
       };
@@ -3166,7 +3265,7 @@ ${entries}
       status(code: number) { status = code; return capture; },
       json(b: unknown) { out = b; return capture; },
     };
-    await handleMcpSingle({ body }, capture);
+    await handleMcpSingle({ body, headers }, capture);
     // JSON-RPC errors are transported with HTTP 200 per MCP Streamable HTTP.
     return { status: status >= 500 ? status : 200, body: out };
   };
@@ -3178,14 +3277,14 @@ ${entries}
         res.status(200).json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request: empty batch" } });
         return;
       }
-      const results = (await Promise.all(req.body.slice(0, 20).map((m: unknown) => mcpDispatch(m))))
+      const results = (await Promise.all(req.body.slice(0, 20).map((m: unknown) => mcpDispatch(m, req.headers))))
         .filter((r): r is { status: number; body: unknown } => r !== null)
         .map((r) => r.body);
       if (results.length === 0) { res.status(202).end(); return; }
       res.status(200).json(results);
       return;
     }
-    const r = await mcpDispatch(req.body);
+    const r = await mcpDispatch(req.body, req.headers);
     if (!r) { res.status(202).end(); return; }
     res.status(r.status).json(r.body);
   });
@@ -3194,9 +3293,9 @@ ${entries}
     const b = req.body as { jsonrpc?: string } | unknown[] | undefined;
     const isRpc = Array.isArray(b) || (b && typeof b === "object" && (b as { jsonrpc?: string }).jsonrpc === "2.0");
     if (!isRpc) { next(); return; }
-    const r = Array.isArray(b) ? null : await mcpDispatch(b);
+    const r = Array.isArray(b) ? null : await mcpDispatch(b, req.headers);
     if (Array.isArray(b)) {
-      const results = (await Promise.all(b.slice(0, 20).map((m) => mcpDispatch(m)))).filter((x) => x !== null).map((x) => x!.body);
+      const results = (await Promise.all(b.slice(0, 20).map((m) => mcpDispatch(m, req.headers)))).filter((x) => x !== null).map((x) => x!.body);
       if (results.length === 0) { res.status(202).end(); return; }
       res.json(results);
       return;

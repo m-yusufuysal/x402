@@ -93,6 +93,30 @@ curl -s -X POST https://baseguard.xyz/api/v1/pre-trade-bundle \
 
 </details>
 
+## Pre-Sign Policy Enforcement (Non-Custodial)
+
+Advisory verdicts can be ignored by an LLM. To **hard-block wallet signing** when BaseGuard returns `BLOCK` or `REQUIRE_MANUAL_REVIEW` (or if a receipt is tampered/expired/unreachable), wrap your signer with our zero-dependency, fail-closed ESM enforcer (`GET https://baseguard.xyz/enforcer.mjs`):
+
+```js
+import { createBaseGuardEnforcer } from "https://baseguard.xyz/enforcer.mjs";
+
+const enforcer = createBaseGuardEnforcer({
+  maxUsdPerTx: 500,
+  maxUsdPerDay: 2000,
+  allowedChains: ["base", "arbitrum", "polygon", "ethereum"],
+  apiKey: process.env.BASEGUARD_KEY, // or pass your @x402/fetch via fetchImpl
+});
+
+// Cryptographically verifies Ed25519 signature via /.well-known/jwks.json BEFORE signing.
+// Throws BaseGuardPolicyBlockedError (0 signer calls) if BLOCK, tampered, expired, or cap exceeded.
+await enforcer.guardAction(
+  { actionType: "swap", chain: "base", target: tokenAddress, amountUsd: 100 },
+  () => wallet.sendTransaction(tx),
+);
+```
+
+Compatible with any external pre-sign policy SDK (e.g. Warns, AgentKit, ElizaOS, custom viem signers): every `POST /api/v1/action-gate` response includes a signed `enforcement` contract (`allowSigning`, `expiresAt`, `failClosed: true`, `jwksUrl`).
+
 ## Billing, Webhooks & Referrals
 
 - **Prepaid API Keys (`POST /api/v1/credits/quote` & `/topup`):** Fund via **22 multi-chain deposit rails** across 7 EVM mainnets (`USDC`, `USDT`, `ETH`, `BNB`, `POL`, `AVAX`) + Solana (`USDC` SPL & `SOL`) starting at **`$1` Micro Starter** (`$10` → `+5%`, `$25` → `+10%`, `$50` → `+15%`), verified on-chain with EIP-191 or Solana Ed25519 payer binding. Unlocks `<100ms` latency, automatic repeat-buyer rebates (**Silver 5% / Gold 10% / Whale 15%**), and tiered rate limits up to **30 req/s**.
