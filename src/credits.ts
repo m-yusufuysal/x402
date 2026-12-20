@@ -928,8 +928,10 @@ export async function verifyReferralClaimSignature(input: {
 // and RPC_UNAVAILABLE is returned only after every endpoint fails.
 export const BASE_RPC_FALLBACK_URLS = [
   "https://mainnet.base.org",
+  "https://base.drpc.org",
+  "https://base.meowrpc.com",
+  "https://base-mainnet.public.blastapi.io",
   "https://base-rpc.publicnode.com",
-  "https://base.llamarpc.com",
 ] as const;
 
 export function baseRpcUrls(primary?: string): string[] {
