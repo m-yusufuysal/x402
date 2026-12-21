@@ -226,6 +226,16 @@ function deriveEd25519KeyPair(
     });
     publicKey = createPublicKey(privateKey);
   } else {
+    if (
+      status === "active" &&
+      process.env.NODE_ENV === "production" &&
+      process.env.ALLOW_EPHEMERAL_ATTESTATION_KEY !== "true"
+    ) {
+      throw new Error(
+        "[SECURITY] Refusing to generate an ephemeral Ed25519 attestation key in production. " +
+          "Set BASEGUARD_ATTESTATION_SEED (>= 16 chars) or explicitly opt in with ALLOW_EPHEMERAL_ATTESTATION_KEY=true."
+      );
+    }
     const pair = generateKeyPairSync("ed25519");
     privateKey = pair.privateKey;
     publicKey = pair.publicKey;

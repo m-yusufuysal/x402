@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdir, rename, writeFile as writeFileAsync } from "node:fs/promises";
 import { dirname } from "node:path";
 import { verifyMessage, type Hex } from "viem";
 import {
@@ -293,24 +294,74 @@ export class PrepaidCreditStore {
     }
   }
 
+  private saveInFlight: Promise<void> | null = null;
+  private saveDirty = false;
+  private pendingSerializedState: string | null = null;
+  private saveTempSeq = 0;
+  private lastSaveError: unknown = null;
+
   private save(): void {
     if (!this.persistPath) return;
-    try {
-      mkdirSync(dirname(this.persistPath), { recursive: true });
-      const state: PersistedCreditState = {
-        accounts: Object.fromEntries(this.accounts.entries()),
-        redeemedTxHashes: Array.from(this.redeemedTxHashes.values()),
-      };
-      const tmp = `${this.persistPath}.tmp`;
-      writeFileSync(tmp, JSON.stringify(state, null, 2), "utf8");
-      renameSync(tmp, this.persistPath);
-    } catch (err) {
-      console.error(
-        `[CRITICAL][PrepaidCreditStore] Failed to persist credit state to ${this.persistPath}:`,
-        err
-      );
+    const state: PersistedCreditState = {
+      accounts: Object.fromEntries(this.accounts.entries()),
+      redeemedTxHashes: Array.from(this.redeemedTxHashes.values()),
+    };
+    this.pendingSerializedState = JSON.stringify(state);
+    this.saveDirty = true;
+    this.lastSaveError = null;
+    if (!this.saveInFlight) {
+      this.saveInFlight = this.drainSaveQueue().finally(() => {
+        this.saveInFlight = null;
+      });
+    }
+  }
+
+  private async drainSaveQueue(): Promise<void> {
+    if (!this.persistPath) return;
+    while (this.saveDirty && this.pendingSerializedState !== null) {
+      const snapshot = this.pendingSerializedState;
+      this.saveDirty = false;
+      const target = this.persistPath;
+      const tmp = `${target}.${process.pid}.${++this.saveTempSeq}.tmp`;
+      try {
+        await mkdir(dirname(target), { recursive: true });
+        await writeFileAsync(tmp, snapshot, "utf8");
+        await rename(tmp, target);
+      } catch (err) {
+        this.lastSaveError = err;
+        console.error(
+          `[CRITICAL][PrepaidCreditStore] Failed to persist credit state to ${target}:`,
+          err
+        );
+        if (!this.saveDirty) {
+          this.pendingSerializedState = snapshot;
+        }
+        return;
+      }
+    }
+  }
+
+  /** Wait for all queued coalesced async writes to complete. */
+  async flush(): Promise<void> {
+    while (this.saveInFlight) {
+      await this.saveInFlight;
+    }
+    if (this.lastSaveError) {
+      const err = this.lastSaveError;
+      this.lastSaveError = null;
       throw err;
     }
+  }
+
+  /** Synchronous flush for graceful process shutdown hooks. */
+  flushSync(): void {
+    if (!this.persistPath || !this.saveDirty || this.pendingSerializedState === null) return;
+    const snapshot = this.pendingSerializedState;
+    this.saveDirty = false;
+    const tmp = `${this.persistPath}.${process.pid}.sync.tmp`;
+    mkdirSync(dirname(this.persistPath), { recursive: true });
+    writeFileSync(tmp, snapshot, "utf8");
+    renameSync(tmp, this.persistPath);
   }
 
   isTxRedeemed(txHash: string): boolean {
