@@ -278,6 +278,7 @@ export interface ResolvedSafePublicUrl {
   url: URL;
   address: string;
   family: 4 | 6;
+  addresses?: Array<{ address: string; family: 4 | 6 }>;
 }
 
 export async function resolveSafePublicUrlWithDns(
@@ -292,7 +293,8 @@ export async function resolveSafePublicUrlWithDns(
     if (isPrivateOrReservedIp(host)) {
       throw new SsrfBlockedError("Private, loopback, link-local, or ULA IP addresses are blocked");
     }
-    return { url: parsed, address: host, family: ipFamily === 6 ? 6 : 4 };
+    const fam: 4 | 6 = ipFamily === 6 ? 6 : 4;
+    return { url: parsed, address: host, family: fam, addresses: [{ address: host, family: fam }] };
   }
 
   let records: Array<{ address: string; family: number }>;
@@ -314,11 +316,17 @@ export async function resolveSafePublicUrlWithDns(
     }
   }
 
-  const primary = records[0];
+  // Prefer IPv4 first to avoid IPv6 blackhole stalls on IPv4-only hosts (e.g. GitHub Actions / Railway)
+  const sorted: Array<{ address: string; family: 4 | 6 }> = [
+    ...records.filter((r) => r.family === 4).map((r) => ({ address: r.address, family: 4 as const })),
+    ...records.filter((r) => r.family !== 4).map((r) => ({ address: r.address, family: 6 as const })),
+  ];
+  const primary = sorted[0];
   return {
     url: parsed,
     address: primary.address,
-    family: primary.family === 6 ? 6 : 4,
+    family: primary.family,
+    addresses: sorted,
   };
 }
 
@@ -396,6 +404,9 @@ async function pinnedPublicHttpRequest(
     }
   }
 
+  const pinnedAddresses = resolved.addresses && resolved.addresses.length > 0
+    ? resolved.addresses
+    : [{ address, family }];
   const pinnedLookup = (
     _host: string,
     opts: unknown,
@@ -404,7 +415,7 @@ async function pinnedPublicHttpRequest(
     const callback = typeof opts === "function" ? (opts as (err: null, addr: string, fam: number) => void) : cb;
     if (!callback) return;
     if (opts && typeof opts === "object" && (opts as { all?: boolean }).all) {
-      callback(null, [{ address, family }] as unknown as string, family);
+      callback(null, pinnedAddresses as unknown as string, family);
     } else {
       callback(null, address, family);
     }
@@ -1697,6 +1708,7 @@ export async function runUrlPhishingCheck(params: {
   payer: string | null;
   paymentRail: "x402-usdc" | "eth-tx" | "weth-tx";
   dnsLookup?: DnsLookupFn;
+  fetchImpl?: typeof fetch;
 }) {
   const startedAt = Date.now();
   const safeUrl = await assertSafePublicUrlWithDns(params.url, params.dnsLookup);
@@ -1753,7 +1765,7 @@ export async function runUrlPhishingCheck(params: {
           "User-Agent": "BaseGuard-PhishingShield/1.3",
         },
       },
-      { dnsLookup: params.dnsLookup }
+      { dnsLookup: params.dnsLookup, fetchImpl: params.fetchImpl }
     );
     reachable = true;
     httpStatus = res.status;

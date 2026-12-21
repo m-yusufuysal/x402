@@ -662,6 +662,7 @@ export interface CreateAppOptions {
   paymentLedger?: PaymentLedger;
   dnsLookup?: DnsLookupFn;
   outboundFetch?: typeof fetch;
+  wallScreenFetch?: typeof fetch;
   payAiFacilitator?: PayAiFacilitatorClient;
   payAiEnabled?: boolean;
 }
@@ -3859,6 +3860,7 @@ ${entries}
         payer: null,
         paymentRail: "x402-usdc",
         dnsLookup: options.dnsLookup,
+        fetchImpl: options.wallScreenFetch,
       });
       const hardFindings = check.findings.filter((f) =>
         /DRAINER|SEED_PHRASE|LOOKALIKE|PUNYCODE/.test(f)

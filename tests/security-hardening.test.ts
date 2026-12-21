@@ -139,6 +139,7 @@ describe("admin lockout + payTo surface consistency", () => {
     const { app } = createApp({
       config,
       dnsLookup: async () => [{ address: "93.184.216.34", family: 4 }],
+      wallScreenFetch: async () => new Response("<html><title>Example</title></html>", { status: 200, headers: { "content-type": "text/html" } }),
     } as never);
     server = await new Promise<Server>((resolve) => {
       const s = app.listen(0, "127.0.0.1", () => resolve(s));
