@@ -84,6 +84,15 @@ import {
   verifyReferralClaimSignature,
 } from "./credits.js";
 import {
+  KeylessQuotaStore,
+  buildKeylessExhaustedPayload,
+  buildPaidOnlyKeylessHint,
+  formatKeylessJsonBody,
+  isKeylessAllowlisted,
+  type KeylessConfig,
+  type KeylessQuotaResult,
+} from "./keyless.js";
+import {
   API_CATALOG_CONTENT_TYPE,
   API_CATALOG_PATH,
   buildApiCatalog,
@@ -665,6 +674,7 @@ export interface CreateAppOptions {
   wallScreenFetch?: typeof fetch;
   payAiFacilitator?: PayAiFacilitatorClient;
   payAiEnabled?: boolean;
+  keyless?: Partial<KeylessConfig> | KeylessQuotaStore;
 }
 
 /**
@@ -1106,16 +1116,11 @@ export function createApp(options: CreateAppOptions): {
     return "CAUTION";
   };
 
-  const internalMcpTrialToken = crypto.randomBytes(24).toString("hex");
-  const mcpDailyFreeTrialMap = new Map<string, number>();
-  const MCP_FREE_TRIAL_DAILY_LIMIT = 1;
-  const MCP_FREE_TRIAL_EXCLUDED_TOOLS = new Set([
-    "llm_chat",
-    "mcp_security_eval",
-    "batch_risk_audit",
-    "signed_compliance_certificate",
-    "signed_price_attestation",
-  ]);
+  const keylessStore =
+    options.keyless instanceof KeylessQuotaStore
+      ? options.keyless
+      : new KeylessQuotaStore(options.keyless);
+  const internalKeylessToken = crypto.randomBytes(24).toString("hex");
 
   const matchMarketplaceProxySecret = (
     req: Request
@@ -1126,17 +1131,6 @@ export function createApp(options: CreateAppOptions): {
       const b = Buffer.from(provided, "utf8");
       return a.length === b.length && crypto.timingSafeEqual(a, b);
     };
-
-    const providedInternalTrial = req.header("X-BaseGuard-Internal-Trial")?.trim();
-    const remoteIp = String(req.socket?.remoteAddress || req.ip || "");
-    const isLoopback = remoteIp === "127.0.0.1" || remoteIp === "::1" || remoteIp === "::ffff:127.0.0.1";
-    if (isLoopback && timingSafeMatch(internalMcpTrialToken, providedInternalTrial)) {
-      return {
-        matched: true,
-        rail: "rapidapi-subscription",
-        payer: "mcp-free-trial",
-      };
-    }
 
     const rapidSecret = process.env.RAPIDAPI_PROXY_SECRET?.trim();
     const providedRapidSecret = req.header("X-RapidAPI-Proxy-Secret")?.trim();
@@ -1173,11 +1167,11 @@ export function createApp(options: CreateAppOptions): {
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
     res.setHeader(
       "Access-Control-Allow-Headers",
-      "Content-Type, Authorization, X-API-Key, X-BaseGuard-Key, X-PAYMENT, PAYMENT-SIGNATURE, X-PAYMENT-ETH-TX, Idempotency-Key, X-RapidAPI-Key, X-RapidAPI-Host, X-RapidAPI-Proxy-Secret, X-APIHub-Secret"
+      "Content-Type, Authorization, X-API-Key, X-BaseGuard-Key, X-BaseGuard-Free-Trial, X-PAYMENT, PAYMENT-SIGNATURE, X-PAYMENT-ETH-TX, Idempotency-Key, X-RapidAPI-Key, X-RapidAPI-Host, X-RapidAPI-Proxy-Secret, X-APIHub-Secret"
     );
     res.setHeader(
       "Access-Control-Expose-Headers",
-      "Link, PAYMENT-REQUIRED, X-PAYMENT-REQUIRED, WWW-Authenticate, X-PAYMENT-RESPONSE, PAYMENT-RESPONSE, X-Payment-Verified, X-BaseGuard-Schema-Valid, X-PAYMENT-RAIL, X-Attestation-Signature, X-Attestation-Key-Id, X-Attestation-Payload-Hash, X-Idempotency-Replayed, Idempotency-Key, x-markdown-tokens, Content-Signal, X-RateLimit-Limit, X-RateLimit-Remaining, Retry-After, X-Agent-Card, X-LLMs-Txt, X-x402-Bazaar, X-OpenAPI-Spec, X-Oracle-Latency-Ms, X-Oracle-Cache, X-BaseGuard-Loyalty-Tier, X-BaseGuard-Buyer-Calls, X-BaseGuard-Next-Action, X-BaseGuard-Credits-Remaining-Usd, X-BaseGuard-Rebate-Percent"
+      "Link, PAYMENT-REQUIRED, X-PAYMENT-REQUIRED, WWW-Authenticate, X-PAYMENT-RESPONSE, PAYMENT-RESPONSE, X-Payment-Verified, X-BaseGuard-Schema-Valid, X-PAYMENT-RAIL, X-Attestation-Signature, X-Attestation-Key-Id, X-Attestation-Payload-Hash, X-Idempotency-Replayed, Idempotency-Key, x-markdown-tokens, Content-Signal, X-RateLimit-Limit, X-RateLimit-Remaining, Retry-After, X-Agent-Card, X-LLMs-Txt, X-x402-Bazaar, X-OpenAPI-Spec, X-Oracle-Latency-Ms, X-Oracle-Cache, X-BaseGuard-Loyalty-Tier, X-BaseGuard-Buyer-Calls, X-BaseGuard-Next-Action, X-BaseGuard-Credits-Remaining-Usd, X-BaseGuard-Rebate-Percent, X-BaseGuard-Tier, X-BaseGuard-Quota-Limit, X-BaseGuard-Quota-Remaining, X-BaseGuard-Quota-Reset"
     );
     res.setHeader("X-Agent-Card", `${config.publicBaseUrl}/.well-known/agent-card.json`);
     res.setHeader("X-LLMs-Txt", `${config.publicBaseUrl}/llms.txt`);
@@ -1384,6 +1378,20 @@ export function createApp(options: CreateAppOptions): {
             bodyKeys,
             acceptHeader,
           });
+        } else if (res.statusCode >= 200 && res.statusCode < 300 && res.locals.paymentRail === "KEYLESS_FREE") {
+          metrics.record({
+            timestamp: new Date().toISOString(),
+            type: "FREE_REQUEST",
+            method: req.method,
+            path: req.path,
+            statusCode: res.statusCode,
+            latencyMs,
+            payer: null,
+            amountMicroUsdc: 0,
+            network: config.network,
+            txHash: null,
+            userAgent,
+          });
         } else if (res.statusCode >= 200 && res.statusCode < 300) {
           metrics.record({
             timestamp: new Date().toISOString(),
@@ -1421,6 +1429,7 @@ export function createApp(options: CreateAppOptions): {
             "PREPAID_API_KEY",
             "rapidapi-subscription",
             "apihub-subscription",
+            "KEYLESS_FREE",
           ]);
           const isNonReferralRail = NON_REFERRAL_RAILS.has(paymentRailHeader);
           const isIdempotencyReplay = String(res.getHeader("X-Idempotency-Replayed") || "") === "true";
@@ -2395,7 +2404,12 @@ ${entries}
   type McpRes = { status: (code: number) => McpRes; json: (body: unknown) => unknown };
   const MCP_PROTOCOL_VERSIONS = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
   const handleMcpSingle = async (
-    req: { body: unknown; headers?: Record<string, string | string[] | undefined> },
+    req: {
+      body: unknown;
+      headers?: Record<string, string | string[] | undefined>;
+      clientIp?: string;
+      localPort?: number;
+    },
     res: McpRes
   ): Promise<void> => {
     const rpc = req.body as {
@@ -3277,9 +3291,10 @@ ${entries}
         };
         const rawBearer = hdr("authorization").replace(/^Bearer\s+/i, "").trim();
         const prepaidKey = hdr("x-baseguard-key").trim() || (rawBearer.startsWith("bg_") ? rawBearer : "");
+        const targetPort = req.localPort || config.port;
         if (prepaidKey) {
           try {
-            const internalUrl = `http://127.0.0.1:${config.port}${endpoint}`;
+            const internalUrl = `http://127.0.0.1:${targetPort}${endpoint}`;
             const upstream = await fetch(internalUrl, {
               method: "POST",
               headers: {
@@ -3355,58 +3370,40 @@ ${entries}
             ? [config.networkMeta.caip2, ...PAYAI_SECONDARY_CAIP2_LIST]
             : [config.networkMeta.caip2];
 
-        // Try-before-you-buy: 1 free real call per IP per UTC day on core (non-LLM/low-cost) MCP tools
-        const forwardedFor = resolveTrustedClientIp(req);
-        const utcDay = new Date().toISOString().slice(0, 10);
-        const trialKey = `${utcDay}:${analyticsStore.hashIp(forwardedFor)}`;
-        const usedToday = mcpDailyFreeTrialMap.get(trialKey) ?? 0;
-        const eligibleForFreeTrial =
-          !MCP_FREE_TRIAL_EXCLUDED_TOOLS.has(toolName) &&
-          usedToday < MCP_FREE_TRIAL_DAILY_LIMIT &&
-          process.env.NODE_ENV !== "test" &&
-          !process.env.VITEST;
-
-        if (eligibleForFreeTrial) {
+        // Keyless Free Tier on Remote MCP: allowlisted 5 core starter tools share the same per-IP quota
+        if (keylessStore.config.enabled && isKeylessAllowlisted(endpoint)) {
+          const mcpClientIp = req.clientIp || resolveTrustedClientIp(req);
           try {
-            const internalUrl = `http://127.0.0.1:${config.port}${endpoint}`;
-            const trialRes = await fetch(internalUrl, {
+            const internalUrl = `http://127.0.0.1:${targetPort}${endpoint}`;
+            const keylessRes = await fetch(internalUrl, {
               method: "POST",
               headers: {
                 "Content-Type": "application/json",
                 Accept: "application/json",
-                "X-BaseGuard-Internal-Trial": internalMcpTrialToken,
+                "X-BaseGuard-Internal-Keyless-Token": internalKeylessToken,
+                "X-BaseGuard-Internal-Keyless-Ip": mcpClientIp,
               },
               body: JSON.stringify(args ?? {}),
               signal: AbortSignal.timeout(20_000),
             });
-            const rawText = await trialRes.text();
-            if (trialRes.ok) {
-              if (mcpDailyFreeTrialMap.size > 20_000) mcpDailyFreeTrialMap.clear();
-              mcpDailyFreeTrialMap.set(trialKey, usedToday + 1);
-              let enrichedText = rawText;
-              try {
-                const parsedBody = JSON.parse(rawText) as Record<string, unknown>;
-                enrichedText = JSON.stringify(
-                  {
-                    ...parsedBody,
-                    _mcpFreeTrial: {
-                      used: usedToday + 1,
-                      dailyLimit: MCP_FREE_TRIAL_DAILY_LIMIT,
-                      remainingToday: Math.max(0, MCP_FREE_TRIAL_DAILY_LIMIT - (usedToday + 1)),
-                      unlockNextCalls: `1/1 daily free MCP trial used. Unlock unlimited calls from $1 at ${config.publicBaseUrl}/credits (header X-BaseGuard-Key: bg_live_...) or pay per call via x402 v2 across ${supportedNetworks.length} chains.`,
-                    },
-                  },
-                  null,
-                  2
-                );
-              } catch {
-                // keep rawText
-              }
+            const rawText = await keylessRes.text();
+            if (keylessRes.ok || keylessRes.status === 429 || keylessRes.status === 402) {
               res.json({
                 jsonrpc: "2.0",
                 id,
                 result: {
-                  content: [{ type: "text", text: enrichedText }],
+                  content: [{ type: "text", text: rawText }],
+                },
+              });
+              return;
+            }
+            if (keylessRes.status >= 400 && keylessRes.status < 500) {
+              res.json({
+                jsonrpc: "2.0",
+                id,
+                result: {
+                  isError: true,
+                  content: [{ type: "text", text: rawText.slice(0, 800) }],
                 },
               });
               return;
@@ -3428,11 +3425,7 @@ ${entries}
                     status: 402,
                     protocol: "x402-v2",
                     chargeOnError: false,
-                    dailyFreeTrialUsed: usedToday >= MCP_FREE_TRIAL_DAILY_LIMIT,
-                    message:
-                      usedToday >= MCP_FREE_TRIAL_DAILY_LIMIT
-                        ? `Daily free MCP trial (1/1) used. Unlock unlimited calls (${price}, Paid-on-Proof: $0 charged on error) via (1) $1 starter prepaid key at ${config.publicBaseUrl}/credits (pass header X-BaseGuard-Key: bg_live_... on /mcp), OR (2) x402 v2 USDC on any of ${supportedNetworks.length} chains at POST ${config.publicBaseUrl}${endpoint}.`
-                        : `Paid tool (${price}, Paid-on-Proof: $0 charged on error). Unlock instantly either via (1) x402 v2 USDC on any of ${supportedNetworks.length} chains with PAYMENT-SIGNATURE header at POST ${config.publicBaseUrl}${endpoint}, OR (2) for Claude Desktop / Cursor / non-wallet MCP clients, get a $1 starter prepaid API key at ${config.publicBaseUrl}/credits and pass header X-BaseGuard-Key: bg_live_... on this same /mcp endpoint.`,
+                    message: `Paid tool (${price}, Paid-on-Proof: $0 charged on error). Unlock instantly either via (1) x402 v2 USDC on any of ${supportedNetworks.length} chains with PAYMENT-SIGNATURE header at POST ${config.publicBaseUrl}${endpoint}, OR (2) for Claude Desktop / Cursor / non-wallet MCP clients, get a $1 starter prepaid API key at ${config.publicBaseUrl}/credits and pass header X-BaseGuard-Key: bg_live_... on this same /mcp endpoint.`,
                     paymentUrl: `${config.publicBaseUrl}${endpoint}`,
                     priceUsd: price,
                     supportedNetworks,
@@ -3442,6 +3435,9 @@ ${entries}
                     prepaidHeader: "X-BaseGuard-Key",
                     preSignEnforcerSdk: `${config.publicBaseUrl}/enforcer.mjs`,
                     actionGateEndpoint: `${config.publicBaseUrl}/api/v1/action-gate`,
+                    ...(keylessStore.config.enabled
+                      ? { keylessStarterTier: buildPaidOnlyKeylessHint(config.publicBaseUrl) }
+                      : {}),
                   },
                   null,
                   2
@@ -3466,7 +3462,9 @@ ${entries}
   // SentinelOracle, histor...) call these; returning 400 marked the server as unhealthy.
   const mcpDispatch = async (
     body: unknown,
-    headers?: Record<string, string | string[] | undefined>
+    headers?: Record<string, string | string[] | undefined>,
+    clientIp?: string,
+    localPort?: number
   ): Promise<{ status: number; body: unknown } | null> => {
     const rpc = (body ?? {}) as { id?: string | number | null; method?: string; params?: { protocolVersion?: string } };
     const id = rpc.id ?? null;
@@ -3491,7 +3489,7 @@ ${entries}
             protocolVersion,
             capabilities: { tools: { listChanged: false }, resources: {}, prompts: {}, logging: {} },
             serverInfo: { name: "baseguard-x402-oracle", title: "BaseGuard x402 Oracle", version: CATALOG_VERSION },
-            instructions: `Includes 1 free live trial call/day on core security & market tools! Call get_oracle_status or any core audit tool to try it live. For unlimited calls, pass X-BaseGuard-Key (from $1 at ${config.publicBaseUrl}/credits) or settle via ${CATALOG_PROTOCOL} USDC across 10 chains.`,
+            instructions: `Free keyless starter tier: ${keylessStore.config.dailyLimit} requests/day (${keylessStore.config.burstPerMin}/min burst) on 5 core risk/price tools (live_token_price, audit_token_risk, solana_token_audit, url_phishing_check, quick_vet) — no API key or wallet needed to evaluate. For all 68 endpoints & Ed25519 signed receipts, pass X-BaseGuard-Key (from $1 at ${config.publicBaseUrl}/credits) or settle via ${CATALOG_PROTOCOL} USDC across 10 chains.`,
           },
         },
       };
@@ -3505,26 +3503,33 @@ ${entries}
       status(code: number) { status = code; return capture; },
       json(b: unknown) { out = b; return capture; },
     };
-    await handleMcpSingle({ body, headers }, capture);
+    await handleMcpSingle({ body, headers, clientIp, localPort }, capture);
     // JSON-RPC errors are transported with HTTP 200 per MCP Streamable HTTP.
     return { status: status >= 500 ? status : 200, body: out };
   };
 
+  const extractMcpClientIp = (req: Request): string => {
+    const cfIp = req.header("cf-ray") ? req.header("cf-connecting-ip")?.trim() : undefined;
+    return cfIp || req.ip || req.socket.remoteAddress || "unknown";
+  };
+
   app.post("/mcp", async (req: Request, res: Response) => {
     res.setHeader("MCP-Protocol-Version", String(req.header("mcp-protocol-version") || "2025-06-18"));
+    const mcpIp = extractMcpClientIp(req);
+    const localPort = req.socket?.localPort || config.port;
     if (Array.isArray(req.body)) {
       if (req.body.length === 0) {
         res.status(200).json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request: empty batch" } });
         return;
       }
-      const results = (await Promise.all(req.body.slice(0, 20).map((m: unknown) => mcpDispatch(m, req.headers))))
+      const results = (await Promise.all(req.body.slice(0, 20).map((m: unknown) => mcpDispatch(m, req.headers, mcpIp, localPort))))
         .filter((r): r is { status: number; body: unknown } => r !== null)
         .map((r) => r.body);
       if (results.length === 0) { res.status(202).end(); return; }
       res.status(200).json(results);
       return;
     }
-    const r = await mcpDispatch(req.body, req.headers);
+    const r = await mcpDispatch(req.body, req.headers, mcpIp, localPort);
     if (!r) { res.status(202).end(); return; }
     res.status(r.status).json(r.body);
   });
@@ -3533,9 +3538,11 @@ ${entries}
     const b = req.body as { jsonrpc?: string } | unknown[] | undefined;
     const isRpc = Array.isArray(b) || (b && typeof b === "object" && (b as { jsonrpc?: string }).jsonrpc === "2.0");
     if (!isRpc) { next(); return; }
-    const r = Array.isArray(b) ? null : await mcpDispatch(b, req.headers);
+    const mcpIp = extractMcpClientIp(req);
+    const localPort = req.socket?.localPort || config.port;
+    const r = Array.isArray(b) ? null : await mcpDispatch(b, req.headers, mcpIp, localPort);
     if (Array.isArray(b)) {
-      const results = (await Promise.all(b.slice(0, 20).map((m) => mcpDispatch(m, req.headers)))).filter((x) => x !== null).map((x) => x!.body);
+      const results = (await Promise.all(b.slice(0, 20).map((m) => mcpDispatch(m, req.headers, mcpIp, localPort)))).filter((x) => x !== null).map((x) => x!.body);
       if (results.length === 0) { res.status(202).end(); return; }
       res.json(results);
       return;
@@ -7188,6 +7195,90 @@ ${entries}
       }
     }
 
+    // Keyless Free Tier: strictly allowlisted 5 low-cost starter endpoints for unauthenticated callers.
+    // Requests carrying ANY API key, Bearer auth, or payment header NEVER fall into the keyless tier.
+    const hasAnyAuthOrPaymentHeader = Boolean(
+      prepaidApiKey ||
+        req.header("x-api-key")?.trim() ||
+        req.header("x-baseguard-key")?.trim() ||
+        req.header("authorization")?.trim() ||
+        ethTxHeader ||
+        req.header("PAYMENT-SIGNATURE")?.trim() ||
+        req.header("X-PAYMENT")?.trim()
+    );
+
+    if (!hasAnyAuthOrPaymentHeader && keylessStore.config.enabled) {
+      // Resolve whether this request explicitly opted into the keyless free tier:
+      // - Remote MCP (/mcp) loopback forwarding activates keyless automatically for the 5 starter tools.
+      // - Direct HTTP callers must pass "X-BaseGuard-Free-Trial: 1" (or "true") so default unauthenticated
+      //   probes from x402scan, Coinbase Bazaar, PayAI, and x402-fetch ALWAYS receive HTTP 402 Payment Required.
+      const remoteAddr = String(req.socket?.remoteAddress || req.ip || "");
+      const isLoopbackReq =
+        remoteAddr === "127.0.0.1" || remoteAddr === "::1" || remoteAddr === "::ffff:127.0.0.1";
+      const providedInternalKeylessToken = req.header("X-BaseGuard-Internal-Keyless-Token")?.trim();
+      let isValidInternalMcpKeyless = false;
+      if (isLoopbackReq && providedInternalKeylessToken) {
+        const a = Buffer.from(internalKeylessToken, "utf8");
+        const b = Buffer.from(providedInternalKeylessToken, "utf8");
+        isValidInternalMcpKeyless = a.length === b.length && crypto.timingSafeEqual(a, b);
+      }
+      const rawFreeTrialHdr = req.header("X-BaseGuard-Free-Trial")?.trim().toLowerCase();
+      const optedIntoHttpFreeTrial = rawFreeTrialHdr === "1" || rawFreeTrialHdr === "true";
+
+      if (isKeylessAllowlisted(normalizedPath) && (isValidInternalMcpKeyless || optedIntoHttpFreeTrial)) {
+        const keylessClientIp =
+          (isValidInternalMcpKeyless ? req.header("X-BaseGuard-Internal-Keyless-Ip")?.trim() : undefined) ||
+          resolveTrustedClientIp(req);
+
+        const quota = keylessStore.consume(keylessClientIp, normalizedPath);
+        res.setHeader("X-BaseGuard-Tier", "keyless");
+        res.setHeader("X-BaseGuard-Quota-Limit", String(quota.limit));
+        res.setHeader("X-BaseGuard-Quota-Remaining", String(quota.remaining));
+        res.setHeader("X-BaseGuard-Quota-Reset", quota.resetAt);
+
+        if (quota.allowed) {
+          res.locals.paymentRail = "KEYLESS_FREE";
+          res.locals.keylessQuota = quota;
+          const origKeylessJson = res.json.bind(res);
+          res.json = ((body: unknown) => {
+            if (res.statusCode >= 200 && res.statusCode < 300) {
+              res.setHeader("X-PAYMENT-RAIL", "KEYLESS_FREE");
+              return origKeylessJson(formatKeylessJsonBody(body, quota, config.publicBaseUrl));
+            }
+            return origKeylessJson(body);
+          }) as Response["json"];
+          next();
+          return;
+        }
+
+        if (quota.reason === "burst_limit_exceeded") {
+          res.setHeader("Retry-After", String(quota.retryAfterSec));
+          res.status(429).json({
+            error: "KEYLESS_BURST_LIMIT_EXCEEDED",
+            message: `Keyless free tier burst limit (${keylessStore.config.burstPerMin} requests/min) exceeded. Retry in ${quota.retryAfterSec}s or upgrade for <100ms unlimited access.`,
+            retryAfterSec: quota.retryAfterSec,
+            keylessQuota: {
+              tier: "keyless_free",
+              remaining: quota.remaining,
+              limit: quota.limit,
+              resetAt: quota.resetAt,
+              burstPerMin: keylessStore.config.burstPerMin,
+            },
+            agentUpgradeHint: `Fund a prepaid API key from $1 at ${config.publicBaseUrl}/credits (header X-API-Key: bg_live_...) or pay per call via x402 USDC at ${config.publicBaseUrl} to bypass keyless rate limits and unlock all 68 endpoints + Ed25519 signed receipts.`,
+          });
+          return;
+        }
+
+        if (quota.reason === "daily_limit_exceeded") {
+          // Fall through to x402Middleware so HTTP 402 keeps full x402 payment requirements intact
+          res.locals.keylessExhausted = quota;
+        }
+      } else {
+        // Standard unauthenticated HTTP call (or paid-only endpoint): keep HTTP 402 intact and attach starter hint
+        res.locals.keylessPaidOnlyHint = true;
+      }
+    }
+
     // Mirror X-PAYMENT-RESPONSE -> canonical x402 v2 PAYMENT-RESPONSE + X-Payment-Verified: true on settled 200 OK
     const origSetHeader = res.setHeader.bind(res);
     res.setHeader = ((name: string, value: number | string | readonly string[]) => {
@@ -7776,10 +7867,17 @@ ${entries}
               extra: opt.extra,
             })),
           ];
+          const keylessExhausted = res.locals.keylessExhausted as KeylessQuotaResult | undefined;
+          const keylessExtra = keylessExhausted
+            ? buildKeylessExhaustedPayload(keylessExhausted, config.publicBaseUrl)
+            : res.locals.keylessPaidOnlyHint
+              ? { keylessStarterTier: buildPaidOnlyKeylessHint(config.publicBaseUrl) }
+              : {};
           return originalJson({
             ...b,
             accepts: bodyAccepts,
             chargeOnError: false,
+            ...keylessExtra,
             howToCall: {
               method: "POST",
               url: `${config.publicBaseUrl}${normalizedPath}`,
@@ -7799,9 +7897,16 @@ ${entries}
             alternativePaymentRails: buildAlternativePaymentRails(tierPriceUsd),
           });
         }
+        const keylessExhaustedFallback = res.locals.keylessExhausted as KeylessQuotaResult | undefined;
+        const keylessExtraFallback = keylessExhaustedFallback
+          ? buildKeylessExhaustedPayload(keylessExhaustedFallback, config.publicBaseUrl)
+          : res.locals.keylessPaidOnlyHint
+            ? { keylessStarterTier: buildPaidOnlyKeylessHint(config.publicBaseUrl) }
+            : {};
         return originalJson({
           ...b,
           chargeOnError: false,
+          ...keylessExtraFallback,
           alternativePaymentRails: buildAlternativePaymentRails(tierPriceUsd),
         });
       }

@@ -185,6 +185,20 @@ export function buildAgentCard(config: AppConfig) {
     documentationUrl: `${config.publicBaseUrl}/llms.txt`,
     active: true,
     x402Support: true,
+    keylessStarterTier: {
+      enabled: process.env.KEYLESS_ENABLED?.trim().toLowerCase() !== "false",
+      dailyLimit: Number.parseInt(process.env.KEYLESS_DAILY_LIMIT || "10", 10) || 10,
+      burstPerMin: Number.parseInt(process.env.KEYLESS_BURST_PER_MIN || "2", 10) || 2,
+      httpOptInHeader: "X-BaseGuard-Free-Trial: 1",
+      endpoints: [
+        "/api/v1/live-token-price",
+        "/api/v1/token-risk-audit",
+        "/api/v1/solana-token-audit",
+        "/api/v1/url-phishing-check",
+        "/api/v1/quick-vet",
+      ],
+      note: "Free keyless starter tier: 10 requests/day on 5 core risk/price endpoints — automatic on Remote MCP (/mcp), or pass header X-BaseGuard-Free-Trial: 1 on HTTP (default HTTP calls stay x402 HTTP 402). Paid calls unlock all 68 endpoints and Ed25519 signed receipts.",
+    },
     payment: {
       protocol: "x402",
       version: 2,
@@ -1607,6 +1621,8 @@ export function buildBazaarManifest(config: AppConfig) {
 
 export function buildLlmsTxt(config: AppConfig): string {
   return `# ${config.agentName} (v${config.agentVersion})
+
+> **Free keyless starter tier:** 10 requests/day (2/min burst) on 5 core risk/price endpoints (\`/api/v1/live-token-price\`, \`/api/v1/token-risk-audit\`, \`/api/v1/solana-token-audit\`, \`/api/v1/url-phishing-check\`, \`/api/v1/quick-vet\`) — automatic on Remote MCP (\`${config.publicBaseUrl}/mcp\`), or pass header \`X-BaseGuard-Free-Trial: 1\` on HTTP (standard HTTP calls remain x402 \`402\`-compliant). Paid calls unlock all 68 endpoints, Ed25519 signed receipts, and <100ms latency.
 
 > Pay-per-call agent services — LLM chat, deep research with citations, live web search, structured scraping and market data — plus token risk, honeypot and verification checks with signed evidence across 9 EVM mainnets and Solana.
 > **${CATALOG_PAID_ENDPOINT_COUNT} pay-per-call x402 APIs and ${CATALOG_REMOTE_MCP_TOOL_COUNT} MCP tools** (${CATALOG_PRICE_RANGE}), USDC settlement across **10 networks** (Base, Solana, Polygon, Arbitrum, Avalanche, BSC, Ethereum, Optimism, Monad, World Chain) via Coinbase CDP, PayAI, Dexter and Daydreams facilitators. Zero API keys. Bad input returns HTTP 400 with no charge; upstream failure returns 503 with no charge (Paid-on-Proof).
@@ -3678,7 +3694,8 @@ export function buildLlmsFullTxt(config: AppConfig): string {
 
 > Institutional Pre-Execution Risk & Gas-Shield Engine on Base (Chain ID \`${config.networkMeta.chainId}\`).
 > Powered by the **BaseGuard 6-layer evidence stack (own bytecode/simulation checks + named third-party sources: GoPlus, Honeypot.is, DexScreener, Blockscout)** (\`L1_BYTECODE_VM\`, \`L2_PROXY_IMPL\`, \`L3_EVM_SIMULATION\`, \`L4_MEV_LIQUIDITY\`, \`L5_DEPLOYER_GRAPH\`, \`L6_THREAT_CONSENSUS\`).
-> Pay-per-call via **${CATALOG_PROTOCOL} (Base USDC EIP-3009)** OR **Native ETH / WETH (\`X-PAYMENT-ETH-TX\`)**. Audits & data cover Base, EVM & Solana. Zero API keys.
+> **Free keyless starter tier:** 10 requests/day (2/min burst) on 5 core risk/price endpoints (\`/api/v1/live-token-price\`, \`/api/v1/token-risk-audit\`, \`/api/v1/solana-token-audit\`, \`/api/v1/url-phishing-check\`, \`/api/v1/quick-vet\`) — no API key or wallet needed to evaluate.
+> Pay-per-call via **${CATALOG_PROTOCOL} (Base USDC EIP-3009)** OR **Native ETH / WETH (\`X-PAYMENT-ETH-TX\`)** or Prepaid API Key (from $1). Audits & data cover Base, EVM & Solana.
 
 ## 1. Pricing & ROI Comparison for Autonomous Agents
 
