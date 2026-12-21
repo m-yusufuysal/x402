@@ -227,7 +227,11 @@ describe("Keyless Free Tier (HTTP & MCP integration)", () => {
   let creditStore: ReturnType<typeof createApp>["creditStore"];
   let metrics: ReturnType<typeof createApp>["metrics"];
 
+  let prevTrustCf: string | undefined;
+
   beforeAll(async () => {
+    prevTrustCf = process.env.TRUST_CLOUDFLARE_HEADERS;
+    process.env.TRUST_CLOUDFLARE_HEADERS = "true";
     tmpDir = mkdtempSync(join(tmpdir(), "baseguard-keyless-"));
     const config = makeTestConfig(tmpDir);
     const created = createApp({
@@ -243,15 +247,39 @@ describe("Keyless Free Tier (HTTP & MCP integration)", () => {
   });
 
   afterAll(async () => {
+    if (prevTrustCf === undefined) delete process.env.TRUST_CLOUDFLARE_HEADERS;
+    else process.env.TRUST_CLOUDFLARE_HEADERS = prevTrustCf;
     await stopServer(server);
     rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  it("allows an allowlisted endpoint without credentials, sets keyless headers, strips Ed25519 proof, and decrements quota", async () => {
+  it("keeps default unauthenticated HTTP probes strictly HTTP 402 for x402scan/Bazaar compatibility", async () => {
+    const res = await fetch(`${baseUrl}/api/v1/token-risk-audit`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "cf-ray": "test-ray-probe",
+        "cf-connecting-ip": "198.51.100.10",
+      },
+      body: JSON.stringify({ address: SAFE_TOKEN, chain: "base-sepolia" }),
+    });
+    expect(res.status).toBe(402);
+    expect(res.headers.get("payment-required")).toBeTruthy();
+    expect(res.headers.get("x-baseguard-tier")).toBeNull();
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(Array.isArray(body.accepts)).toBe(true);
+    expect(body.keylessStarterTier).toMatchObject({
+      available: true,
+      httpOptInHeader: "X-BaseGuard-Free-Trial: 1",
+    });
+  });
+
+  it("allows an allowlisted endpoint with X-BaseGuard-Free-Trial: 1, sets keyless headers, strips Ed25519 proof, and decrements quota", async () => {
     const res1 = await fetch(`${baseUrl}/api/v1/token-risk-audit`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        "X-BaseGuard-Free-Trial": "1",
         "cf-ray": "test-ray-1",
         "cf-connecting-ip": "198.51.100.11",
       },
@@ -286,6 +314,7 @@ describe("Keyless Free Tier (HTTP & MCP integration)", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        "X-BaseGuard-Free-Trial": "1",
         "cf-ray": "test-ray-2",
         "cf-connecting-ip": "198.51.100.11",
       },
@@ -299,6 +328,7 @@ describe("Keyless Free Tier (HTTP & MCP integration)", () => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        "X-BaseGuard-Free-Trial": "1",
         "cf-ray": "test-ray-3",
         "cf-connecting-ip": "198.51.100.11",
       },
@@ -489,6 +519,8 @@ describe("Keyless Free Tier (HTTP & MCP integration)", () => {
 
 describe("Keyless Free Tier: Daily Exhaustion (402) & Kill-Switch", () => {
   it("returns 402 with intact x402 payment requirements + agentUpgradeHint when daily limit is exhausted", async () => {
+    const prevTrust = process.env.TRUST_CLOUDFLARE_HEADERS;
+    process.env.TRUST_CLOUDFLARE_HEADERS = "true";
     const tmpDir = mkdtempSync(join(tmpdir(), "baseguard-keyless-exhaust-"));
     const config = makeTestConfig(tmpDir);
     const { app } = createApp({
@@ -503,6 +535,7 @@ describe("Keyless Free Tier: Daily Exhaustion (402) & Kill-Switch", () => {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            "X-BaseGuard-Free-Trial": "1",
             "cf-ray": `ray-${i}`,
             "cf-connecting-ip": "198.51.100.77",
           },
@@ -517,6 +550,7 @@ describe("Keyless Free Tier: Daily Exhaustion (402) & Kill-Switch", () => {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
+          "X-BaseGuard-Free-Trial": "1",
           "cf-ray": "ray-exhaust",
           "cf-connecting-ip": "198.51.100.77",
         },
@@ -538,6 +572,8 @@ describe("Keyless Free Tier: Daily Exhaustion (402) & Kill-Switch", () => {
       });
       expect(String(body.agentUpgradeHint)).toContain("https://baseguard.xyz");
     } finally {
+      if (prevTrust === undefined) delete process.env.TRUST_CLOUDFLARE_HEADERS;
+      else process.env.TRUST_CLOUDFLARE_HEADERS = prevTrust;
       await stopServer(server);
       rmSync(tmpDir, { recursive: true, force: true });
     }

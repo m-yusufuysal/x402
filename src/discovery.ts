@@ -189,6 +189,7 @@ export function buildAgentCard(config: AppConfig) {
       enabled: process.env.KEYLESS_ENABLED?.trim().toLowerCase() !== "false",
       dailyLimit: Number.parseInt(process.env.KEYLESS_DAILY_LIMIT || "10", 10) || 10,
       burstPerMin: Number.parseInt(process.env.KEYLESS_BURST_PER_MIN || "2", 10) || 2,
+      httpOptInHeader: "X-BaseGuard-Free-Trial: 1",
       endpoints: [
         "/api/v1/live-token-price",
         "/api/v1/token-risk-audit",
@@ -196,7 +197,7 @@ export function buildAgentCard(config: AppConfig) {
         "/api/v1/url-phishing-check",
         "/api/v1/quick-vet",
       ],
-      note: "Free keyless starter tier: 10 requests/day on 5 core risk/price endpoints — no API key or wallet needed to evaluate. Paid calls unlock all 68 endpoints and Ed25519 signed receipts.",
+      note: "Free keyless starter tier: 10 requests/day on 5 core risk/price endpoints — automatic on Remote MCP (/mcp), or pass header X-BaseGuard-Free-Trial: 1 on HTTP (default HTTP calls stay x402 HTTP 402). Paid calls unlock all 68 endpoints and Ed25519 signed receipts.",
     },
     payment: {
       protocol: "x402",
@@ -1621,7 +1622,7 @@ export function buildBazaarManifest(config: AppConfig) {
 export function buildLlmsTxt(config: AppConfig): string {
   return `# ${config.agentName} (v${config.agentVersion})
 
-> **Free keyless starter tier:** 10 requests/day (2/min burst) on 5 core risk/price endpoints (\`/api/v1/live-token-price\`, \`/api/v1/token-risk-audit\`, \`/api/v1/solana-token-audit\`, \`/api/v1/url-phishing-check\`, \`/api/v1/quick-vet\`) — no API key or wallet needed to evaluate (also works directly over Remote MCP at \`${config.publicBaseUrl}/mcp\`). Paid calls unlock all 68 endpoints, Ed25519 signed receipts, and <100ms latency.
+> **Free keyless starter tier:** 10 requests/day (2/min burst) on 5 core risk/price endpoints (\`/api/v1/live-token-price\`, \`/api/v1/token-risk-audit\`, \`/api/v1/solana-token-audit\`, \`/api/v1/url-phishing-check\`, \`/api/v1/quick-vet\`) — automatic on Remote MCP (\`${config.publicBaseUrl}/mcp\`), or pass header \`X-BaseGuard-Free-Trial: 1\` on HTTP (standard HTTP calls remain x402 \`402\`-compliant). Paid calls unlock all 68 endpoints, Ed25519 signed receipts, and <100ms latency.
 
 > Pay-per-call agent services — LLM chat, deep research with citations, live web search, structured scraping and market data — plus token risk, honeypot and verification checks with signed evidence across 9 EVM mainnets and Solana.
 > **${CATALOG_PAID_ENDPOINT_COUNT} pay-per-call x402 APIs and ${CATALOG_REMOTE_MCP_TOOL_COUNT} MCP tools** (${CATALOG_PRICE_RANGE}), USDC settlement across **10 networks** (Base, Solana, Polygon, Arbitrum, Avalanche, BSC, Ethereum, Optimism, Monad, World Chain) via Coinbase CDP, PayAI, Dexter and Daydreams facilitators. Zero API keys. Bad input returns HTTP 400 with no charge; upstream failure returns 503 with no charge (Paid-on-Proof).

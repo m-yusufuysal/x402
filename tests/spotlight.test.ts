@@ -194,6 +194,7 @@ describe("Spotlight HTTP (mock Base RPC)", () => {
       dataDir: tempDir,
       outboundFetch: mockRpc,
       dnsLookup: async () => [{ address: "93.184.216.34", family: 4 }],
+      wallScreenFetch: async () => new Response("<html><title>Example</title></html>", { status: 200, headers: { "content-type": "text/html" } }),
     });
     server = await new Promise<Server>((resolve) => {
       const s = app.listen(0, "127.0.0.1", () => resolve(s));
@@ -226,7 +227,7 @@ describe("Spotlight HTTP (mock Base RPC)", () => {
 
     const llms = await (await fetch(`${baseUrl}/llms.txt`)).text();
     expect(llms).toContain("Sponsored Spotlight");
-    expect(llms).toContain("66 pay-per-call x402 APIs");
+    expect(llms).toContain("68 pay-per-call x402 APIs");
     expect(llms.indexOf("Sponsored Spotlight")).toBeLessThan(llms.indexOf("Paid Agent Services"));
   });
 

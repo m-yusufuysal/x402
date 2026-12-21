@@ -92,7 +92,7 @@ describe("/verify and /spec pages (site shell)", () => {
     expect(html).toContain("$79");
     expect(html).toContain("x402-receipt-v1");
     expect(html).toContain("NOT_MEASURED");
-    expect(html).toContain("59");
+    expect(html).toContain("68");
     expect(html).toContain("42");
   });
 });

@@ -112,7 +112,7 @@ describe("wall page English + XSS escaping", () => {
       usdcAddress: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
       store,
     });
-    expect(html).toContain("Choose logo file");
+    expect(html).toContain("Choose file");
     expect(html).toContain("No file chosen");
     expect(html).not.toContain("<script>alert(1)</script>");
     expect(html).not.toContain("<img src=x onerror");
@@ -140,6 +140,7 @@ describe("admin lockout + payTo surface consistency", () => {
       config,
       keyless: { enabled: false },
       dnsLookup: async () => [{ address: "93.184.216.34", family: 4 }],
+      wallScreenFetch: async () => new Response("<html><title>Example</title></html>", { status: 200, headers: { "content-type": "text/html" } }),
     } as never);
     server = await new Promise<Server>((resolve) => {
       const s = app.listen(0, "127.0.0.1", () => resolve(s));
@@ -162,7 +163,7 @@ describe("admin lockout + payTo surface consistency", () => {
     expect(llms).not.toMatch(/payTo[^\n]*0x(?!aE4B6B1CbDAe767D27d2C5D906FF578f60b584D5)[0-9a-fA-F]{40}/);
     const wall = await (await fetch(`${baseUrl}/wall`)).text();
     expect(wall).toContain(PINNED_EVM_PAY_TO);
-    expect(wall).toContain("Choose logo file");
+    expect(wall).toContain("Choose file");
     const pre = await fetch(`${baseUrl}/api/v1/wall/precheck`, {
       method: "POST",
       headers: { "content-type": "application/json" },

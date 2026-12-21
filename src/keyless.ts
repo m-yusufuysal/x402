@@ -356,6 +356,7 @@ export function buildKeylessExhaustedPayload(
 
 export function buildPaidOnlyKeylessHint(publicBaseUrl: string): {
   available: true;
+  httpOptInHeader: string;
   dailyLimitNote: string;
   starterEndpoints: readonly string[];
   starterUrls: string[];
@@ -364,9 +365,10 @@ export function buildPaidOnlyKeylessHint(publicBaseUrl: string): {
   const base = publicBaseUrl.replace(/\/+$/, "");
   return {
     available: true,
-    dailyLimitNote: "10 free keyless requests/day (2/min burst) — no API key or wallet needed",
+    httpOptInHeader: "X-BaseGuard-Free-Trial: 1",
+    dailyLimitNote: "10 free keyless requests/day (2/min burst) — pass header X-BaseGuard-Free-Trial: 1 on HTTP or call directly via Remote MCP (/mcp)",
     starterEndpoints: KEYLESS_ALLOWLIST_SLUGS,
     starterUrls: KEYLESS_ALLOWLIST_PATHS.map((p) => `${base}${p}`),
-    note: `This endpoint requires payment (x402 USDC or prepaid API key from $1 at ${base}/credits). To evaluate BaseGuard for free without credentials first, try any of the 5 starter endpoints: ${KEYLESS_ALLOWLIST_SLUGS.join(", ")}.`,
+    note: `This endpoint requires payment (x402 USDC or prepaid API key from $1 at ${base}/credits). To evaluate BaseGuard for free without credentials first, call any of the 5 starter endpoints (${KEYLESS_ALLOWLIST_SLUGS.join(", ")}) with header "X-BaseGuard-Free-Trial: 1" or directly over Remote MCP at ${base}/mcp.`,
   };
 }

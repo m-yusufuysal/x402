@@ -791,7 +791,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     const x402Res = await fetch(`${baseUrl}/.well-known/x402.json`);
     expect(x402Res.status).toBe(200);
     const x402Json = (await x402Res.json()) as { endpoints: unknown[] };
-    expect(x402Json.endpoints.length).toBe(59);
+    expect(x402Json.endpoints.length).toBe(68);
 
     const llmsFullRes = await fetch(`${baseUrl}/llms-full.txt`);
     expect(llmsFullRes.status).toBe(200);
@@ -1843,7 +1843,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     expect(x402Json.idempotency.header).toBe("Idempotency-Key");
     expect(x402Json.idempotency.preventsDoubleCharge).toBe(true);
     expect(x402Json.markdownNegotiation.acceptHeader).toBe("text/markdown");
-    expect(x402Json.endpoints.length).toBe(59);
+    expect(x402Json.endpoints.length).toBe(68);
     for (const ep of x402Json.endpoints) {
       expect(ep.whenToUse?.startsWith("USE ")).toBe(true);
       expect(ep.exampleRequest).toBeDefined();
@@ -2862,14 +2862,14 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       const paidOpenApiPaths = Object.entries(openapiJson.paths).filter(([, v]) =>
         Boolean((v.post ?? v.get)?.["x-x402-pricing"])
       );
-      expect(paidOpenApiPaths.length).toBe(59);
+      expect(paidOpenApiPaths.length).toBe(68);
 
       // Verify 100% price consistency between /.well-known/x402.json and /openapi.json across all paid endpoints
       const wkX402Res = await fetch(`${v16BaseUrl}/.well-known/x402.json`);
       const wkX402Json = (await wkX402Res.json()) as {
         endpoints: Array<{ resource: string; pricing: { priceUsd: string; maxAmountRequired: string } }>;
       };
-      expect(wkX402Json.endpoints.length).toBe(59);
+      expect(wkX402Json.endpoints.length).toBe(68);
       for (const ep of wkX402Json.endpoints) {
         const pathname = new URL(ep.resource).pathname;
         const oaPricing = (openapiJson.paths[pathname]?.post ?? openapiJson.paths[pathname]?.get)?.["x-x402-pricing"];
@@ -3553,7 +3553,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         fetch(`${v19Url}/.well-known/jwks.json`).then((r) => r.json()),
       ]);
       expect(x402Res.version).toBe(1);
-      expect(x402Res.resources.length).toBe(59);
+      expect(x402Res.resources.length).toBe(68);
       expect(x402Res.jwksUrl).toContain("/.well-known/jwks.json");
       expect(jwksRes.keys[0].alg).toBe("EdDSA");
 
@@ -3792,7 +3792,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         plans: Array<{ priceUsdc: number; bonusPercent: number }>;
         quote: { depositUsdc: number; bonusPercent: number; totalCreditUsd: number; depositInstructions: { step1: string } };
       };
-      expect(quoteJson.paidEndpointCount).toBe(59);
+      expect(quoteJson.paidEndpointCount).toBe(68);
       expect(quoteJson.plans.map((p) => [p.priceUsdc, p.bonusPercent])).toEqual([
         [1, 0],
         [10, 5],
@@ -3807,8 +3807,8 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       const plansRes = await fetch(`${p0Url}/api/v1/credits/plans`);
       expect(plansRes.status).toBe(200);
       const plansJson = (await plansRes.json()) as { description: string; paidEndpointCount: number };
-      expect(plansJson.paidEndpointCount).toBe(59);
-      expect(plansJson.description).toContain("59 BaseGuard");
+      expect(plansJson.paidEndpointCount).toBe(68);
+      expect(plansJson.description).toContain("68 BaseGuard");
       expect(plansJson.description).not.toContain("22 BaseGuard");
 
       // (b2) POST /api/v1/credits/topup enforces mandatory EIP-191 payer signature & 24h block-age window
@@ -5550,7 +5550,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       const x402Wk = await (await fetch(`${p2Url}/.well-known/x402.json`)).json() as {
         endpoints: Array<{ resource: string }>;
       };
-      expect(x402Wk.endpoints.length).toBe(59);
+      expect(x402Wk.endpoints.length).toBe(68);
 
       const mcpListRes = await fetch(`${p2Url}/mcp`, {
         method: "POST",
@@ -6469,6 +6469,8 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
 
       // (b) Fail-closed webhook when TELEGRAM_WEBHOOK_SECRET is missing in production
       // Need a fresh app instance with no captured webhookSecret in closure
+      const prevAttestSeed = process.env.BASEGUARD_ATTESTATION_SEED;
+      process.env.BASEGUARD_ATTESTATION_SEED = "test-production-attestation-seed-32chars";
       process.env.TELEGRAM_WEBHOOK_SECRET = "";
       process.env.NODE_ENV = "production";
       delete process.env.VITEST;
@@ -6510,6 +6512,8 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
         else process.env.NODE_ENV = prevNodeEnv;
         if (prevVitest === undefined) delete process.env.VITEST;
         else process.env.VITEST = prevVitest;
+        if (prevAttestSeed === undefined) delete process.env.BASEGUARD_ATTESTATION_SEED;
+        else process.env.BASEGUARD_ATTESTATION_SEED = prevAttestSeed;
         process.env.TELEGRAM_WEBHOOK_SECRET = "test-tg-secret-xyz";
       }
 
@@ -6625,14 +6629,14 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       mcpToolCount: number;
     };
     expect(rootJson.version).toBe(CATALOG_VERSION);
-    expect(rootJson.paidEndpointCount).toBe(59);
+    expect(rootJson.paidEndpointCount).toBe(68);
     expect(rootJson.mcpToolCount).toBe(42);
 
     const llmsRes = await fetch(`${baseUrl}/llms.txt`);
     expect(llmsRes.status).toBe(200);
     const llmsText = await llmsRes.text();
     expect(llmsText).toContain(`v${CATALOG_VERSION}`);
-    expect(llmsText).toContain("59 Paid APIs");
+    expect(llmsText).toContain("68 Paid APIs");
     expect(llmsText).toContain("42 Remote MCP Tools");
     expect(llmsText).not.toContain("v1.9.0");
     expect(llmsText).not.toContain("22-Service");
@@ -7755,7 +7759,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
       expect(methodHtml).not.toMatch(forbiddenVendors);
 
       expect(rootJson.version).toBe(CATALOG_VERSION);
-      expect(rootJson.paidEndpointCount).toBe(59);
+      expect(rootJson.paidEndpointCount).toBe(68);
       expect(rootHtml).not.toContain("32%");
       expect(rootHtml).not.toContain("46 paid");
       expect(rootHtml).toContain("+5% / +10% / +15%");

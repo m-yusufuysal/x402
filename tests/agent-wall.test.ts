@@ -320,7 +320,12 @@ describe("Agent Wall routes", () => {
       X402_NETWORK: "base",
       METRICS_LOG_PATH: join(tempDir, "metrics.jsonl"),
     });
-    const { app } = createApp({ config, dataDir: tempDir, dnsLookup: async () => [{ address: "93.184.216.34", family: 4 }] });
+    const { app } = createApp({
+      config,
+      dataDir: tempDir,
+      dnsLookup: async () => [{ address: "93.184.216.34", family: 4 }],
+      wallScreenFetch: async () => new Response("<html><title>Example</title></html>", { status: 200, headers: { "content-type": "text/html" } }),
+    });
     server = await new Promise<Server>((resolve) => {
       const s = app.listen(0, "127.0.0.1", () => resolve(s));
     });
@@ -553,7 +558,13 @@ describe("Agent Wall hash-only claim (mock Base RPC)", () => {
       X402_NETWORK: "base",
       METRICS_LOG_PATH: join(tempDir, "metrics.jsonl"),
     });
-    const { app } = createApp({ config, dataDir: tempDir, outboundFetch: mockRpc, dnsLookup: async () => [{ address: "93.184.216.34", family: 4 }] });
+    const { app } = createApp({
+      config,
+      dataDir: tempDir,
+      outboundFetch: mockRpc,
+      dnsLookup: async () => [{ address: "93.184.216.34", family: 4 }],
+      wallScreenFetch: async () => new Response("<html><title>Example</title></html>", { status: 200, headers: { "content-type": "text/html" } }),
+    });
     server = await new Promise<Server>((resolve) => {
       const s = app.listen(0, "127.0.0.1", () => resolve(s));
     });
@@ -662,6 +673,7 @@ describe("Agent Wall tips (mock Base RPC)", () => {
       dataDir: tempDir,
       outboundFetch: mockRpc,
       dnsLookup: async () => [{ address: "93.184.216.34", family: 4 }],
+      wallScreenFetch: async () => new Response("<html><title>Example</title></html>", { status: 200, headers: { "content-type": "text/html" } }),
     });
     server = await new Promise<Server>((resolve) => {
       const s = app.listen(0, "127.0.0.1", () => resolve(s));

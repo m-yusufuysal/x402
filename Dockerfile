@@ -7,7 +7,7 @@ WORKDIR /app
 RUN apk add --no-cache python3 make g++
 
 COPY package.json package-lock.json* ./
-RUN npm ci || npm install
+RUN npm ci
 
 COPY tsconfig.json ./
 COPY src ./src
