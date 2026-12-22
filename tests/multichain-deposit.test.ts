@@ -162,7 +162,7 @@ describe("Multi-Chain EVM Deposit Verifier", () => {
         "0xc2132D05D31c914a87C6611C10748AEb04B58e8F"
       );
       expect(byChain.get("optimism")!.assets.find((a) => a.asset === "usdt")?.contractAddress).toBe(
-        "0x94b008aA00579c1307B0EF2c4B9aD98a8ce58e58"
+        "0x94b008aA00579c1307B0EF2c499aD98a8ce58e58"
       );
       expect(byChain.get("avalanche")!.assets.find((a) => a.asset === "usdt")?.contractAddress).toBe(
         "0x9702230A8Ea53601f5cD2dc00fDBc13d4dF4A8c7"

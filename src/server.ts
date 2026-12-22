@@ -8,7 +8,7 @@ const config = loadConfig();
 // Fail-closed payTo integrity: on mainnet the settlement wallets must match
 // the constants pinned in src/payto-pin.ts, whatever the env says.
 if (config.network === "base") {
-  assertPinnedPayTo({ evmPayTo: config.payTo, solanaPayTo: config.solanaPayTo, env: process.env });
+  assertPinnedPayTo({ evmPayTo: config.payTo, solanaPayTo: config.solanaPayTo, tronPayTo: config.tronPayTo, env: process.env });
 }
 const { app } = createApp({ config });
 

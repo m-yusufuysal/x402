@@ -4,7 +4,7 @@ import type { Address } from "viem";
 import { getAddress } from "viem";
 import { z } from "zod";
 import { CATALOG_VERSION } from "./catalog.js";
-import { assertPinnedPayTo } from "./payto-pin.js";
+import { assertPinnedPayTo, resolveTronPayTo } from "./payto-pin.js";
 
 const SupportedBaseNetworkSchema = z.enum(["base-sepolia", "base"]);
 export type SupportedBaseNetwork = z.infer<typeof SupportedBaseNetworkSchema>;
@@ -81,6 +81,8 @@ export interface AppConfig {
   erc8004AgentId?: number;
   erc8004RegistryAddress?: string;
   solanaPayTo?: string;
+  /** TRON treasury for TRC-20 USDT deposits (pinned; defaults to PINNED_TRON_PAY_TO). */
+  tronPayTo?: string;
   adminApiKey?: string;
   metricsLogPath: string;
 }
@@ -186,6 +188,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const erc8004AgentId = rawAgentId ? Number(rawAgentId) : undefined;
   const erc8004RegistryAddress = env.ERC8004_REGISTRY_ADDRESS?.trim() || undefined;
   const solanaPayTo = env.SOLANA_PAY_TO?.trim() || env.X402_SOLANA_PAY_TO?.trim() || undefined;
+  const tronPayTo = resolveTronPayTo(env.TRON_PAY_TO?.trim() || env.X402_TRON_PAY_TO?.trim() || undefined);
   const adminApiKey = env.ADMIN_API_KEY?.trim() || undefined;
   // payTo pin: enforced in production mainnet (and when explicitly enabled).
   // A tampered env var must never silently redirect customer payments.
@@ -193,7 +196,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     network === "base" &&
     (env.NODE_ENV === "production" || env.BASEGUARD_ENFORCE_PAYTO_PIN === "1")
   ) {
-    assertPinnedPayTo({ evmPayTo: payTo, solanaPayTo, env });
+    assertPinnedPayTo({ evmPayTo: payTo, solanaPayTo, tronPayTo, env });
   }
   if (adminApiKey && adminApiKey.length < 24) {
     console.warn("[SECURITY] ADMIN_API_KEY is shorter than 24 characters; rotate to a long random value.");
@@ -235,6 +238,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     erc8004AgentId: Number.isFinite(erc8004AgentId) ? erc8004AgentId : undefined,
     erc8004RegistryAddress,
     solanaPayTo,
+    tronPayTo,
     adminApiKey,
     metricsLogPath,
   };

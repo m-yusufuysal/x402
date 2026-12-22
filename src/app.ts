@@ -11,8 +11,16 @@ import {
   verifyMultiChainEvmDepositTx,
   verifySolanaDepositTx,
   verifySolanaPayerOwnershipSignature,
+  SUPPORTED_DEPOSIT_TOKENS,
   type SupportedDepositAsset,
 } from "./multichain-deposit.js";
+import {
+  getAcceptedTronDepositEntry,
+  normalizeTronTxHash,
+  verifyTronPayerOwnershipSignature,
+  verifyTronTrc20UsdtDepositTx,
+  TRON_USDT_TRC20_CONTRACT,
+} from "./tron-deposit.js";
 import {
   PAYAI_SECONDARY_CAIP2_LIST,
   buildPayAiMultiChainAccepts,
@@ -60,7 +68,7 @@ import {
   normalizeEvmChain,
 } from "./evm-chains.js";
 import { RAVEN_LOGO_PNG } from "./logo-data.js";
-import { assertPinnedPayTo, resolveSolanaPayTo } from "./payto-pin.js";
+import { assertPinnedPayTo, resolveSolanaPayTo, resolveTronPayTo } from "./payto-pin.js";
 import { bazaarMetaForPath } from "./bazaar-metadata.js";
 import { renderAuditMcpHtml, renderBrandWatchHtml, renderTelegramHtml, renderXHtml } from "./growth-pages.js";
 import { buildInboundReplyText, parseInboundCheckRequest, verifyInboundSecret } from "./inbound.js";
@@ -245,6 +253,8 @@ import {
   formatExactUsd,
   parseTipMicroUsd,
   renderWallHtml,
+  buildWallPaymentRails,
+  parseWallPaymentRail,
   validateWallClaimInput,
   validateWallTipInput,
   wallPriceMicroUsdForSoldCount,
@@ -831,7 +841,7 @@ export function createApp(options: CreateAppOptions): {
   // mainnet, refuse to build an app whose settlement wallet differs from
   // the pinned constants, even if env/config were tampered with.
   if (config.network === "base" && process.env.NODE_ENV === "production") {
-    assertPinnedPayTo({ evmPayTo: config.payTo, solanaPayTo: config.solanaPayTo, env: process.env });
+    assertPinnedPayTo({ evmPayTo: config.payTo, solanaPayTo: config.solanaPayTo, tronPayTo: config.tronPayTo, env: process.env });
   }
   const payAiClient =
     options.payAiFacilitator ??
@@ -3883,6 +3893,8 @@ ${entries}
     }
   };
 
+  const tronPayTo = resolveTronPayTo(config.tronPayTo);
+
   app.get("/wall", (req: Request, res: Response) => {
     funnelTracker.track("agent_wall_view", extractAttributionSource(req), "/wall");
     res.setHeader("Content-Type", "text/html; charset=utf-8");
@@ -3894,6 +3906,7 @@ ${entries}
         payTo: config.payTo,
         usdcAddress: config.networkMeta.usdcAddress,
         store: agentWallStore,
+        tronPayTo,
       })
     );
   });
@@ -3913,7 +3926,10 @@ ${entries}
 
   app.get("/api/v1/wall.json", (_req: Request, res: Response) => {
     res.setHeader("Cache-Control", "public, max-age=60");
-    res.json(buildWallJson(config.publicBaseUrl, agentWallStore));
+    res.json({
+      ...buildWallJson(config.publicBaseUrl, agentWallStore),
+      paymentRails: buildWallPaymentRails(config.payTo, tronPayTo),
+    });
   });
 
   app.post("/api/v1/wall/precheck", async (req: Request, res: Response) => {
@@ -4011,6 +4027,7 @@ ${entries}
       eip681: `ethereum:${config.networkMeta.usdcAddress}@8453/transfer?address=${config.payTo}&uint256=${r.amountMicroUsd}`,
       expiresAt: r.expiresAt,
       screen,
+      paymentRails: buildWallPaymentRails(config.payTo, tronPayTo),
       note: "No wallet connect, no signature. Send the EXACT amountUsdExact USDC on Base from any wallet or exchange within 60 minutes — the unique tail binds the payment to your reservation. Then POST /api/v1/wall/claim with {reservationId, txHash}.",
     });
   });
@@ -4051,13 +4068,36 @@ ${entries}
       chainId: 8453,
       eip681: `ethereum:${config.networkMeta.usdcAddress}@8453/transfer?address=${config.payTo}&uint256=${r.amountMicroUsd}`,
       expiresAt: r.expiresAt,
+      paymentRails: buildWallPaymentRails(config.payTo, tronPayTo),
       note: "No wallet connect, no signature. Send the EXACT amountUsdExact USDC on Base within 60 minutes, then POST /api/v1/wall/claim with {reservationId, txHash}. Tips are separate from the $1,000,000 tile math and have zero effect on scores or rankings.",
     });
   });
 
   app.post("/api/v1/wall/claim", async (req: Request, res: Response) => {
     const reservationId = typeof req.body?.reservationId === "string" ? req.body.reservationId.trim() : "";
-    const txHash = typeof req.body?.txHash === "string" ? req.body.txHash.trim() : "";
+    let txHash = typeof req.body?.txHash === "string" ? req.body.txHash.trim() : "";
+    const railResult = parseWallPaymentRail(req.body?.chain, req.body?.asset);
+    if (!railResult.ok) {
+      res.status(400).json({ error: railResult.code, message: railResult.message, paymentRails: buildWallPaymentRails(config.payTo, tronPayTo) });
+      return;
+    }
+    const rail = railResult.rail;
+    const isDefaultRail = rail.chain === "base" && rail.asset === "usdc";
+    if (rail.kind === "tron") {
+      const normalized = normalizeTronTxHash(txHash);
+      if (txHash && !normalized) {
+        res.status(400).json({ error: "INVALID_TX_HASH", message: "Provide a valid TRON transaction hash (64 hex characters, optional 0x prefix)." });
+        return;
+      }
+      if (normalized) txHash = normalized;
+    }
+    // Replay-protection key shared with prepaid credits: Base USDC keeps the raw
+    // tx hash (legacy), every other rail uses `<chain>:<asset>:<txHash>`.
+    const settleKey = isDefaultRail
+      ? txHash
+      : rail.kind === "tron"
+        ? `tron:usdt:${txHash.toLowerCase()}`
+        : `${rail.chain}:${rail.asset}:${txHash.toLowerCase()}`;
     if (!reservationId || !txHash) {
       res.status(400).json({
         error: "INVALID_REQUEST",
@@ -4078,7 +4118,8 @@ ${entries}
         }
 
         // Idempotent replay: same tx already claimed this tile/tip.
-        const existing = agentWallStore.getByTxHash(txHash);
+        const existing = agentWallStore.getByTxHash(txHash) ??
+          (rail.kind === "tron" && !txHash.startsWith("0x") ? agentWallStore.getByTxHash("0x" + txHash) : null);
         if (existing) {
           const reservedIndexes = reservation.tileIndexes ?? (reservation.tileIndex !== null ? [reservation.tileIndex] : []);
           if (reservation.kind !== "tile" || !reservedIndexes.includes(existing.index) || existing.name !== reservation.name) {
@@ -4096,7 +4137,8 @@ ${entries}
           });
           return;
         }
-        const existingTip = agentWallStore.getTipByTxHash(txHash);
+        const existingTip = agentWallStore.getTipByTxHash(txHash) ??
+          (rail.kind === "tron" && !txHash.startsWith("0x") ? agentWallStore.getTipByTxHash("0x" + txHash) : null);
         if (existingTip) {
           if (reservation.kind !== "tip" || existingTip.name !== reservation.name) {
             res.status(409).json({ error: "TX_BOUND_TO_OTHER_TILE", message: "This payment already recorded a different tip." });
@@ -4134,7 +4176,7 @@ ${entries}
           }
         }
 
-        const txLock = sharedRedeemedTxStore.tryAcquireTxLock(txHash, {
+        const txLock = sharedRedeemedTxStore.tryAcquireTxLock(settleKey, {
           purpose: reservation.kind === "tip" ? "wall-tip" : "wall",
         });
         if (!txLock.ok) {
@@ -4142,17 +4184,60 @@ ${entries}
           return;
         }
         try {
-          if (creditStore.isTxRedeemed(txHash)) {
+          if (creditStore.isTxRedeemed(settleKey) || (!isDefaultRail && sharedRedeemedTxStore.isRedeemed(settleKey))) {
             res.status(409).json({ error: "TX_ALREADY_REDEEMED", message: "This payment has already been redeemed." });
             return;
           }
-          const verification = await verifyBaseUsdcDepositTx({
-            txHash,
-            payTo: config.payTo,
-            fetchImpl: options.outboundFetch,
-          });
+          let verification: {
+            ok: boolean;
+            code?: string;
+            message?: string;
+            payer: string;
+            depositedMicroUsd: number;
+            blockTimestamp?: number;
+          };
+          let railPayTo: string = config.payTo;
+          if (isDefaultRail) {
+            const baseVer = await verifyBaseUsdcDepositTx({
+              txHash,
+              payTo: config.payTo,
+              fetchImpl: options.outboundFetch,
+            });
+            verification = baseVer.ok
+              ? { ok: true, payer: baseVer.payer, depositedMicroUsd: baseVer.depositedMicroUsd, blockTimestamp: baseVer.blockTimestamp }
+              : { ok: false, code: baseVer.code, message: baseVer.message, payer: "", depositedMicroUsd: 0 };
+          } else if (rail.kind === "tron") {
+            railPayTo = tronPayTo;
+            const tronVer = await verifyTronTrc20UsdtDepositTx({
+              txHash,
+              expectedPayTo: tronPayTo,
+              minMicroUsd: 1, // exact-amount match below decides; the unique tail may be tiny
+              fetchImpl: options.outboundFetch,
+            });
+            verification = tronVer.ok
+              ? { ok: true, payer: tronVer.payer, depositedMicroUsd: tronVer.amountMicroUsd, blockTimestamp: tronVer.blockTimestamp }
+              : { ok: false, code: tronVer.code, message: tronVer.error, payer: "", depositedMicroUsd: 0 };
+          } else {
+            const evmVer = await verifyMultiChainEvmDepositTx({
+              txHash,
+              chain: rail.chain,
+              asset: rail.asset,
+              expectedPayTo: config.payTo,
+              minMicroUsd: 1,
+              fetchImpl: options.outboundFetch,
+            });
+            verification = evmVer.ok
+              ? { ok: true, payer: evmVer.payer, depositedMicroUsd: evmVer.amountMicroUsd, blockTimestamp: evmVer.blockTimestamp }
+              : { ok: false, code: evmVer.code, message: evmVer.error, payer: "", depositedMicroUsd: 0 };
+          }
           if (!verification.ok) {
-            res.status(402).json({ error: verification.code, message: verification.message, payTo: config.payTo });
+            res.status(402).json({
+              error: verification.code,
+              message: verification.message,
+              payTo: railPayTo,
+              chain: rail.chain,
+              asset: rail.asset,
+            });
             return;
           }
           if (verification.depositedMicroUsd !== reservation.amountMicroUsd) {
@@ -4187,11 +4272,11 @@ ${entries}
               return;
             }
             agentWallStore.markReservationClaimed(reservation.id, txHash);
-            const settledTip = sharedRedeemedTxStore.markRedeemed(txHash, "wall-tip", verification.payer, {
+            const settledTip = sharedRedeemedTxStore.markRedeemed(settleKey, "wall-tip", verification.payer, {
               amountMicroUsd: verification.depositedMicroUsd,
               metadata: { name: reservation.name, tipMicroUsd: reservation.tipMicroUsd, ref: extractAttributionSource(req) },
             });
-            if (!settledTip && !sharedRedeemedTxStore.isRedeemed(txHash)) {
+            if (!settledTip && !sharedRedeemedTxStore.isRedeemed(settleKey)) {
               res.status(502).json({ error: "WALL_SETTLE_FAILED", message: "Tip stored but settlement failed; retry the same request." });
               return;
             }
@@ -4234,7 +4319,7 @@ ${entries}
             return;
           }
           agentWallStore.markReservationClaimed(reservation.id, txHash);
-          const settled = sharedRedeemedTxStore.markRedeemed(txHash, "wall", verification.payer, {
+          const settled = sharedRedeemedTxStore.markRedeemed(settleKey, "wall", verification.payer, {
             amountMicroUsd: verification.depositedMicroUsd,
             metadata: {
               tileIndex: reservation.tileIndex,
@@ -4268,7 +4353,7 @@ ${entries}
                 }
               : {}),
           });
-          if (!settled && !sharedRedeemedTxStore.isRedeemed(txHash)) {
+          if (!settled && !sharedRedeemedTxStore.isRedeemed(settleKey)) {
             res.status(502).json({ error: "WALL_SETTLE_FAILED", message: "Tile stored but settlement failed; retry the same request to receive it." });
             return;
           }
@@ -4285,7 +4370,7 @@ ${entries}
             wallJson: `${config.publicBaseUrl}/api/v1/wall.json`,
           });
         } finally {
-          sharedRedeemedTxStore.releaseTxLock(txHash);
+          sharedRedeemedTxStore.releaseTxLock(settleKey);
         }
       } catch {
         res.status(502).json({ error: "WALL_CLAIM_FAILED", message: "Claim failed; your payment was NOT redeemed. Retry the same request, or email support@baseguard.xyz with the tx hash." });
@@ -5330,10 +5415,12 @@ ${entries}
     usdcContract: config.networkMeta.usdcAddress,
     payTo: config.payTo,
     solanaPayTo,
+    tronPayTo,
     minimumDepositUsd: 1,
     plans: BASEGUARD_CREDIT_PLANS,
     acceptedDeposits: getAcceptedMultiChainDepositMatrix(),
     acceptedSolanaDeposits: getAcceptedSolanaDepositEntry(solanaPayTo),
+    acceptedTronDeposits: getAcceptedTronDepositEntry(tronPayTo),
     ...DEFAULT_SPEND_SAFETY_METADATA,
     spendSafety: DEFAULT_SPEND_SAFETY_METADATA,
     loyaltyRebates: {
@@ -5458,6 +5545,8 @@ ${entries}
           step1: `Transfer ${quoteSummary.depositUsdc.toFixed(2)} USDC (${config.networkMeta.usdcAddress}) on ${config.networkMeta.caip2} to ${config.payTo}.`,
           step2: `Sign "BaseGuard Credit Topup: <lowercase_txHash>:new" (or ":<sha256_of_existingApiKey>") with your on-chain USDC payer wallet (EIP-191 personal_sign).`,
           step3: `POST ${config.publicBaseUrl}/api/v1/credits/topup with { "txHash": "0x...", "signature": "0x..." } to receive your instant bg_live_... API key.`,
+          tronUsdt: "Optional: send the same USD amount in USDT (TRC-20, " + TRON_USDT_TRC20_CONTRACT + ") on TRON to " + tronPayTo + ", sign the message BaseGuard Credit Topup: <lowercase_txHash>:new with the TRON sending wallet (TronLink signMessageV2), then POST with chain=tron, asset=usdt, txHash and signature.",
+          evmUsdt: "Optional: USDT is also accepted on ethereum, bsc (18 decimals), arbitrum, polygon, optimism and avalanche to the same EVM payTo; POST with chain, asset=usdt, txHash and signature.",
         },
       },
     });
@@ -5481,17 +5570,32 @@ ${entries}
     const signedMessage = typeof body.message === "string" && body.message.trim() ? body.message.trim() : undefined;
     const rawChain = typeof body.chain === "string" && body.chain.trim() ? body.chain.trim() : "base";
     const isSolanaChain = rawChain.toLowerCase() === "solana" || rawChain.toLowerCase() === "sol";
-    const normalizedChain = isSolanaChain ? null : normalizeEvmChain(rawChain);
-    if (!isSolanaChain && (!normalizedChain || normalizedChain === "base-sepolia")) {
+    const isTronChain = ["tron", "trx", "tron:mainnet", "trc20", "trc-20"].includes(rawChain.toLowerCase());
+    const normalizedChain = isSolanaChain || isTronChain ? null : normalizeEvmChain(rawChain);
+    if (!isSolanaChain && !isTronChain && (!normalizedChain || normalizedChain === "base-sepolia")) {
       res.status(400).json({
         error: "UNSUPPORTED_DEPOSIT_CHAIN",
-        message: "Supported deposit chains: base, ethereum, bsc, arbitrum, polygon, optimism, avalanche, monad, world, solana.",
+        message: "Supported deposit chains: base, ethereum, bsc, arbitrum, polygon, optimism, avalanche, monad, world, solana, tron.",
       });
       return;
     }
-    const effectiveChain = isSolanaChain ? "solana" : normalizedChain!;
-    const rawAsset = typeof body.asset === "string" && body.asset.trim() ? body.asset.trim().toLowerCase() : "usdc";
-    if (isSolanaChain) {
+    const effectiveChain = isTronChain ? "tron" : isSolanaChain ? "solana" : normalizedChain!;
+    // TRON only accepts TRC-20 USDT, so default the asset to usdt there.
+    const rawAsset =
+      typeof body.asset === "string" && body.asset.trim()
+        ? body.asset.trim().toLowerCase()
+        : isTronChain
+          ? "usdt"
+          : "usdc";
+    if (isTronChain) {
+      if (rawAsset !== "usdt" && rawAsset !== "trc20" && rawAsset !== "trc-20") {
+        res.status(400).json({
+          error: "UNSUPPORTED_DEPOSIT_ASSET",
+          message: "Supported TRON deposit assets: usdt (TRC-20).",
+        });
+        return;
+      }
+    } else if (isSolanaChain) {
       if (rawAsset !== "usdc" && rawAsset !== "native" && rawAsset !== "sol") {
         res.status(400).json({
           error: "UNSUPPORTED_DEPOSIT_ASSET",
@@ -5506,12 +5610,17 @@ ${entries}
       });
       return;
     }
-    const depositAsset: SupportedDepositAsset =
-      isSolanaChain && rawAsset === "sol" ? "native" : (rawAsset as SupportedDepositAsset);
+    const depositAsset: SupportedDepositAsset = isTronChain
+      ? "usdt"
+      : isSolanaChain && rawAsset === "sol"
+        ? "native"
+        : (rawAsset as SupportedDepositAsset);
     const isDefaultBaseUsdc = effectiveChain === "base" && depositAsset === "usdc";
     const lockKey = isDefaultBaseUsdc
       ? txHash
-      : `${effectiveChain}:${depositAsset}:${isSolanaChain ? txHash : txHash.toLowerCase()}`;
+      : isTronChain
+        ? `tron:usdt:${normalizeTronTxHash(txHash) ?? txHash.toLowerCase()}`
+        : `${effectiveChain}:${depositAsset}:${isSolanaChain ? txHash : txHash.toLowerCase()}`;
 
     if (!txHash) {
       res.status(400).json({
@@ -5525,7 +5634,9 @@ ${entries}
         error: "SIGNATURE_REQUIRED",
         message: isSolanaChain
           ? 'Mandatory Solana Ed25519 payer signature missing. Sign "BaseGuard Credit Topup: <txSignature>:new" (or ":<sha256_existingApiKey>") with the on-chain Solana payer wallet.'
-          : 'Mandatory EIP-191 payer signature missing. Sign "BaseGuard Credit Topup: <lowercase_txHash>:new" (or ":<sha256_existingApiKey>") with the on-chain payer wallet.',
+          : isTronChain
+            ? 'Mandatory TRON payer signature missing. Sign "BaseGuard Credit Topup: <lowercase_txHash>:new" (or ":<sha256_existingApiKey>") with the TRON wallet that sent the TRC-20 USDT (e.g. TronLink signMessageV2).'
+            : 'Mandatory EIP-191 payer signature missing. Sign "BaseGuard Credit Topup: <lowercase_txHash>:new" (or ":<sha256_existingApiKey>") with the on-chain payer wallet.',
       });
       return;
     }
@@ -5574,6 +5685,27 @@ ${entries}
         verifiedPayer = verification.payer;
         verifiedMicroUsd = verification.depositedMicroUsd;
         verifiedBlockNumber = verification.blockNumber;
+      } else if (isTronChain) {
+        const tronVer = await verifyTronTrc20UsdtDepositTx({
+          txHash,
+          expectedPayTo: tronPayTo,
+          fetchImpl: options.outboundFetch,
+        });
+        if (!tronVer.ok) {
+          res.status(402).json({
+            error: tronVer.code,
+            message: tronVer.error,
+            payTo: tronPayTo,
+            chain: "tron",
+            asset: "usdt",
+            usdtContract: TRON_USDT_TRC20_CONTRACT,
+          });
+          return;
+        }
+        verifiedPayer = tronVer.payer;
+        verifiedMicroUsd = tronVer.amountMicroUsd;
+        verifiedBlockNumber = tronVer.blockNumber;
+        verifiedSymbol = tronVer.symbol;
       } else if (isSolanaChain) {
         const solVer = await verifySolanaDepositTx({
           txHash,
@@ -5619,7 +5751,15 @@ ${entries}
         verifiedSymbol = mcVer.symbol;
       }
 
-      const sigCheck = isSolanaChain
+      const sigCheck = isTronChain
+        ? await verifyTronPayerOwnershipSignature({
+            payer: verifiedPayer,
+            txHash,
+            signature,
+            existingApiKey,
+            message: signedMessage,
+          })
+        : isSolanaChain
         ? verifySolanaPayerOwnershipSignature({
             payer: verifiedPayer,
             txHash,

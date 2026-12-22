@@ -6,6 +6,8 @@ import {
   getAcceptedMultiChainDepositMatrix,
   getAcceptedSolanaDepositEntry,
 } from "./multichain-deposit.js";
+import { getAcceptedTronDepositEntry } from "./tron-deposit.js";
+import { resolveTronPayTo } from "./payto-pin.js";
 import { runCexArbScanner } from "./cex-trading-services.js";
 import {
   runPerpLiquidationRadar,
@@ -1164,6 +1166,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
   const solanaPayTo = (config.solanaPayTo || process.env.SOLANA_PAY_TO || DEFAULT_SOLANA_TREASURY).trim();
   const evmDepositMatrix = getAcceptedMultiChainDepositMatrix();
   const solanaEntry = getAcceptedSolanaDepositEntry(solanaPayTo);
+  const tronEntry = getAcceptedTronDepositEntry(resolveTronPayTo(config.tronPayTo));
   const depositMatrix = [
     ...evmDepositMatrix.map((entry) => ({ ...entry, payTo: String(config.payTo) })),
     {
@@ -1173,6 +1176,14 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
       displayName: solanaEntry.displayName,
       payTo: solanaEntry.payTo,
       assets: solanaEntry.assets,
+    },
+    {
+      chain: tronEntry.chain,
+      chainId: null as number | null,
+      caip2: tronEntry.caip2,
+      displayName: tronEntry.displayName,
+      payTo: tronEntry.payTo,
+      assets: tronEntry.assets,
     },
   ];
   const chainLabels: Record<string, string> = {
@@ -1184,11 +1195,12 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
     optimism: "Optimism",
     avalanche: "Avalanche",
     solana: "Solana",
+    tron: "TRON (TRC-20)",
   };
   const chainOptionsHtml = depositMatrix
     .map((entry) => {
       const label = chainLabels[entry.chain] ?? entry.displayName;
-      const suffix = entry.chainId ? `Chain ID ${entry.chainId}` : "SPL / SOL";
+      const suffix = entry.chainId ? `Chain ID ${entry.chainId}` : entry.chain === "tron" ? "TRC-20 USDT" : "SPL / SOL";
       return `<option value="${escapeHtml(entry.chain)}">${escapeHtml(label)} (${suffix})</option>`;
     })
     .join("");
@@ -1198,7 +1210,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
       const label =
         a.asset === "native"
           ? `Native ${a.symbol} (Gas Coin)`
-          : `${a.symbol} (${defaultEntry?.chain === "solana" ? "SPL" : "ERC-20"}, ${a.decimals} decimals)`;
+          : `${a.symbol} (${defaultEntry?.chain === "solana" ? "SPL" : defaultEntry?.chain === "tron" ? "TRC-20" : "ERC-20"}, ${a.decimals} decimals)`;
       return `<option value="${escapeHtml(a.asset)}">${escapeHtml(label)}</option>`;
     })
     .join("");
@@ -1373,7 +1385,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
         <div class="step-label">Step 1 · Deposit Crypto (9 EVM Mainnets + Solana)</div>
         <h2 style="margin:6px 0 10px;font-size:1.15rem;">Send <span id="selected-amount">$10</span> <span id="selected-asset-label">USDC</span> on <span id="selected-chain-label">Base</span></h2>
         <p style="margin:0 0 10px;color:var(--mint-cream);font-size:0.88rem;">
-          Pick any of the <strong>10 supported networks (9 EVM + Solana)</strong> and send <strong>USDC, USDT, or native coin (ETH / BNB / POL / AVAX / SOL)</strong> to the displayed BaseGuard deposit address below. Minimum deposit: <strong>$1.00 USD</strong>. Redeem within 24 hours.
+          Pick any of the <strong>11 supported networks (9 EVM + Solana + TRON)</strong> and send <strong>USDC, USDT (incl. TRC-20 on TRON), or native coin (ETH / BNB / POL / AVAX / SOL)</strong> to the displayed BaseGuard deposit address below. Minimum deposit: <strong>$1.00 USD</strong>. Redeem within 24 hours.
         </p>
 
         <div class="selector-row">
@@ -1409,7 +1421,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
         </div>
 
         <details id="manual-deposit-details" class="manual-sig" open>
-          <summary>Manual Transfer Details (Exchange / Mobile Wallet / Solana)</summary>
+          <summary>Manual Transfer Details (Exchange / Mobile Wallet / Solana / TRON)</summary>
           <div class="field-label" id="deposit-address-label">Unified Multi-Chain Deposit Address (payTo · All 9 EVM Chains)</div>
           <div class="copy-box">
             <code id="deposit-address">${escapeHtml(config.payTo)}</code>
@@ -1428,7 +1440,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
         <div class="step-label">Step 2 · Sign Ownership &amp; Mint Key</div>
         <h2 style="margin:6px 0 10px;font-size:1.15rem;">Claim Your Instant <code>bg_live_...</code> Key</h2>
         <p style="margin:0 0 8px;color:var(--mint-cream);font-size:0.88rem;">
-          Already sent USDC, USDT, ETH, BNB, POL, or AVAX on any of the 9 EVM chains? Select the deposit chain &amp; asset, paste your confirmed tx hash, and sign the EIP-191 ownership message with the same wallet.
+          Already sent USDC, USDT, ETH, BNB, POL, or AVAX on any of the 9 EVM chains, or TRC-20 USDT on TRON? Select the deposit chain &amp; asset, paste your confirmed tx hash, and sign the EIP-191 ownership message with the same wallet.
         </p>
 
         <div class="selector-row">
@@ -1556,7 +1568,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
           opt.value = a.asset;
           opt.textContent = a.asset === "native"
             ? "Native " + a.symbol + " (Gas Coin)"
-            : a.symbol + " (" + (chainEntry.chain === "solana" ? "SPL" : "ERC-20") + ", " + a.decimals + " decimals)";
+            : a.symbol + " (" + (chainEntry.chain === "solana" ? "SPL" : chainEntry.chain === "tron" ? "TRC-20" : "ERC-20") + ", " + a.decimals + " decimals)";
           selectEl.appendChild(opt);
         }
         const match = chainEntry.assets.find(function (a) { return a.asset === prev; });
@@ -1585,9 +1597,11 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
         if (depositAddressLabel) {
           depositAddressLabel.textContent = chainEntry.chain === "solana"
             ? "BaseGuard Solana Treasury Address (SPL USDC & Native SOL)"
-            : "Unified Multi-Chain Deposit Address (payTo · All 9 EVM Chains)";
+            : chainEntry.chain === "tron"
+              ? "BaseGuard TRON Treasury Address (TRC-20 USDT only — send on the TRON network)"
+              : "Unified Multi-Chain Deposit Address (payTo · All 9 EVM Chains)";
         }
-        metamaskPayBtn.style.display = chainEntry.chain === "solana" ? "none" : "";
+        metamaskPayBtn.style.display = (chainEntry.chain === "solana" || chainEntry.chain === "tron") ? "none" : "";
         if (!metamaskPayBtn.disabled) {
           metamaskPayBtn.textContent = getDefaultPayBtnLabel();
         }
@@ -1601,7 +1615,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
           copyUsdcBtn.style.display = "none";
         } else {
           nativeAmountWrap.style.display = "none";
-          contractFieldLabel.textContent = chainEntry.label + " " + assetEntry.symbol + " " + (chainEntry.chain === "solana" ? "SPL Mint" : "Token Contract") + " (" + assetEntry.decimals + " decimals)";
+          contractFieldLabel.textContent = chainEntry.label + " " + assetEntry.symbol + " " + (chainEntry.chain === "solana" ? "SPL Mint" : chainEntry.chain === "tron" ? "TRC-20 Contract" : "Token Contract") + " (" + assetEntry.decimals + " decimals)";
           contractCodeEl.textContent = assetEntry.contractAddress || "";
           copyUsdcBtn.style.display = "";
         }
@@ -1673,6 +1687,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
 
       function buildSignMessage(txHash, chain) {
         const clean = txHash.trim();
+        if (chain === "tron") return "BaseGuard Credit Topup: " + clean.toLowerCase().replace(/^0x/, "") + ":new";
         return "BaseGuard Credit Topup: " + (chain === "solana" ? clean : clean.toLowerCase()) + ":new";
       }
 
@@ -1681,7 +1696,8 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
         const ch = claimChainSel.value;
         const validEvm = /^0x[a-fA-F0-9]{64}$/.test(tx);
         const validSol = ch === "solana" && /^[1-9A-HJ-NP-Za-km-z]{64,96}$/.test(tx);
-        msgPreview.textContent = (validEvm || validSol)
+        const validTron = ch === "tron" && /^(0x)?[a-fA-F0-9]{64}$/.test(tx);
+        msgPreview.textContent = (ch === "tron" ? validTron : (validEvm && ch !== "solana") || validSol)
           ? buildSignMessage(tx, ch)
           : "BaseGuard Credit Topup: <lowercase_txhash>:new";
       }
@@ -1867,10 +1883,14 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
         const chain = claimChainSel.value;
         const asset = claimAssetSel.value;
         const isSol = chain === "solana";
-        if (isSol ? !/^[1-9A-HJ-NP-Za-km-z]{64,96}$/.test(txHash) : !/^0x[a-fA-F0-9]{64}$/.test(txHash)) {
+        const isTron = chain === "tron";
+        const badHash = isSol ? !/^[1-9A-HJ-NP-Za-km-z]{64,96}$/.test(txHash) : isTron ? !/^(0x)?[a-fA-F0-9]{64}$/.test(txHash) : !/^0x[a-fA-F0-9]{64}$/.test(txHash);
+        if (badHash) {
           showError(isSol
             ? "Enter a valid base58 Solana deposit transaction signature first."
-            : "Enter a valid 0x-prefixed 64-hex EVM deposit transaction hash first.");
+            : isTron
+              ? "Enter a valid 64-hex TRON transaction hash first."
+              : "Enter a valid 0x-prefixed 64-hex EVM deposit transaction hash first.");
           return;
         }
         walletSignBtn.disabled = true;
@@ -1878,7 +1898,14 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
         try {
           const message = buildSignMessage(txHash, chain);
           let signature = "";
-          if (isSol) {
+          if (isTron) {
+            const tronWeb = window.tronWeb || (window.tronLink && window.tronLink.tronWeb);
+            if (!tronWeb || !tronWeb.trx || typeof tronWeb.trx.signMessageV2 !== "function") {
+              showError("No TRON wallet (TronLink) detected. Sign the message with your TRON wallet and submit the signature below.");
+              return;
+            }
+            signature = await tronWeb.trx.signMessageV2(message);
+          } else if (isSol) {
             const solProvider = window.solana || (window.phantom && window.phantom.solana);
             if (!solProvider || typeof solProvider.signMessage !== "function") {
               showError("No Solana wallet (Phantom / Solflare) detected. Submit a manual Ed25519 signature below.");
@@ -1921,16 +1948,23 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
         const chain = claimChainSel.value;
         const asset = claimAssetSel.value;
         const isSol = chain === "solana";
-        if (isSol ? !/^[1-9A-HJ-NP-Za-km-z]{64,96}$/.test(txHash) : !/^0x[a-fA-F0-9]{64}$/.test(txHash)) {
+        const isTron = chain === "tron";
+        const badHash = isSol ? !/^[1-9A-HJ-NP-Za-km-z]{64,96}$/.test(txHash) : isTron ? !/^(0x)?[a-fA-F0-9]{64}$/.test(txHash) : !/^0x[a-fA-F0-9]{64}$/.test(txHash);
+        if (badHash) {
           showError(isSol
             ? "Enter a valid base58 Solana deposit transaction signature."
-            : "Enter a valid 0x-prefixed 64-hex EVM deposit transaction hash.");
+            : isTron
+              ? "Enter a valid 64-hex TRON transaction hash."
+              : "Enter a valid 0x-prefixed 64-hex EVM deposit transaction hash.");
           return;
         }
-        if (isSol ? sig.length < 32 : !/^0x[a-fA-F0-9]{130}$/.test(sig)) {
+        const badSig = isSol ? sig.length < 32 : isTron ? !/^(0x)?[a-fA-F0-9]{130}$/.test(sig) : !/^0x[a-fA-F0-9]{130}$/.test(sig);
+        if (badSig) {
           showError(isSol
             ? "Enter a valid Solana Ed25519 signature (hex, base64, or base58)."
-            : "Enter a valid 65-byte 0x-prefixed EIP-191 signature.");
+            : isTron
+              ? "Enter a valid 65-byte TRON message signature (130 hex chars)."
+              : "Enter a valid 65-byte 0x-prefixed EIP-191 signature.");
           return;
         }
         manualSubmitBtn.disabled = true;
