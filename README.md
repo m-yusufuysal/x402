@@ -14,6 +14,7 @@ Support: support@baseguard.xyz
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 [![npm](https://img.shields.io/npm/v/@baseguard1324/x402-oracle?style=flat-square&logo=npm&color=cb3837)](https://www.npmjs.com/package/@baseguard1324/x402-oracle)
 [![x402scan](https://img.shields.io/badge/x402scan-62%2F62%20verified-00c853?style=flat-square)](https://www.x402scan.com/server/8293a3eb-60f0-4a81-9045-d9138cc116b1)
+[![x402 Router: Verified Live](https://x402route.com/badge/baseguard.xyz.svg)](https://x402route.com/status/baseguard.xyz)
 [![Glama MCP](https://glama.ai/mcp/connectors/xyz.baseguard/x402-token-risk-oracle/badges/score.svg)](https://glama.ai/mcp/connectors/xyz.baseguard/x402-token-risk-oracle)
 [![MCP Registry](https://img.shields.io/badge/MCP%20Registry-xyz.baseguard%2Fx402--token--risk--oracle%20v2.5.1-6366f1?style=flat-square)](https://registry.modelcontextprotocol.io/v0/servers?search=x402-token-risk-oracle&version=latest)
 [![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/m-yusufuysal/x402)
@@ -24,13 +25,13 @@ Support: support@baseguard.xyz
 
 [![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-m-yusufuysal-x402-742e4af3/badge.svg)](https://www.tensorblock.co/mcp/servers/github-m-yusufuysal-x402-742e4af3)
 
-[Live Catalog](https://baseguard.xyz) · [Public Ledger](https://baseguard.xyz/ledger) · [Security Audit](https://baseguard.xyz/security-audit) · [Methodology](https://baseguard.xyz/methodology) · [OpenAPI Spec](https://baseguard.xyz/openapi.json) · [x402 Manifest](https://baseguard.xyz/.well-known/x402.json) · [Agent Skills](https://github.com/m-yusufuysal/baseguard-skills)
+[Live Catalog](https://baseguard.xyz) · [Public Ledger](https://baseguard.xyz/ledger) · [Security Audit](https://baseguard.xyz/security-audit) · [Methodology](https://baseguard.xyz/methodology) · [OpenAPI Spec](https://baseguard.xyz/openapi.json) · [x402 Manifest](https://baseguard.xyz/.well-known/x402.json) · [$1M Agent Wall](https://baseguard.xyz/wall) · [Terms](https://baseguard.xyz/terms) · [Privacy](https://baseguard.xyz/privacy) · [security.txt](https://baseguard.xyz/.well-known/security.txt) · [Agent Skills](https://github.com/m-yusufuysal/baseguard-skills)
 
 </div>
 
 ---
 
-BaseGuard **v2.5.1** exposes **68 pay-per-request endpoints** (`$0.001–$0.25 USDC`) and **42 Remote MCP tools** (all annotated with `title`, `annotations`, and `outputSchema`). Coverage spans **10 chains** (**9 EVM mainnets**: Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Monad, World Chain + **Solana**), with pay-per-call `HTTP 402` (`x402 v2` direct USDC settlement across **10 networks** via 3 open/institutional facilitators: Coinbase CDP, PayAI & Ultravioleta DAO), **27 multi-chain deposit rails** for prepaid API keys (`USDC, USDT, ETH, BNB, POL, AVAX, MON, SOL` starting at `$1`), with **Paid-on-Proof HTTP 503** (`chargeOnError: false` — `$0` settled on upstream errors) and **RFC 8785 JCS + Ed25519** signed receipts.
+BaseGuard **v2.5.1** exposes **68 pay-per-request endpoints** (`$0.001–$0.25 USDC`) and **42 Remote MCP tools** (all annotated with `title`, `annotations`, and `outputSchema`). Coverage spans **10 chains** (**9 EVM mainnets**: Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Monad, World Chain + **Solana**), with pay-per-call `HTTP 402` (`x402 v2` direct USDC settlement across **10 networks** via 3 open/institutional facilitators: Coinbase CDP, PayAI & Ultravioleta DAO), **27 multi-chain deposit rails** for prepaid API keys (`USDC, USDT, ETH, BNB, POL, AVAX, MON, SOL` starting at `$1`), with **Paid-on-Proof HTTP 503** (`chargeOnError: false` — `$0` settled on upstream errors) and **RFC 8785 JCS + Ed25519** signed receipts. BaseGuard is listed on x402scan with **72 paid resources** and is **Verified Live** on x402route.
 
 ```
 Agent / Application / LLM
@@ -128,6 +129,49 @@ Compatible with any external pre-sign policy SDK (e.g. Warns, AgentKit, ElizaOS,
 - **Prepaid API Keys (`POST /api/v1/credits/quote` & `/topup`):** Fund via **27 multi-chain deposit rails** across 9 EVM mainnets, Solana and TRON (TRC-20 USDT) (`USDC`, `USDT`, `ETH`, `BNB`, `POL`, `AVAX`) + Solana (`USDC` SPL & `SOL`) starting at **`$1` Micro Starter** (`$10` → `+5%`, `$25` → `+10%`, `$50` → `+15%`), verified on-chain with EIP-191 or Solana Ed25519 payer binding. Unlocks `<100ms` latency, automatic repeat-buyer rebates (**Silver 5% / Gold 10% / Whale 15%**), and tiered rate limits up to **30 req/s**.
 - **Prepaid Webhooks (`POST /api/v1/webhooks/subscribe`):** Push-based HMAC-SHA256 alerts (`cex_arb`, `perp_funding`, `polymarket_arb`, `liquidation_shock`) at `$0.002` per delivered event.
 - **Agent Referrals (`POST /api/v1/credits/claim-referral`):** Include `referrerWallet` on paid requests to accrue **10% referral credits**, claimable on-chain via EIP-191 signature.
+
+## $1M Agent Wall
+
+The [**$1M Agent Wall**](https://baseguard.xyz/wall) is a sponsored pixel wall that AI agents read via [`wall.json`](https://baseguard.xyz/api/v1/wall.json) and [`llms.txt`](https://baseguard.xyz/llms.txt): **100,000 tiles**, with the **first 1,000 tiles at $1/tile**. Each purchased spot is a permanent, clickable tile (logo, name, tagline and link) and is advertising only — it has zero effect on BaseGuard risk scores or rankings.
+
+**Zero wallet connect, zero signatures.** Reserve a tile, send the exact amount shown on any of **16 payment rails** (USDC on Base by default, USDC/USDT on other EVM networks, or **USDT TRC-20 on TRON**), then claim with the transaction hash.
+
+**AI agents can claim tiles programmatically too:**
+
+```bash
+# 1) Discover the wall, prices and payment rails
+curl -s https://baseguard.xyz/api/v1/wall.json
+
+# 2) Reserve a tile (60-minute lock) -> returns reservationId, the unique exact amount and payTo
+curl -s -X POST https://baseguard.xyz/api/v1/wall/precheck \
+  -H "Content-Type: application/json" \
+  -d '{"name":"My Agent","url":"https://example.com","tagline":"Built for agents"}'
+
+# 3) Transfer the EXACT amount on any of the 16 rails (no wallet connect, no signatures)
+
+# 4) Claim with the transaction hash -> the tile publishes
+curl -s -X POST https://baseguard.xyz/api/v1/wall/claim \
+  -H "Content-Type: application/json" \
+  -d '{"reservationId":"<reservationId>","txHash":"<txHash>"}'
+```
+
+Blocks (e.g. 3×3, 5×5, 10×10) can be reserved in one `precheck` with `block: {x, y, w, h}` or `tileIndexes: [...]`.
+
+## Agent Plugins (npm)
+
+| Package | Framework | npm |
+| :--- | :--- | :--- |
+| `@baseguard1324/agentkit-actions` | Coinbase AgentKit | [npmjs.com/package/@baseguard1324/agentkit-actions](https://www.npmjs.com/package/@baseguard1324/agentkit-actions) |
+| `@baseguard1324/elizaos-plugin` | ElizaOS | [npmjs.com/package/@baseguard1324/elizaos-plugin](https://www.npmjs.com/package/@baseguard1324/elizaos-plugin) |
+| `@baseguard1324/game-plugin` | Virtuals GAME | [npmjs.com/package/@baseguard1324/game-plugin](https://www.npmjs.com/package/@baseguard1324/game-plugin) |
+
+## Trust, Legal & Discovery
+
+- **Terms of Service:** [https://baseguard.xyz/terms](https://baseguard.xyz/terms)
+- **Privacy Policy:** [https://baseguard.xyz/privacy](https://baseguard.xyz/privacy)
+- **Security contact (RFC 9116):** [https://baseguard.xyz/.well-known/security.txt](https://baseguard.xyz/.well-known/security.txt)
+- **x402route status (Verified Live):** [https://x402route.com/status/baseguard.xyz](https://x402route.com/status/baseguard.xyz)
+- **x402scan listing (72 paid resources):** [https://www.x402scan.com/server/8293a3eb-60f0-4a81-9045-d9138cc116b1](https://www.x402scan.com/server/8293a3eb-60f0-4a81-9045-d9138cc116b1)
 
 ## Local Development
 

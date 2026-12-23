@@ -829,7 +829,6 @@ export function renderShell(params: {
         <a href="https://glama.ai/mcp/connectors/xyz.baseguard/x402-token-risk-oracle" target="_blank" rel="noopener">glama mcp</a> ·
         <a href="https://www.x402scan.com/server/8293a3eb-60f0-4a81-9045-d9138cc116b1" target="_blank" rel="noopener">x402scan</a> ·
         <a href="https://www.npmjs.com/package/@baseguard1324/x402-oracle" target="_blank" rel="noopener">npm</a> ·
-        <a href="https://github.com/m-yusufuysal/x402" target="_blank" rel="noopener">github</a> ·
         <a href="/alert-history">alert history</a> ·
         <a href="/report">token report</a> ·
         <a href="/partners">telegram partners</a> ·
@@ -896,11 +895,9 @@ export function renderLandingHtml(
         url: baseUrl,
         logo: `${baseUrl}/logo.png`,
         sameAs: [
-          "https://github.com/m-yusufuysal/x402",
           "https://www.npmjs.com/package/@baseguard1324/x402-oracle",
           "https://x.com/baseguardxyz",
-          "https://x.com/HowardScottt",
-          "https://glama.ai/mcp/servers/@m-yusufuysal/x402",
+          "https://glama.ai/mcp/connectors/xyz.baseguard/x402-token-risk-oracle",
           "https://www.x402scan.com/server/8293a3eb-60f0-4a81-9045-d9138cc116b1",
         ],
       },
