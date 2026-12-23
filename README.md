@@ -22,6 +22,8 @@ Support: support@baseguard.xyz
 [![Apify](https://img.shields.io/badge/Apify%20Store-5%20Actors-00b894?style=flat-square)](https://apify.com/baseguardxx)
 [![Telegram](https://img.shields.io/badge/Telegram-%40BaseGuardRadarBot-26A5E4?style=flat-square&logo=telegram)](https://t.me/BaseGuardRadarBot)
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-m-yusufuysal-x402-742e4af3/badge.svg)](https://www.tensorblock.co/mcp/servers/github-m-yusufuysal-x402-742e4af3)
+
 [Live Catalog](https://baseguard.xyz) · [Public Ledger](https://baseguard.xyz/ledger) · [Security Audit](https://baseguard.xyz/security-audit) · [Methodology](https://baseguard.xyz/methodology) · [OpenAPI Spec](https://baseguard.xyz/openapi.json) · [x402 Manifest](https://baseguard.xyz/.well-known/x402.json) · [Agent Skills](https://github.com/m-yusufuysal/baseguard-skills)
 
 </div>
