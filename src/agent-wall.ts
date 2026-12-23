@@ -3,6 +3,10 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync,
 import { join } from "node:path";
 import { dirname } from "node:path";
 import { escapeHtml, renderShell } from "./web.js";
+import { EVM_CHAIN_CONFIGS, normalizeEvmChain } from "./evm-chains.js";
+import { SUPPORTED_DEPOSIT_TOKENS } from "./multichain-deposit.js";
+import { TRON_USDT_TRC20_CONTRACT } from "./tron-deposit.js";
+import { PINNED_TRON_PAY_TO } from "./payto-pin.js";
 import { backupCorruptJsonFile } from "./storage.js";
 
 /**
@@ -848,14 +852,14 @@ export function buildWallJson(baseUrl: string, store: AgentWallStore) {
       precheck: `POST ${baseUrl}/api/v1/wall/precheck`,
       precheckBody: "{name, url, tagline, logoUrl?, logoUpload?, tileIndex?, block?, tileIndexes?, tipUsd?} — logoUpload is base64 png/jpg/webp (max 512KB, SVG rejected) stored and served as logoUrl; block is {x,y,w,h} or tileIndexes a tile list (max 10,000 tiles, one reservation, one exact amount = sum of per-tile tier prices + optional tip + micro tail; rejected atomically if any tile is sold/reserved). Optional tipUsd adds a tip on top (visual tipper badge, zero score/ranking effect).",
       claim: `POST ${baseUrl}/api/v1/wall/claim`,
-      claimBody: "{reservationId, txHash}",
+      claimBody: "{reservationId, txHash, chain?, asset?} — chain/asset select the payment rail (default: base/usdc). See paymentRails in this document.",
       payment:
-        "USDC on Base to the payTo returned by precheck. The amount is unique to your reservation (tile price + optional tip + micro tail); pay it exactly, within the reservation window.",
+        "Default: USDC on Base to the payTo returned by precheck. Also accepted: USDC/USDT on other supported EVM mainnets (same 0x payTo) and USDT (TRC-20) on TRON to the TRON payTo — pass chain + asset on claim (e.g. {chain:'tron', asset:'usdt'} or {chain:'bsc', asset:'usdt'}). The amount is unique to your reservation (tile price + optional tip + micro tail); pay it exactly, within the reservation window.",
       tipOnly: {
         precheck: `POST ${baseUrl}/api/v1/wall/tip/precheck`,
         precheckBody: "{name?, message?, url?, tipUsd}",
         claim: `POST ${baseUrl}/api/v1/wall/claim`,
-        claimBody: "{reservationId, txHash}",
+        claimBody: "{reservationId, txHash, chain?, asset?} — chain/asset select the payment rail (default: base/usdc). See paymentRails in this document.",
         note: "Tip without buying a tile. Tips are separate from the $1,000,000 tile math and have zero effect on scores or rankings.",
       },
     },
@@ -900,12 +904,16 @@ export function renderWallHtml(params: {
   payTo: string;
   usdcAddress: string;
   store: AgentWallStore;
+  tronPayTo?: string;
 }): string {
   const { store } = params;
   const sold = store.soldCount;
   const collected = store.collectedMicroUsd;
   const nextPrice = wallPriceMicroUsdForSoldCount(store.committedCount);
   const tilesJson = JSON.stringify(store.listTiles()).replace(/</g, "\\u003c");
+  const wallRailsJson = JSON.stringify(
+    buildWallPaymentRails(params.payTo, (params.tronPayTo ?? "").trim() || PINNED_TRON_PAY_TO)
+  ).replace(/</g, "\\u003c");
   const pct = Math.min(100, (collected / WALL_GOAL_MICRO_USD) * 100);
   const tierRows = WALL_TIERS.map((t) => {
     const status =
@@ -994,6 +1002,9 @@ export function renderWallHtml(params: {
       .wall-paybox{display:none;border:1px dashed rgba(203,162,88,.6);border-radius:14px;padding:16px;background:rgba(203,162,88,.06)}
       .wall-paybox.show{display:block}
       .wall-paybox h3{margin:0 0 10px;color:#f6d58c;font-size:1rem}
+      .wall-rail-label{display:block;margin:0 0 10px;font-size:.8rem;color:#cfe9dc}
+      .wall-rail{display:block;width:100%;margin-top:6px;background:#04140d;color:#eafff5;border:1px solid rgba(0,255,157,.38);border-radius:10px;padding:9px 10px;font:inherit}
+      .wall-token{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.74rem;color:#9fc4b2;margin:2px 0 6px;word-break:break-all}
       .wall-amount{font-family:var(--font-mono);font-size:clamp(1.5rem,7vw,2.1rem);font-weight:800;color:#fff;letter-spacing:.01em}
       .wall-amount small{font-size:.85rem;color:var(--muted-sage);font-weight:600}
       .wall-copyrow{display:flex;gap:8px;align-items:stretch;margin-top:10px}
@@ -1219,9 +1230,11 @@ export function renderWallHtml(params: {
           <button type="button" class="wall-btn wall-btn-primary" id="reserveBtn">Reserve my tile — ${nextPrice === null ? "sold out" : formatUsd(nextPrice)}</button>
 
           <div class="wall-paybox" id="payBox">
-            <h3>Send exact USDC (Base)</h3>
+            <label class="wall-rail-label" for="payRail">Pay with<select id="payRail" class="wall-rail" aria-label="Payment network and asset"></select></label>
+            <h3 id="payRailTitle">Send exact USDC (Base)</h3>
             <div class="wall-amount" id="payAmount">— <small>USDC</small></div>
             <div class="wall-copyrow"><code id="payAmountCode">—</code><button type="button" class="wall-copybtn" data-copy="payAmountCode">Copy</button></div>
+            <div class="wall-token" id="payTokenLine"></div>
             <div class="wall-copyrow"><code id="payToCode">${escapeHtml(params.payTo)}</code><button type="button" class="wall-copybtn" data-copy="payToCode">Copy</button></div>
             <p class="wall-warn">Tile <b id="payTile">—</b> locked for <span class="wall-countdown" id="payCountdown">60:00</span>.</p>
             <div class="wall-qr">
@@ -1255,9 +1268,11 @@ export function renderWallHtml(params: {
           </div>
           <button type="button" class="wall-btn wall-btn-primary" id="tipReserveBtn">Reserve my tip</button>
           <div class="wall-paybox" id="tipPayBox">
-            <h3>Send exact USDC (Base)</h3>
+            <label class="wall-rail-label" for="tipRail">Pay with<select id="tipRail" class="wall-rail" aria-label="Payment network and asset"></select></label>
+            <h3 id="tipRailTitle">Send exact USDC (Base)</h3>
             <div class="wall-amount" id="tipPayAmount">— <small>USDC</small></div>
             <div class="wall-copyrow"><code id="tipPayAmountCode">—</code><button type="button" class="wall-copybtn" data-copy="tipPayAmountCode">Copy</button></div>
+            <div class="wall-token" id="tipTokenLine"></div>
             <div class="wall-copyrow"><code id="tipPayToCode">${escapeHtml(params.payTo)}</code><button type="button" class="wall-copybtn" data-copy="tipPayToCode">Copy</button></div>
             <p class="wall-warn">Valid <span class="wall-countdown" id="tipCountdown">60:00</span>.</p>
           </div>
@@ -1277,7 +1292,7 @@ export function renderWallHtml(params: {
       <details>
         <summary>How it works &amp; FAQ <span>▾</span></summary>
         <div class="wall-faq" style="margin-top:8px">
-          <details><summary>Do I need to connect a wallet?</summary><p>No. Reserve a tile, send the exact USDC amount on Base from any wallet or exchange, and paste the tx hash.</p></details>
+          <details><summary>Do I need to connect a wallet?</summary><p>No. Reserve a tile, send the exact amount from any wallet or exchange — USDC on Base (default), USDC/USDT on other EVM networks, or USDT (TRC-20) on TRON — pick the network in the payment box, and paste the tx hash.</p></details>
           <details><summary>What do I get?</summary><p>A permanent sponsored tile on this wall, in wall.json, and in llms.txt. Zero effect on BaseGuard risk scores or rankings.</p></details>
           <details><summary>Can an AI agent buy programmatically?</summary><p>Yes: POST /api/v1/wall/precheck → pay exact USDC on Base → POST /api/v1/wall/claim with {reservationId, txHash}.</p></details>
         </div>
@@ -1286,6 +1301,38 @@ export function renderWallHtml(params: {
 
     <script>
       const TILES = ${tilesJson};
+      const WALL_RAILS = ${wallRailsJson};
+      const railState = { pay: WALL_RAILS[0], tip: WALL_RAILS[0] };
+      const escRail = (v) => String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+      function fillRailSelect(id){
+        const sel = document.getElementById(id);
+        if(!sel) return;
+        sel.innerHTML = WALL_RAILS.map(r => '<option value="' + escRail(r.id) + '">' + escRail(r.label) + '</option>').join('');
+        sel.value = WALL_RAILS[0].id;
+      }
+      function applyRail(which){
+        const rail = railState[which];
+        const isTip = which === 'tip';
+        const title = document.getElementById(isTip ? 'tipRailTitle' : 'payRailTitle');
+        const tokenLine = document.getElementById(isTip ? 'tipTokenLine' : 'payTokenLine');
+        const payToEl = document.getElementById(isTip ? 'tipPayToCode' : 'payToCode');
+        const amountEl = document.getElementById(isTip ? 'tipPayAmount' : 'payAmount');
+        if(title) title.textContent = 'Send exact ' + rail.symbol + ' (' + (rail.kind === 'tron' ? 'TRON · TRC-20' : rail.label.replace(/^USD[CT] on /, '')) + ')';
+        if(payToEl) payToEl.textContent = rail.payTo;
+        if(tokenLine) tokenLine.textContent = rail.standard + ' ' + rail.symbol + ' token: ' + rail.tokenContract + ' (' + rail.decimals + ' decimals)' + (rail.decimals !== 6 ? ' — send the exact amount shown' : '');
+        if(amountEl){ const small = amountEl.querySelector('small'); if(small) small.textContent = small.textContent.replace(/USD[CT]/, rail.symbol); }
+        if(!isTip){
+          const qrWrap = document.querySelector('#payBox .wall-qr');
+          if(qrWrap) qrWrap.style.display = rail.id === 'base:usdc' ? '' : 'none';
+        }
+      }
+      function railClaimFields(which){
+        const rail = railState[which];
+        return rail.id === 'base:usdc' ? {} : { chain: rail.chain, asset: rail.asset };
+      }
+      fillRailSelect('payRail'); fillRailSelect('tipRail');
+      document.getElementById('payRail').onchange = (ev) => { railState.pay = WALL_RAILS.find(r => r.id === ev.target.value) || WALL_RAILS[0]; applyRail('pay'); };
+      document.getElementById('tipRail').onchange = (ev) => { railState.tip = WALL_RAILS.find(r => r.id === ev.target.value) || WALL_RAILS[0]; applyRail('tip'); };
       const COLS = ${WALL_COLS}, ROWS = ${WALL_ROWS}, CELL = 4;
       const COMMITTED = ${store.committedCount};
       const TIERS = ${JSON.stringify(WALL_TIERS)};
@@ -1877,6 +1924,7 @@ export function renderWallHtml(params: {
           qr.style.display = 'block';
           document.getElementById('payDeeplink').href = data.eip681;
           payBox.classList.add('show');
+          applyRail('pay');
           out.textContent = data.tileCount > 1
             ? '✓ ' + data.tileCount.toLocaleString() + '-tile block locked for 60 minutes — one payment covers every tile. Send the exact amount, then paste the tx hash.'
             : '✓ Tile #' + data.tileIndex.toLocaleString() + ' locked for 60 minutes. Send the exact amount, then paste the tx hash.';
@@ -1899,9 +1947,9 @@ export function renderWallHtml(params: {
         const txHash = form.txHash.value.trim();
         if(!txHash){ out.textContent = 'Paste the transaction hash from your wallet or exchange.'; return; }
         const btn = document.getElementById('claimBtn');
-        btn.disabled = true; out.textContent = 'Verifying payment on Base…';
+        btn.disabled = true; out.textContent = 'Verifying payment (' + railState.pay.label + ')…';
         try {
-          const res = await fetch('/api/v1/wall/claim', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ reservationId: reservation.reservationId, txHash }) });
+          const res = await fetch('/api/v1/wall/claim', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify(Object.assign({ reservationId: reservation.reservationId, txHash }, railClaimFields('pay'))) });
           const data = await res.json();
           if(res.ok){
             out.textContent = data.tileCount > 1
@@ -1934,6 +1982,7 @@ export function renderWallHtml(params: {
           document.getElementById('tipPayAmountCode').textContent = data.amountUsdExact;
           document.getElementById('tipPayToCode').textContent = data.payTo;
           document.getElementById('tipPayBox').classList.add('show');
+          applyRail('tip');
           tipOut.textContent = '✓ Tip locked for 60 minutes. Send the exact amount, then paste the tx hash.';
           const expires = Date.parse(data.expiresAt);
           clearInterval(tipCountdownTimer);
@@ -1953,9 +2002,9 @@ export function renderWallHtml(params: {
         const txHash = tipForm.tipTxHash.value.trim();
         if(!txHash){ tipOut.textContent = 'Paste the transaction hash from your wallet or exchange.'; return; }
         const btn = document.getElementById('tipClaimBtn');
-        btn.disabled = true; tipOut.textContent = 'Verifying payment on Base…';
+        btn.disabled = true; tipOut.textContent = 'Verifying payment (' + railState.tip.label + ')…';
         try {
-          const res = await fetch('/api/v1/wall/claim', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ reservationId: tipReservation.reservationId, txHash }) });
+          const res = await fetch('/api/v1/wall/claim', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify(Object.assign({ reservationId: tipReservation.reservationId, txHash }, railClaimFields('tip'))) });
           const data = await res.json();
           if(res.ok){
             tipOut.textContent = '★ Tip live: ' + data.tip.name + ' tipped $' + (data.tip.tipMicroUsd/1000000) + '. Reloading…';
@@ -1987,4 +2036,110 @@ export function renderWallHtml(params: {
     ],
     bodyHtml,
   });
+}
+
+export interface WallPaymentRail {
+  id: string;
+  chain: string;
+  asset: "usdc" | "usdt";
+  symbol: "USDC" | "USDT";
+  standard: "ERC-20" | "TRC-20";
+  kind: "evm" | "tron";
+  label: string;
+  payTo: string;
+  tokenContract: string;
+  decimals: number;
+  chainId: number | null;
+  caip2: string;
+}
+
+const WALL_EVM_RAIL_CHAINS = ["base", "ethereum", "bsc", "arbitrum", "polygon", "optimism", "avalanche", "monad", "world"] as const;
+
+/**
+ * Payment rails accepted by Agent Wall claims (hash-only, exact-amount flow):
+ * USDC on every supported EVM mainnet, USDT on the EVM mainnets with a
+ * canonical USDT contract, and TRC-20 USDT on TRON. The default rail (no
+ * chain/asset in the claim body) stays USDC on Base.
+ */
+export function buildWallPaymentRails(evmPayTo: string, tronPayTo: string): WallPaymentRail[] {
+  const rails: WallPaymentRail[] = [];
+  for (const chain of WALL_EVM_RAIL_CHAINS) {
+    const cfg = EVM_CHAIN_CONFIGS[chain];
+    const tokens = SUPPORTED_DEPOSIT_TOKENS[chain];
+    rails.push({
+      id: chain + ":usdc",
+      chain,
+      asset: "usdc",
+      symbol: "USDC",
+      standard: "ERC-20",
+      kind: "evm",
+      label: "USDC on " + cfg.displayName,
+      payTo: evmPayTo,
+      tokenContract: tokens.usdc.address,
+      decimals: tokens.usdc.decimals,
+      chainId: cfg.chainId,
+      caip2: cfg.caip2,
+    });
+    if (tokens.usdt) {
+      rails.push({
+        id: chain + ":usdt",
+        chain,
+        asset: "usdt",
+        symbol: "USDT",
+        standard: "ERC-20",
+        kind: "evm",
+        label: "USDT on " + cfg.displayName,
+        payTo: evmPayTo,
+        tokenContract: tokens.usdt.address,
+        decimals: tokens.usdt.decimals,
+        chainId: cfg.chainId,
+        caip2: cfg.caip2,
+      });
+    }
+  }
+  rails.push({
+    id: "tron:usdt",
+    chain: "tron",
+    asset: "usdt",
+    symbol: "USDT",
+    standard: "TRC-20",
+    kind: "tron",
+    label: "USDT (TRC-20) on TRON",
+    payTo: tronPayTo,
+    tokenContract: TRON_USDT_TRC20_CONTRACT,
+    decimals: 6,
+    chainId: null,
+    caip2: "tron:mainnet",
+  });
+  return rails;
+}
+
+export function parseWallPaymentRail(
+  chainInput: unknown,
+  assetInput: unknown
+):
+  | { ok: true; rail: { chain: string; asset: "usdc" | "usdt"; kind: "evm" | "tron" } }
+  | { ok: false; code: "UNSUPPORTED_CHAIN" | "UNSUPPORTED_ASSET"; message: string } {
+  const rawChain = typeof chainInput === "string" ? chainInput.trim().toLowerCase() : "";
+  const rawAsset = typeof assetInput === "string" ? assetInput.trim().toLowerCase() : "";
+  const supported = "Supported rails: USDC on base, ethereum, bsc, arbitrum, polygon, optimism, avalanche, monad, world; USDT on ethereum, bsc, arbitrum, polygon, optimism, avalanche; USDT (TRC-20) on tron.";
+  if (["tron", "trx", "tron:mainnet", "trc20", "trc-20"].includes(rawChain)) {
+    if (rawAsset && rawAsset !== "usdt" && rawAsset !== "trc20" && rawAsset !== "trc-20") {
+      return { ok: false, code: "UNSUPPORTED_ASSET", message: "TRON wall payments accept USDT (TRC-20) only. " + supported };
+    }
+    return { ok: true, rail: { chain: "tron", asset: "usdt", kind: "tron" } };
+  }
+  const chain = rawChain ? normalizeEvmChain(rawChain) : "base";
+  if (!chain || !(WALL_EVM_RAIL_CHAINS as readonly string[]).includes(chain)) {
+    return { ok: false, code: "UNSUPPORTED_CHAIN", message: 'Unsupported wall payment chain "' + String(chainInput) + '". ' + supported };
+  }
+  const asset = rawAsset || "usdc";
+  if (asset !== "usdc" && asset !== "usdt") {
+    return { ok: false, code: "UNSUPPORTED_ASSET", message: 'Unsupported wall payment asset "' + String(assetInput) + '". ' + supported };
+  }
+  const tokens = SUPPORTED_DEPOSIT_TOKENS[chain as keyof typeof SUPPORTED_DEPOSIT_TOKENS];
+  if (asset === "usdt" && !tokens.usdt) {
+    return { ok: false, code: "UNSUPPORTED_ASSET", message: "USDT is not supported on " + EVM_CHAIN_CONFIGS[chain as keyof typeof EVM_CHAIN_CONFIGS].displayName + ". " + supported };
+  }
+  return { ok: true, rail: { chain, asset, kind: "evm" } };
 }

@@ -143,7 +143,7 @@ export const SUPPORTED_DEPOSIT_TOKENS: Readonly<
       symbol: "USDC",
     },
     usdt: {
-      address: "0x94b008aA00579c1307B0EF2c4B9aD98a8ce58e58",
+      address: "0x94b008aA00579c1307B0EF2c499aD98a8ce58e58",
       decimals: 6,
       symbol: "USDT",
     },
