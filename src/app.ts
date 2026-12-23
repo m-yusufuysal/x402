@@ -2263,7 +2263,6 @@ ${entries}
     res.send(
       [
         `Contact: mailto:support@baseguard.xyz`,
-        `Contact: https://github.com/m-yusufuysal/x402/security`,
         `Canonical: ${config.publicBaseUrl}/.well-known/security.txt`,
         `Policy: ${config.publicBaseUrl}/trust`,
         `Preferred-Languages: en`,

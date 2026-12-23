@@ -185,13 +185,13 @@ export function renderSupportPageHtml(): string {
 
     <h2>Support Channels</h2>
     <ul>
-      <li><strong>GitHub Issues (Bug Reports &amp; Feature Requests):</strong> <a href="https://github.com/m-yusufuysal/x402/issues" style="color:#79c0ff;">github.com/m-yusufuysal/x402/issues</a></li>
+      <li><strong>Email (Bug Reports, Feature Requests &amp; Billing):</strong> <a href="mailto:support@baseguard.xyz" style="color:#79c0ff;">support@baseguard.xyz</a></li>
       <li><strong>Telegram Support &amp; Bot:</strong> <a href="https://t.me/BaseGuardRadarBot" style="color:#79c0ff;">@BaseGuardRadarBot</a></li>
-      <li><strong>Agent Skills &amp; MCP Docs:</strong> <a href="https://github.com/m-yusufuysal/baseguard-skills" style="color:#79c0ff;">github.com/m-yusufuysal/baseguard-skills</a> · <a href="/SKILL.md" style="color:#79c0ff;">/SKILL.md</a></li>
+      <li><strong>Agent Skills &amp; MCP Docs:</strong> <a href="/SKILL.md" style="color:#79c0ff;">/SKILL.md</a></li>
     </ul>
 
     <h2>Responsible Security Disclosure</h2>
-    <p>If you discover a security vulnerability in BaseGuard's API, MCP server, or payment verification flow, please report it privately via GitHub Security Advisories on <a href="https://github.com/m-yusufuysal/x402/security/advisories" style="color:#79c0ff;">m-yusufuysal/x402</a> before public disclosure. We acknowledge reports within 48 hours.</p>
+    <p>If you discover a security vulnerability in BaseGuard's API, MCP server, or payment verification flow, please report it privately by email to <a href="mailto:support@baseguard.xyz" style="color:#79c0ff;">support@baseguard.xyz</a> before public disclosure. We acknowledge reports within 48 hours.</p>
 
     <h2>Prepaid Credit Refunds</h2>
     <p>Unused prepaid credit balances of <code>$5.00</code> or more can be refunded on-chain to the originating Base USDC wallet. Open a support ticket with your wallet address and an EIP-191 signed refund request message.</p>
