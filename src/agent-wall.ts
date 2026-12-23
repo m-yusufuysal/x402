@@ -188,6 +188,22 @@ export interface WallReservation {
   txHash: string | null;
 }
 
+/**
+ * Progress toward the $1,000,000 goal, formatted so small non-zero progress
+ * never rounds to "0.00": 4 decimals below 0.01%, 3 below 0.1%, 2 otherwise.
+ * Trailing zeros are trimmed only down to 2 decimals (0.010 -> 0.01, 0.10 stays).
+ */
+export function formatWallProgressPct(pct: number): string {
+  if (!Number.isFinite(pct) || pct <= 0) return "0.00";
+  if (pct >= 100) return "100.00";
+  const decimals = pct < 0.01 ? 4 : pct < 0.1 ? 3 : 2;
+  let out = pct.toFixed(decimals);
+  // If rounding pushed it into the next bracket's precision, keep it non-zero and honest.
+  if (Number(out) === 0) out = pct.toFixed(6).replace(/0+$/, "");
+  if (decimals === 3 && out.endsWith("0")) out = out.slice(0, -1);
+  return out;
+}
+
 export function formatExactUsd(microUsd: number): string {
   return (microUsd / 1_000_000).toFixed(6);
 }
@@ -1168,7 +1184,7 @@ export function renderWallHtml(params: {
         </div>
       </div>
       <div class="wall-progress"><i></i></div>
-      <div class="wall-progress-label"><span>${pct.toFixed(2)}% claimed</span><span>★ ${formatUsd(store.totalTipsMicroUsd)} tips</span><span>${(WALL_TOTAL_TILES - sold).toLocaleString("en-US")} left</span></div>
+      <div class="wall-progress-label"><span>${formatWallProgressPct(pct)}% claimed</span><span>★ ${formatUsd(store.totalTipsMicroUsd)} tips</span><span>${(WALL_TOTAL_TILES - sold).toLocaleString("en-US")} left</span></div>
     </section>
 
     ${renderVerificationStripHtml("wall-verify")}
