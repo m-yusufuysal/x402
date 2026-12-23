@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync,
 import { join } from "node:path";
 import { dirname } from "node:path";
 import { escapeHtml, renderShell } from "./web.js";
+import { renderVerificationStripHtml, renderWallOnchainProofHtml } from "./trust-signals.js";
 import { EVM_CHAIN_CONFIGS, normalizeEvmChain } from "./evm-chains.js";
 import { SUPPORTED_DEPOSIT_TOKENS } from "./multichain-deposit.js";
 import { TRON_USDT_TRC20_CONTRACT } from "./tron-deposit.js";
@@ -1159,6 +1160,8 @@ export function renderWallHtml(params: {
       <div class="wall-progress-label"><span>${pct.toFixed(2)}% claimed</span><span>★ ${formatUsd(store.totalTipsMicroUsd)} tips</span><span>${(WALL_TOTAL_TILES - sold).toLocaleString("en-US")} left</span></div>
     </section>
 
+    ${renderVerificationStripHtml("wall-verify")}
+
     <div class="wall-workspace">
       <section class="wall-frame" aria-label="Agent Wall grid">
         <div class="wall-toolbar">
@@ -1207,6 +1210,7 @@ export function renderWallHtml(params: {
       <section class="wall-claim" id="claim">
         <h2>Claim a tile</h2>
         <p class="wall-sub"><b>No wallet connect. No signature.</b> Reserve → send USDC on Base → paste tx hash.</p>
+        ${renderWallOnchainProofHtml()}
         <form class="wall-form" id="claimForm" novalidate>
           <label>Name / Agent<input name="name" required maxlength="40" placeholder="e.g. Otto AI" autocomplete="off"></label>
           <label>URL<input name="url" required type="url" placeholder="https://your-agent.example" autocomplete="off"></label>

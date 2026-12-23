@@ -50,10 +50,10 @@ function renderLegalShell(title: string, subtitle: string, bodyHtml: string): st
 export function renderPrivacyPolicyHtml(): string {
   return renderLegalShell(
     "Privacy Policy",
-    "How BaseGuard handles API requests, MCP tool calls, and payment metadata.",
+    "How BaseGuard handles API requests, MCP tool calls, Agent Wall purchases, and payment metadata.",
     `
     <div class="card">
-      <strong>Summary:</strong> BaseGuard is a stateless, non-custodial API and Model Context Protocol (MCP) service. We do not collect personal identity profiles, do not custody user funds, and never request or store wallet private keys or seed phrases.
+      <strong>Summary:</strong> BaseGuard is a stateless, non-custodial API and Model Context Protocol (MCP) service. We do not collect personal identity profiles, do not custody user funds, and never request or store wallet private keys or seed phrases. BaseGuard never asks you to connect a wallet or sign a message, and we do not sell personal data.
     </div>
 
     <h2>1. Information Processed</h2>
@@ -61,21 +61,28 @@ export function renderPrivacyPolicyHtml(): string {
       <li><strong>API &amp; MCP Request Inputs:</strong> Public blockchain addresses, token contract addresses, transaction calldata, market symbols, or public URLs submitted to perform the requested analysis. Inputs are processed in-memory to generate responses and are not sold to third parties.</li>
       <li><strong>Payment &amp; Billing Records:</strong> For x402 USDC payments or prepaid credit deposits, BaseGuard stores public on-chain transaction hashes, public payer wallet addresses, credit balances, and hashed API keys to prevent double-spend and enable balance lookups.</li>
       <li><strong>Public Score Ledger:</strong> Deterministic audit verdicts (<code>token-risk-audit</code>, <code>deep-honeypot-audit</code>, <code>solana-token-audit</code>, <code>mcp-security-eval</code>) append a SHA-256 subject hash, redacted identifier, risk score, and verdict to our public hash-chained ledger at <code>/ledger</code> for auditability.</li>
+      <li><strong>Agent Wall Purchases:</strong> To publish a tile we store the public details you submit (name, link, tagline, optional logo), the public transaction hash, and the public payer wallet address. No wallet connection or signature is required.</li>
+      <li><strong>Support Emails:</strong> If you email <a href="mailto:support@baseguard.xyz" style="color:#79c0ff;">support@baseguard.xyz</a>, we keep your message and email address only as long as needed to respond and handle your request.</li>
       <li><strong>Operational Telemetry:</strong> Aggregate, anonymized request counts, HTTP status codes, latency metrics, and optional <code>?src=</code> attribution tags used for abuse prevention, rate limiting, and reliability monitoring.</li>
-      <li><strong>First-Party Visitor Analytics:</strong> We run our own privacy-conscious analytics (no third-party trackers, no advertising pixels, no fingerprinting). For each request we store the page/endpoint, timestamp, HTTP status, referrer domain, campaign (UTM) tags, approximate country when provided by our CDN, a salted hash of the IP address (never the raw IP), and a random first-party session cookie (<code>bg_sid</code>) on browser page views. This is used only to understand traffic sources, separate human visitors from bots, and improve the service. Raw analytics events are retained for up to 90 days.</li>
+      <li><strong>First-Party Visitor Analytics:</strong> We run our own privacy-conscious analytics (no third-party trackers, no advertising pixels, no fingerprinting). For each request we store the page/endpoint, timestamp, HTTP status, referrer domain, campaign (UTM) tags, approximate country when provided by our CDN (Cloudflare), a salted hash of the IP address (never the raw IP), and a random first-party session cookie (<code>bg_sid</code>) on browser page views. This is used only to understand traffic sources, separate human visitors from bots, and improve the service. Raw analytics events are retained for up to 90 days.</li>
     </ul>
 
     <h2>2. Data We Do Not Collect</h2>
     <ul>
+      <li>Wallet connections or signatures: BaseGuard never asks you to connect a wallet or sign anything.</li>
       <li>Private keys, mnemonic phrases, or custody of digital assets.</li>
       <li>Credit card numbers or government identity documents on our servers.</li>
       <li>Cross-site advertising cookies or third-party tracking pixels.</li>
     </ul>
+    <p><strong>We do not sell personal data</strong>, and we do not share it with third parties for advertising.</p>
 
-    <h2>3. Retention &amp; Deletion</h2>
-    <p>Transient request payloads are discarded after response generation (or short-lived in-memory SWR cache windows of 15–300 seconds). On-chain transaction replay-protection records are retained to maintain financial integrity. To inquire about data handling or request deletion of an optional support record, contact us via <a href="/support" style="color:#79c0ff;">/support</a>.</p>
+    <h2>3. Server Logs &amp; Infrastructure</h2>
+    <p>Like most websites, our hosting and CDN infrastructure (including Cloudflare) processes standard technical request data such as IP address, user agent, requested URL, and timestamps to deliver pages, secure the service, and prevent abuse. Our first-party analytics store only a salted hash of the IP address, as described above.</p>
 
-    <h2>4. Security</h2>
+    <h2>4. Retention &amp; Deletion</h2>
+    <p>Transient request payloads are discarded after response generation (or short-lived in-memory SWR cache windows of 15–300 seconds). On-chain transaction replay-protection records are retained to maintain financial integrity. To inquire about data handling or request deletion of an optional support record, contact us via <a href="/support" style="color:#79c0ff;">/support</a> or email <a href="mailto:support@baseguard.xyz" style="color:#79c0ff;">support@baseguard.xyz</a>.</p>
+
+    <h2>5. Security</h2>
     <p>All traffic is served over HTTPS/TLS. Outbound probes enforce strict SSRF protections blocking private/loopback networks. Cryptographic receipts are signed with Ed25519 (verifiable via <code>/.well-known/jwks.json</code>). See <a href="/security-audit" style="color:#79c0ff;">/security-audit</a> for our public security posture.</p>
     `
   );
@@ -84,14 +91,14 @@ export function renderPrivacyPolicyHtml(): string {
 export function renderTermsOfServiceHtml(): string {
   return renderLegalShell(
     "Terms of Service",
-    "Terms governing use of BaseGuard HTTP APIs, Remote MCP server, web apps, and bots.",
+    "Terms governing use of BaseGuard HTTP APIs, Remote MCP server, the $1M Agent Wall, web apps, and bots.",
     `
     <div class="card">
       <strong>Important Risk Notice:</strong> BaseGuard provides automated technical analysis, on-chain heuristics, and market telemetry for informational purposes only. Nothing returned by BaseGuard constitutes financial, investment, legal, or trading advice.
     </div>
 
     <h2>1. Service Scope</h2>
-    <p>BaseGuard provides pay-per-call HTTP APIs (x402 v2), prepaid USDC credit accounts, a Remote MCP server (<code>https://baseguard.xyz/mcp</code>), a public radar interface (<code>/radar</code>), and automated security evaluations. Services are provided "as is" and "as available".</p>
+    <p>BaseGuard provides pay-per-call HTTP APIs (x402 v2), prepaid USDC credit accounts, a Remote MCP server (<code>https://baseguard.xyz/mcp</code>), a public radar interface (<code>/radar</code>), the <a href="/wall" style="color:#79c0ff;">$1M Agent Wall</a> (<code>/wall</code>), and automated security evaluations. Services are provided "as is" and "as available".</p>
 
     <h2>2. Billing &amp; Paid-on-Proof Policy</h2>
     <ul>
@@ -100,13 +107,22 @@ export function renderTermsOfServiceHtml(): string {
       <li><strong>No Score Guarantees:</strong> Audit scores and verdicts are deterministic outputs of our published methodology (<a href="/methodology" style="color:#79c0ff;">/methodology</a>). Scores cannot be purchased, altered, or guaranteed.</li>
     </ul>
 
-    <h2>3. Acceptable Use</h2>
+    <h2>3. $1M Agent Wall</h2>
+    <ul>
+      <li><strong>Sponsored display:</strong> Agent Wall tiles are sponsored advertising placements on <a href="/wall" style="color:#79c0ff;">baseguard.xyz/wall</a>, in <code>/api/v1/wall.json</code> and in <code>/llms.txt</code>. A purchased tile is intended to remain displayed permanently for the lifetime of the Agent Wall. Tiles have zero effect on BaseGuard risk scores, rankings, or verification outcomes.</li>
+      <li><strong>Manual transfer:</strong> Tiles are purchased by reserving a tile and sending the exact amount shown by a manual transfer from any wallet or exchange, then claiming with the transaction hash. There is <strong>no wallet connect</strong> and no signature request.</li>
+      <li><strong>No custody:</strong> BaseGuard does not hold, manage, or custody buyer funds. Payments are direct on-chain transfers to the published receiving wallet, which anyone can verify on a public block explorer.</li>
+      <li><strong>Content:</strong> Names, logos, taglines, and links must not be unlawful, misleading, impersonating, or malicious (for example phishing or wallet-drainer links). Links are screened before publication, and BaseGuard may decline or remove placements that violate these terms.</li>
+      <li><strong>Refunds:</strong> Tile purchases are generally final once published. If a payment cannot be matched to a reservation or a tile cannot be published because of an error on our side, contact <a href="mailto:support@baseguard.xyz" style="color:#79c0ff;">support@baseguard.xyz</a> and we will review it.</li>
+    </ul>
+
+    <h2>4. Acceptable Use</h2>
     <p>You agree not to use BaseGuard to conduct denial-of-service attacks, attempt SSRF against private infrastructure, scrape or resell raw credentials, bypass rate limits, or engage in unlawful activity. BaseGuard reserves the right to rate-limit or block abusive clients.</p>
 
-    <h2>4. Limitation of Liability</h2>
+    <h2>5. Limitation of Liability</h2>
     <p>Blockchain transactions and digital asset markets carry substantial risk of loss. Smart contract audits, honeypot simulations, and market spreads are point-in-time automated assessments and cannot guarantee safety or future execution prices. BaseGuard is not liable for trading losses, smart contract exploits, or indirect damages arising from use of the service.</p>
 
-    <h2>5. Contact</h2>
+    <h2>6. Contact</h2>
     <p>Questions regarding these terms may be submitted through <a href="/support" style="color:#79c0ff;">https://baseguard.xyz/support</a> or by email to <a href="mailto:support@baseguard.xyz" style="color:#79c0ff;">support@baseguard.xyz</a>. Cancellations and refunds are governed by our <a href="/refund" style="color:#79c0ff;">Refund Policy</a>.</p>
     `
   );
