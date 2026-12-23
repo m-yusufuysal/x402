@@ -4377,6 +4377,8 @@ ${entries}
             payer: verification.payer,
             txHash,
             tipMicroUsd: reservation.tipMicroUsd,
+            chain: rail.chain,
+            asset: rail.asset,
             blockRect: claimIndexes.length > 1 ? wallRectForIndexes(claimIndexes) : null,
           });
           if (!claimed.ok) {
