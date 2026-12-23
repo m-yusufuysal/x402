@@ -67,6 +67,7 @@ import {
   SMART_MONEY_PNL_PATH,
   SMART_MONEY_PNL_PRICE_USD,
 } from "./p2-enterprise-services.js";
+import { TRUST_SIGNALS_CSS, renderVerificationStripHtml } from "./trust-signals.js";
 
 export interface FeaturedBaseToken {
   symbol: string;
@@ -775,6 +776,7 @@ export function renderShell(params: {
       flex-wrap: wrap;
       gap: 12px;
     }
+    ${TRUST_SIGNALS_CSS}
   </style>
 </head>
 <body>
@@ -1148,6 +1150,8 @@ export function renderLandingHtml(
         <span class="trust-badge"><b>✓</b> RFC 8785 Ed25519 Signed + Paid-on-Proof 503</span>
         <span class="trust-badge"><b>✓</b> 10% Agent Referral Credits (/api/v1/credits/claim-referral)</span>
       </div>
+
+      ${renderVerificationStripHtml("home-verify")}
 
       <div class="answer-nugget">
         <strong>1-Line Connect (Claude Code, Cursor, Windsurf, OpenClaw, Autonomous Bots):</strong>
