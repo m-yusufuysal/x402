@@ -1527,12 +1527,10 @@ export function createApp(options: CreateAppOptions): {
 
   const buildLlmsWithSponsored = () => {
     const base = buildLlmsTxt(config);
-    const marker = "\n## Paid Agent Services";
+    // GEO: sponsored sections go AFTER the core technical reference so AI crawlers read
+    // the BaseGuard (baseguard.xyz) definition, install and pricing first.
     const spotlight = buildSpotlightLlmsSection(config.publicBaseUrl, spotlightStore);
-    const withSpotlight = base.includes(marker)
-      ? base.replace(marker, spotlight + marker)
-      : base + spotlight;
-    return withSpotlight + buildWallLlmsSection(config.publicBaseUrl, agentWallStore);
+    return base.trimEnd() + "\n" + spotlight + buildWallLlmsSection(config.publicBaseUrl, agentWallStore);
   };
 
   app.get("/llms.txt", (_req: Request, res: Response) => {
@@ -2249,6 +2247,13 @@ ${entries}
   app.get("/baseguard-indexnow-key-2026.txt", (_req: Request, res: Response) => {
     res.setHeader("Content-Type", "text/plain; charset=utf-8");
     res.send("baseguard-indexnow-key-2026");
+  });
+
+  // IndexNow key file (32-char hex). IndexNow fetches /<key>.txt to verify host ownership.
+  app.get("/56f5bd3cb70cadebf583f04b45a066a5.txt", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    res.status(200).send("56f5bd3cb70cadebf583f04b45a066a5");
   });
 
   // RFC 9116 Standard Security Disclosure File (increases automated trust score)
@@ -6236,7 +6241,7 @@ ${entries}
         topupEndpoint: `${config.publicBaseUrl}/api/v1/credits/topup`,
         checkoutUrl: `${config.publicBaseUrl}/credits`,
         description:
-          "Hold SOL, ETH, BNB, POL, AVAX, MON, USDT, or USDC on any of 10 chains? Deposit >= $1 USD on Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Monad, World Chain, or Solana to mint an instant prepaid X-API-Key (${creditDepositRailCount} rails incl. TRON TRC-20 USDT, ~500 calls per $1, zero subscription lock-in).",
+          `Hold SOL, ETH, BNB, POL, AVAX, MON, USDT, or USDC on any of 10 chains? Deposit >= $1 USD on Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Monad, World Chain, or Solana to mint an instant prepaid X-API-Key (${creditDepositRailCount} rails incl. TRON TRC-20 USDT, ~500 calls per $1, zero subscription lock-in).`,
         supportedChains: [
           "base",
           "ethereum",

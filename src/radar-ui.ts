@@ -366,6 +366,37 @@ function renderAppShell(params: {
   <meta name="robots" content="index, follow" />
   <link rel="icon" type="image/png" sizes="512x512" href="/logo.png?v=4" />
   <link rel="canonical" href="${escapeHtml(params.canonicalUrl)}" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="BaseGuard (baseguard.xyz)" />
+  <meta property="og:title" content="${escapeHtml(params.title)}" />
+  <meta property="og:description" content="${escapeHtml(params.description)}" />
+  <meta property="og:url" content="${escapeHtml(params.canonicalUrl)}" />
+  <meta property="og:image" content="${escapeHtml(params.config.publicBaseUrl)}/logo.png" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="${escapeHtml(params.title)}" />
+  <meta name="twitter:description" content="${escapeHtml(params.description)}" />
+  <script type="application/ld+json">${JSON.stringify({
+    "@context": "https://schema.org",
+    "@type": params.activeNav === "credits" ? "WebPage" : "WebPage",
+    name: params.title,
+    description: params.description,
+    url: params.canonicalUrl,
+    isPartOf: { "@type": "WebSite", name: "BaseGuard (baseguard.xyz)", url: params.config.publicBaseUrl },
+    publisher: {
+      "@type": "Organization",
+      name: "BaseGuard (baseguard.xyz)",
+      url: params.config.publicBaseUrl,
+      sameAs: [
+        "https://github.com/m-yusufuysal/x402",
+        "https://www.npmjs.com/package/@baseguard1324/x402-oracle",
+        "https://x.com/baseguardxyz",
+        "https://x.com/HowardScottt",
+      ],
+    },
+    about: params.activeNav === "credits"
+      ? "Prepaid API keys for BaseGuard (baseguard.xyz): deposit from $1 across multi-chain rails and receive an instant API key. No wallet connect."
+      : "BaseGuard (baseguard.xyz) live risk radar: liquidation, funding and token-risk alerts for AI agents and traders.",
+  }).replace(/</g, "\u003c")}</script>
   <style>
     :root {
       --espresso-void: #040b08;
@@ -580,7 +611,7 @@ function renderAppShell(params: {
 <body>
   <div class="page-wrap">
     <div class="status-strip">
-      <div><span class="dot-live"></span>BASEGUARD LIVE RISK ALERT TERMINAL // 8 CHAINS (9 EVM + SOLANA) · 6-CHAIN DIRECT x402</div>
+      <div><span class="dot-live"></span>BASEGUARD LIVE RISK ALERT TERMINAL // 10 CHAINS (9 EVM + SOLANA) · 6-CHAIN DIRECT x402</div>
       <div>27 MULTI-CHAIN DEPOSIT RAILS FROM $1 (USDC · USDT incl. TRON TRC-20 · ETH · BNB · POL · AVAX · SOL) · ZERO LOCK-IN</div>
     </div>
     <nav>
@@ -2027,7 +2058,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
   return renderAppShell({
     title: "BaseGuard Multi-Chain Prepaid Credits — 9 EVM Chains + Solana & Instant API Key",
     description:
-      "Self-serve multi-chain prepaid API key checkout across 9 EVM mainnets + Solana (${depositRailCount} deposit rails: USDC, USDT incl. TRC-20 on TRON, ETH, BNB, POL, AVAX, SOL) starting at $1.",
+      `Self-serve multi-chain prepaid API key checkout across 9 EVM mainnets + Solana (${depositRailCount} deposit rails: USDC, USDT incl. TRC-20 on TRON, ETH, BNB, POL, AVAX, SOL) starting at $1.`,
     canonicalUrl: `${config.publicBaseUrl}/credits`,
     config,
     activeNav: "credits",

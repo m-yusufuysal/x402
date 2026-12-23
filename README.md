@@ -2,7 +2,9 @@
 
 <img src="https://baseguard.xyz/logo.png" alt="BaseGuard" width="96" height="96" />
 
-# BaseGuard
+# BaseGuard (baseguard.xyz)
+
+**BaseGuard (baseguard.xyz)** is the official BaseGuard x402 API and remote MCP server for AI agents, maintained in this repository ([m-yusufuysal/x402](https://github.com/m-yusufuysal/x402)). It is not affiliated with similarly named projects or sites such as baseguard.io, baseguard.net, baseguardbot.xyz or baseguard402.
 
 **Pay-per-call security and market-risk warnings for AI agents — token, wallet and transaction risk checks with signed receipts.**
 
@@ -31,14 +33,14 @@ BaseGuard **v2.5.1** exposes **68 pay-per-request endpoints** (`$0.001–$0.25 U
 ```
 Agent / Application / LLM
   ├── x402 v2 Direct (10 Chains: Base/SOL/POL/ARB/AVAX/BSC/ETH/OP/MON/WLD) ──┐
-  ├── 25+ Multi-Chain Credit Rails (9 EVM + Solana, from $1)               ──┼──▶ https://baseguard.xyz ──▶ 68 APIs + 42 MCP Tools (10 Chains)
+  ├── 27 Multi-Chain Credit Rails (9 EVM + Solana, from $1)               ──┼──▶ https://baseguard.xyz ──▶ 68 APIs + 42 MCP Tools (10 Chains)
   ├── APIHub / PayAPI / Apify Store                                        ──┤                                  ├── Paid-on-Proof (503 = $0)
   └── Remote MCP (/mcp)                                                    ──┘                                  └── RFC 8785 Ed25519 Receipts
 ```
 
 ## Quick Connect
 
-### Remote MCP (Claude Desktop, Cursor, Windsurf)
+### Remote MCP (Claude Desktop, Cursor, Google Antigravity, Windsurf)
 
 ```json
 {
@@ -49,6 +51,8 @@ Agent / Application / LLM
   }
 }
 ```
+
+**Google Antigravity:** open `Plugins > Installed > MCP Servers > Add` (custom remote MCP server) and enter `https://baseguard.xyz/mcp`.
 
 Or run the stdio bridge directly via npm:
 
