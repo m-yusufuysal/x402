@@ -185,6 +185,7 @@ export function createMcpOracleServer(options: McpOracleOptions = {}) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: requestBody,
+          signal: AbortSignal.timeout(15_000),
         });
         const challenge = await parseJsonSafely(res);
         return jsonToolResponse({
@@ -239,7 +240,7 @@ export function createMcpOracleServer(options: McpOracleOptions = {}) {
     },
     async () => {
       try {
-        const res = await fetch(`${apiBaseUrl}/api/v1/health`);
+        const res = await fetch(`${apiBaseUrl}/api/v1/health`, { signal: AbortSignal.timeout(10_000) });
         const data = await parseJsonSafely(res);
         if (!res.ok) {
           return errorToolResponse(`Oracle health check returned HTTP ${res.status}`, data);
@@ -273,7 +274,8 @@ export function createMcpOracleServer(options: McpOracleOptions = {}) {
     async ({ address }) => {
       try {
         const res = await fetch(
-          `${apiBaseUrl}/api/v1/preview?address=${encodeURIComponent(address)}`
+          `${apiBaseUrl}/api/v1/preview?address=${encodeURIComponent(address)}`,
+          { signal: AbortSignal.timeout(10_000) }
         );
         const data = await parseJsonSafely(res);
         if (!res.ok) {
