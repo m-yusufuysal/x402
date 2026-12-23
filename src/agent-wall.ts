@@ -122,6 +122,9 @@ export interface WallTile {
   blockId?: string | null;
   blockRect?: WallBlockRect | null;
   claimedAt: string;
+  /** Payment rail used (missing on older tiles = Base USDC). */
+  chain?: string;
+  asset?: string;
   sponsored: true;
 }
 
@@ -743,6 +746,8 @@ export class AgentWallStore {
     txHash: string;
     tipMicroUsd?: number;
     blockRect?: WallBlockRect | null;
+    chain?: string;
+    asset?: string;
   }):
     | { ok: true; tiles: WallTile[] }
     | { ok: false; reason: "TILE_TAKEN" | "TX_ALREADY_USED"; takenIndexes?: number[] } {
@@ -767,6 +772,8 @@ export class AgentWallStore {
       blockId,
       blockRect: blockId ? (input.blockRect ?? null) : null,
       claimedAt,
+      ...(input.chain ? { chain: input.chain } : {}),
+      ...(input.asset ? { asset: input.asset } : {}),
       sponsored: true as const,
     }));
     for (const tile of tiles) this.tiles.set(tile.index, tile);
@@ -1018,6 +1025,10 @@ export function renderWallHtml(params: {
       .wall-paybox{display:none;border:1px dashed rgba(203,162,88,.6);border-radius:14px;padding:16px;background:rgba(203,162,88,.06)}
       .wall-paybox.show{display:block}
       .wall-paybox h3{margin:0 0 10px;color:#f6d58c;font-size:1rem}
+      .wall-rail-early{margin:4px 0 12px}
+      .wall-rail-hint{display:block;margin-top:5px;font-size:.72rem;color:var(--muted-sage);font-weight:400}
+      .wall-preview-tx{display:block;margin-top:10px;font-family:var(--font-mono);font-size:.74rem;color:var(--caramel-gold);text-decoration:underline;text-underline-offset:2px}
+      .wall-hovertip .wt-tx{display:block;color:var(--caramel-gold);font-size:.7rem;margin-top:3px}
       .wall-rail-label{display:block;margin:0 0 10px;font-size:.8rem;color:#cfe9dc}
       .wall-rail{display:block;width:100%;margin-top:6px;background:#04140d;color:#eafff5;border:1px solid rgba(0,255,157,.38);border-radius:10px;padding:9px 10px;font:inherit}
       .wall-token{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.74rem;color:#9fc4b2;margin:2px 0 6px;word-break:break-all}
@@ -1199,6 +1210,7 @@ export function renderWallHtml(params: {
                 <div class="wall-preview-meta" id="previewMeta"></div>
               </div>
             </div>
+            <a class="wall-preview-tx" id="previewTx" href="#" target="_blank" rel="noopener noreferrer" style="display:none"></a>
             <div class="wall-preview-actions">
               <a id="previewLink" href="#" target="_blank" rel="noopener noreferrer nofollow sponsored">Visit</a>
               <button type="button" id="previewClose">Close</button>
@@ -1209,7 +1221,7 @@ export function renderWallHtml(params: {
 
       <section class="wall-claim" id="claim">
         <h2>Claim a tile</h2>
-        <p class="wall-sub"><b>No wallet connect. No signature.</b> Reserve → send USDC on Base → paste tx hash.</p>
+        <p class="wall-sub"><b>No wallet connect. No signature.</b> Reserve → send USDC or USDT → paste tx hash.</p>
         ${renderWallOnchainProofHtml()}
         <form class="wall-form" id="claimForm" novalidate>
           <label>Name / Agent<input name="name" required maxlength="40" placeholder="e.g. Otto AI" autocomplete="off"></label>
@@ -1245,6 +1257,8 @@ export function renderWallHtml(params: {
               </div>
             </div>
           </details>
+
+          <label class="wall-rail-label wall-rail-early" for="payRailPick">Payment currency / network<select id="payRailPick" class="wall-rail" aria-label="Payment currency and network"></select><small class="wall-rail-hint">USDC or USDT — pick your token and network now; you can still change it after reserving.</small></label>
 
           <button type="button" class="wall-btn wall-btn-primary" id="reserveBtn">Reserve my tile — ${nextPrice === null ? "sold out" : formatUsd(nextPrice)}</button>
 
@@ -1323,12 +1337,35 @@ export function renderWallHtml(params: {
     <script>
       const TILES = ${tilesJson};
       const WALL_RAILS = ${wallRailsJson};
+      const WALL_EXPLORERS = {
+        base: ['BaseScan', 'https://basescan.org/tx/'],
+        ethereum: ['Etherscan', 'https://etherscan.io/tx/'],
+        bsc: ['BscScan', 'https://bscscan.com/tx/'],
+        arbitrum: ['Arbiscan', 'https://arbiscan.io/tx/'],
+        polygon: ['PolygonScan', 'https://polygonscan.com/tx/'],
+        optimism: ['Optimistic Etherscan', 'https://optimistic.etherscan.io/tx/'],
+        avalanche: ['Snowtrace', 'https://snowtrace.io/tx/'],
+        monad: ['MonadScan', 'https://monadscan.com/tx/'],
+        world: ['Worldscan', 'https://worldscan.org/tx/'],
+        tron: ['TronScan', 'https://tronscan.org/#/transaction/']
+      };
+      function tileTxProof(t){
+        if(!t || typeof t.txHash !== 'string') return null;
+        const h = t.txHash.trim();
+        if(!/^(0x[0-9a-fA-F]{64}|[0-9a-fA-F]{64})$/.test(h)) return null;
+        const ex = WALL_EXPLORERS[String(t.chain || 'base').toLowerCase()] || WALL_EXPLORERS.base;
+        return { url: ex[1] + h, explorer: ex[0] };
+      }
       const railState = { pay: WALL_RAILS[0], tip: WALL_RAILS[0] };
       const escRail = (v) => String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+      function railOptionLabel(r){
+        const net = r.kind === 'tron' ? 'TRON (TRC-20)' : String(r.label).replace(/^USD[CT] on /, '');
+        return r.symbol + ' · ' + net;
+      }
       function fillRailSelect(id){
         const sel = document.getElementById(id);
         if(!sel) return;
-        sel.innerHTML = WALL_RAILS.map(r => '<option value="' + escRail(r.id) + '">' + escRail(r.label) + '</option>').join('');
+        sel.innerHTML = WALL_RAILS.map(r => '<option value="' + escRail(r.id) + '">' + escRail(railOptionLabel(r)) + '</option>').join('');
         sel.value = WALL_RAILS[0].id;
       }
       function applyRail(which){
@@ -1351,8 +1388,12 @@ export function renderWallHtml(params: {
         const rail = railState[which];
         return rail.id === 'base:usdc' ? {} : { chain: rail.chain, asset: rail.asset };
       }
-      fillRailSelect('payRail'); fillRailSelect('tipRail');
-      document.getElementById('payRail').onchange = (ev) => { railState.pay = WALL_RAILS.find(r => r.id === ev.target.value) || WALL_RAILS[0]; applyRail('pay'); };
+      fillRailSelect('payRail'); fillRailSelect('tipRail'); fillRailSelect('payRailPick');
+      function syncPayRailSelects(){
+        ['payRail','payRailPick'].forEach(id => { const el = document.getElementById(id); if(el) el.value = railState.pay.id; });
+      }
+      document.getElementById('payRailPick').onchange = (ev) => { railState.pay = WALL_RAILS.find(r => r.id === ev.target.value) || WALL_RAILS[0]; syncPayRailSelects(); applyRail('pay'); };
+      document.getElementById('payRail').onchange = (ev) => { railState.pay = WALL_RAILS.find(r => r.id === ev.target.value) || WALL_RAILS[0]; syncPayRailSelects(); applyRail('pay'); };
       document.getElementById('tipRail').onchange = (ev) => { railState.tip = WALL_RAILS.find(r => r.id === ev.target.value) || WALL_RAILS[0]; applyRail('tip'); };
       const COLS = ${WALL_COLS}, ROWS = ${WALL_ROWS}, CELL = 4;
       const COMMITTED = ${store.committedCount};
@@ -1711,6 +1752,16 @@ export function renderWallHtml(params: {
         let host = t.url;
         try { host = new URL(t.url).hostname; } catch(e) {}
         link.textContent = 'Visit ' + host + ' ↗';
+        const txLink = document.getElementById('previewTx');
+        const txProof = t.isShowcase ? null : tileTxProof(t);
+        if(txProof){
+          txLink.href = txProof.url;
+          txLink.textContent = '✓ Verified on-chain · View tx on ' + txProof.explorer + ' ↗';
+          txLink.style.display = 'block';
+        } else {
+          txLink.style.display = 'none';
+          txLink.removeAttribute('href');
+        }
         preview.classList.add('show');
       }
       document.getElementById('previewClose').onclick = () => preview.classList.remove('show');
@@ -1762,6 +1813,12 @@ export function renderWallHtml(params: {
         const urlEl = document.createElement('span'); urlEl.className = 'wt-url'; urlEl.textContent = tile.url;
         const tagEl = document.createElement('span'); tagEl.className = 'wt-tag'; tagEl.textContent = tile.tagline;
         box.appendChild(nameEl); box.appendChild(urlEl); box.appendChild(tagEl);
+        const proof = tileTxProof(tile);
+        if(proof){
+          const txEl = document.createElement('span'); txEl.className = 'wt-tx';
+          txEl.textContent = '✓ Verified on-chain · View tx on ' + proof.explorer + ' ↗';
+          box.appendChild(txEl);
+        }
         hoverTip.appendChild(box);
         const wr = scrollWrap.getBoundingClientRect();
         const x = Math.min(wr.width - 280, Math.max(10, ev.clientX - wr.left + 14));
@@ -1953,6 +2010,7 @@ export function renderWallHtml(params: {
             railState.pay = found;
             const sel = document.getElementById('payRail');
             if(sel) sel.value = found.id;
+            syncPayRailSelects();
           }
         }
         setAmountText(
@@ -2061,7 +2119,7 @@ export function renderWallHtml(params: {
         const btn = ev.currentTarget;
         btn.disabled = true; out.textContent = 'Reserving your tile(s)…';
         try {
-          const payload = formBody();
+          const payload = Object.assign(formBody(), railClaimFields('pay'));
           const res = await fetch('/api/v1/wall/precheck', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify(payload) });
           const data = await res.json();
           if(!res.ok){ out.textContent = '✗ ' + (data.message || data.error || 'Reservation failed'); return; }

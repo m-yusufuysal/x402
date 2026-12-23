@@ -53,10 +53,9 @@ export function renderVerificationStripHtml(id = "verify"): string {
 /** Transparent on-chain proof for the Agent Wall. */
 export function renderWallOnchainProofHtml(): string {
   return `<div class="bg-onchain" id="wall-onchain-proof">
-          <b>No wallet connect &middot; No signatures.</b> You send a normal USDC transfer yourself from any wallet or exchange; BaseGuard never asks you to connect or sign.
+          <b>No wallet connect &middot; No signatures.</b> You send a normal USDC or USDT transfer yourself from any wallet or exchange; BaseGuard never asks you to connect or sign.
           <ul>
             <li>Receiving wallet on Base: <a href="${WALL_RECEIVING_WALLET_BASESCAN}" target="_blank" rel="noopener"><code>${WALL_RECEIVING_WALLET}</code> (view on BaseScan &#8599;)</a></li>
-            <li>Verified purchase by Laso Finance: <a href="${LASO_WALL_PURCHASE_BASESCAN}" target="_blank" rel="noopener">view transaction on BaseScan &#8599;</a></li>
           </ul>
         </div>`;
 }

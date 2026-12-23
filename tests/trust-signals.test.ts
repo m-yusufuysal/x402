@@ -31,7 +31,7 @@ describe("public trust & verification signals", () => {
     const html = renderWallOnchainProofHtml();
     expect(html).toContain("No wallet connect &middot; No signatures.");
     expect(html).toContain(`href="${WALL_RECEIVING_WALLET_BASESCAN}"`);
-    expect(html).toContain(`href="${LASO_WALL_PURCHASE_BASESCAN}"`);
+    expect(html).not.toContain("Verified purchase by Laso Finance");
     expect(WALL_RECEIVING_WALLET).toBe(PINNED_EVM_PAY_TO);
     expect(html).not.toMatch(/window\.ethereum|walletconnect|metamask/i);
   });
