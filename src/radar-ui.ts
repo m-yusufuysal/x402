@@ -2027,7 +2027,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
   return renderAppShell({
     title: "BaseGuard Multi-Chain Prepaid Credits — 9 EVM Chains + Solana & Instant API Key",
     description:
-      "Self-serve multi-chain prepaid API key checkout across 9 EVM mainnets + Solana (${depositRailCount} deposit rails: USDC, USDT incl. TRC-20 on TRON, ETH, BNB, POL, AVAX, SOL) starting at $1.",
+      `Self-serve multi-chain prepaid API key checkout across 9 EVM mainnets + Solana (${depositRailCount} deposit rails: USDC, USDT incl. TRC-20 on TRON, ETH, BNB, POL, AVAX, SOL) starting at $1.`,
     canonicalUrl: `${config.publicBaseUrl}/credits`,
     config,
     activeNav: "credits",

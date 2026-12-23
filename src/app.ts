@@ -6236,7 +6236,7 @@ ${entries}
         topupEndpoint: `${config.publicBaseUrl}/api/v1/credits/topup`,
         checkoutUrl: `${config.publicBaseUrl}/credits`,
         description:
-          "Hold SOL, ETH, BNB, POL, AVAX, MON, USDT, or USDC on any of 10 chains? Deposit >= $1 USD on Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Monad, World Chain, or Solana to mint an instant prepaid X-API-Key (${creditDepositRailCount} rails incl. TRON TRC-20 USDT, ~500 calls per $1, zero subscription lock-in).",
+          `Hold SOL, ETH, BNB, POL, AVAX, MON, USDT, or USDC on any of 10 chains? Deposit >= $1 USD on Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Monad, World Chain, or Solana to mint an instant prepaid X-API-Key (${creditDepositRailCount} rails incl. TRON TRC-20 USDT, ~500 calls per $1, zero subscription lock-in).`,
         supportedChains: [
           "base",
           "ethereum",
