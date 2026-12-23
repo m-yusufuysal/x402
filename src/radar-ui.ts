@@ -8,6 +8,7 @@ import {
 } from "./multichain-deposit.js";
 import { getAcceptedTronDepositEntry } from "./tron-deposit.js";
 import { resolveTronPayTo } from "./payto-pin.js";
+import { CATALOG_PAID_ENDPOINT_COUNT } from "./catalog.js";
 import { runCexArbScanner } from "./cex-trading-services.js";
 import {
   runPerpLiquidationRadar,
@@ -19,6 +20,15 @@ import {
   runCryptoCatalystSignal,
   type CryptoCatalystItem,
 } from "./p2-enterprise-services.js";
+
+/** Total accepted prepaid-credit deposit rails (EVM matrix + Solana + TRON TRC-20 USDT). */
+export function countCreditDepositRails(solanaPayTo: string, tronPayTo: string): number {
+  return (
+    getAcceptedMultiChainDepositMatrix().reduce((n, e) => n + e.assets.length, 0) +
+    getAcceptedSolanaDepositEntry(solanaPayTo).assets.length +
+    getAcceptedTronDepositEntry(tronPayTo).assets.length
+  );
+}
 
 export const RADAR_FEED_PATH = "/api/v1/radar/feed";
 export const RADAR_FEED_COST_MICRO_USD = 2_000; // $0.002 per unlocked refresh
@@ -571,7 +581,7 @@ function renderAppShell(params: {
   <div class="page-wrap">
     <div class="status-strip">
       <div><span class="dot-live"></span>BASEGUARD LIVE RISK ALERT TERMINAL // 8 CHAINS (9 EVM + SOLANA) · 6-CHAIN DIRECT x402</div>
-      <div>22 MULTI-CHAIN DEPOSIT RAILS FROM $1 (USDC · USDT · ETH · BNB · POL · AVAX · SOL) · ZERO LOCK-IN</div>
+      <div>27 MULTI-CHAIN DEPOSIT RAILS FROM $1 (USDC · USDT incl. TRON TRC-20 · ETH · BNB · POL · AVAX · SOL) · ZERO LOCK-IN</div>
     </div>
     <nav>
       <a class="brand" href="/">
@@ -823,7 +833,7 @@ export function renderLiveRadarHtml(config: AppConfig): string {
       <div>
         <strong style="color:#f6d58c;font-family:var(--font-mono);">TOP #1–#2 HIGHEST-RANKED SIGNALS LOCKED IN FREE PREVIEW</strong>
         <div style="font-size:0.86rem;color:var(--mint-cream);margin-top:4px;">
-          Start with just <strong>$1</strong> (500 live refreshes at $0.002 each) or grab a bonus pack ($10/+5%, $25/+10%, $50/+15%) across <strong>9 EVM chains + Solana (26 deposit rails)</strong>. Instant self-serve API key, auto-unlocked in your browser.
+          Start with just <strong>$1</strong> (500 live refreshes at $0.002 each) or grab a bonus pack ($10/+5%, $25/+10%, $50/+15%) across <strong>9 EVM chains + Solana + TRON (27 deposit rails)</strong>. Instant self-serve API key, auto-unlocked in your browser.
         </div>
       </div>
       <div class="hero-actions">
@@ -1186,6 +1196,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
       assets: tronEntry.assets,
     },
   ];
+  const depositRailCount = depositMatrix.reduce((n, entry) => n + entry.assets.length, 0);
   const chainLabels: Record<string, string> = {
     base: "Base",
     ethereum: "Ethereum",
@@ -1371,9 +1382,9 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
 
   const bodyHtml = `
     <section class="hero">
-      <span class="pill pill-green">MULTI-CHAIN PREPAID CHECKOUT · 9 EVM + SOLANA · 26 DEPOSIT RAILS · INSTANT API KEY</span>
+      <span class="pill pill-green">MULTI-CHAIN PREPAID CHECKOUT · 9 EVM + SOLANA + TRON · ${depositRailCount} DEPOSIT RAILS · INSTANT API KEY</span>
       <h1>Prepaid <em>Multi-Chain API Credits</em></h1>
-      <p>Fund a single <code>bg_live_...</code> API key starting at <strong>$1</strong> with <strong>USDC, USDT, ETH, BNB, POL, AVAX, or SOL across 9 EVM mainnets + Solana</strong> (Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Monad, World Chain, Solana). Unlock all 8 rows per tab on <a href="/radar">/radar</a> ($0.002/refresh) and access all 59 BaseGuard paid APIs with up to +15% deposit bonus and zero monthly lock-in.</p>
+      <p>Fund a single <code>bg_live_...</code> API key starting at <strong>$1</strong> with <strong>USDC, USDT, ETH, BNB, POL, AVAX, or SOL across 9 EVM mainnets + Solana + TRON</strong> (Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Monad, World Chain, Solana, TRON TRC-20 USDT). Unlock all 8 rows per tab on <a href="/radar">/radar</a> ($0.002/refresh) and access all ${CATALOG_PAID_ENDPOINT_COUNT} BaseGuard paid APIs with up to +15% deposit bonus and zero monthly lock-in.</p>
     </section>
 
     <section class="plans-grid" aria-label="Prepaid Credit Plans">
@@ -1382,7 +1393,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
 
     <section class="two-col">
       <div class="card">
-        <div class="step-label">Step 1 · Deposit Crypto (9 EVM Mainnets + Solana)</div>
+        <div class="step-label">Step 1 · Deposit Crypto (9 EVM Mainnets + Solana + TRON · ${depositRailCount} rails)</div>
         <h2 style="margin:6px 0 10px;font-size:1.15rem;">Send <span id="selected-amount">$10</span> <span id="selected-asset-label">USDC</span> on <span id="selected-chain-label">Base</span></h2>
         <p style="margin:0 0 10px;color:var(--mint-cream);font-size:0.88rem;">
           Pick any of the <strong>11 supported networks (9 EVM + Solana + TRON)</strong> and send <strong>USDC, USDT (incl. TRC-20 on TRON), or native coin (ETH / BNB / POL / AVAX / SOL)</strong> to the displayed BaseGuard deposit address below. Minimum deposit: <strong>$1.00 USD</strong>. Redeem within 24 hours.
@@ -1423,6 +1434,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
         <details id="manual-deposit-details" class="manual-sig" open>
           <summary>Manual Transfer Details (Exchange / Mobile Wallet / Solana / TRON)</summary>
           <div class="field-label" id="deposit-address-label">Unified Multi-Chain Deposit Address (payTo · All 9 EVM Chains)</div>
+          <p class="credits-fee-warn" id="creditsFeeWarn" style="margin:8px 0 10px;font-size:0.8rem;color:#f6d58c;">Send the <b>exact</b> amount shown for your pack — if withdrawing from an exchange, add the withdrawal fee on top so the net received matches (minimum $1.00 credited).</p>
           <div class="copy-box">
             <code id="deposit-address">${escapeHtml(config.payTo)}</code>
             <button class="btn btn-ghost" id="copy-address-btn" type="button">Copy</button>
@@ -2015,7 +2027,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
   return renderAppShell({
     title: "BaseGuard Multi-Chain Prepaid Credits — 9 EVM Chains + Solana & Instant API Key",
     description:
-      "Self-serve multi-chain prepaid API key checkout across 9 EVM mainnets + Solana (26 deposit rails: USDC, USDT, ETH, BNB, POL, AVAX, SOL) starting at $1.",
+      "Self-serve multi-chain prepaid API key checkout across 9 EVM mainnets + Solana (${depositRailCount} deposit rails: USDC, USDT incl. TRC-20 on TRON, ETH, BNB, POL, AVAX, SOL) starting at $1.",
     canonicalUrl: `${config.publicBaseUrl}/credits`,
     config,
     activeNav: "credits",

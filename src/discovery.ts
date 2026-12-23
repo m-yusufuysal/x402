@@ -1719,7 +1719,7 @@ ${RESEARCH_ARTICLES.map((a) => `  - ${a.shortTitle}: \`${config.publicBaseUrl}/r
 ## Payment Rails (10 networks)
 - **Primary — ${CATALOG_PROTOCOL} USDC across 10 networks:** Base, Solana, Polygon, Arbitrum, Avalanche, BSC, Ethereum, Optimism, Monad and World Chain, via Coinbase CDP, PayAI, Dexter and Daydreams facilitators. The HTTP 402 response lists every accepted network with task-language service name, tags and price; bad input returns 400 with no charge.
 - **Secondary — Native ETH / WETH on Base:** transfer the USD-equivalent ETH or WETH to \`${config.payTo}\` on Base and pass the confirmed tx hash in the \`X-PAYMENT-ETH-TX\` header (replay-protected, single-use).
-- **Prepaid credits:** deposit $1+ across 26 multi-chain rails for an instant X-API-Key at \`${config.publicBaseUrl}/credits\`.
+- **Prepaid credits:** deposit $1+ across 27 multi-chain rails (incl. TRON TRC-20 USDT) for an instant X-API-Key at \`${config.publicBaseUrl}/credits\`.
 
 ### Request Body
 \`\`\`json

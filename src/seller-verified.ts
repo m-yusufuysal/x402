@@ -215,7 +215,10 @@ export function buildSellerScorecard(input: {
   };
 }
 
-const BASE_USDC = "0x833589fcd6ed6e08f4c7c32d4f71b54bda02913";
+// Base native USDC (FiatTokenV2). Must be a 20-byte (42-char) address: a
+// 41-char typo here made every eth_getLogs call fail with "Invalid params",
+// so GET /seller/:address retried every RPC and returned 502 after ~23s.
+export const BASE_USDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913";
 const TRANSFER_TOPIC =
   "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const RPC_URLS = [
@@ -228,11 +231,23 @@ const CHUNK_BLOCKS = 50_000;
 
 type FetchImpl = typeof fetch;
 
+// Hard wall-clock budget for one scorecard fetch so a degraded RPC set can
+// never hang the request until an upstream proxy turns it into a 502.
+const SELLER_FETCH_BUDGET_MS = 15_000;
+const RPC_CALL_TIMEOUT_MS = 6_000;
+
+class RpcBudgetExceededError extends Error {
+  constructor() {
+    super("Base RPC time budget exceeded for seller scorecard");
+  }
+}
+
 async function rpcCall(
   fetchImpl: FetchImpl,
   method: string,
   params: unknown[],
-  preferredRpcUrl?: string
+  preferredRpcUrl?: string,
+  deadlineAt: number = Date.now() + SELLER_FETCH_BUDGET_MS
 ): Promise<unknown> {
   let lastError: Error | null = null;
   // eth_getLogs is rate-limited/disabled on the default Base RPC, so public
@@ -241,24 +256,28 @@ async function rpcCall(
     ? [...RPC_URLS.filter((u) => u !== preferredRpcUrl), preferredRpcUrl]
     : RPC_URLS;
   for (let attempt = 0; attempt < 2; attempt++) {
-   for (const url of urls) {
-    try {
-      const res = await fetchImpl(url, {
-        method: "POST",
-        headers: { "content-type": "application/json", "user-agent": "BaseGuard/2.5.1 (+https://baseguard.xyz/verified)" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-        signal: AbortSignal.timeout(8_000),
-      });
-      if (!res.ok) throw new Error(`RPC HTTP ${res.status}`);
-      const json = (await res.json()) as { result?: unknown; error?: { message?: string } };
-      if (json.error) throw new Error(json.error.message ?? "RPC error");
-      return json.result;
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
+    for (const url of urls) {
+      const remaining = deadlineAt - Date.now();
+      if (remaining <= 250) throw lastError ?? new RpcBudgetExceededError();
+      try {
+        const res = await fetchImpl(url, {
+          method: "POST",
+          headers: { "content-type": "application/json", "user-agent": "BaseGuard/2.5.1 (+https://baseguard.xyz/verified)" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+          signal: AbortSignal.timeout(Math.max(250, Math.min(RPC_CALL_TIMEOUT_MS, remaining))),
+        });
+        if (!res.ok) throw new Error("RPC HTTP " + res.status);
+        const json = (await res.json()) as { result?: unknown; error?: { message?: string } };
+        if (json.error) throw new Error(json.error.message ?? "RPC error");
+        return json.result;
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error(String(err));
+      }
     }
-   }
-   // Rate limits on public RPCs are transient; back off and retry.
-   await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+    const backoffMs = 800 * (attempt + 1);
+    if (deadlineAt - Date.now() <= backoffMs + 250) break;
+    // Rate limits on public RPCs are transient; back off and retry.
+    await new Promise((r) => setTimeout(r, backoffMs));
   }
   throw lastError ?? new Error("All Base RPC endpoints failed");
 }
@@ -277,7 +296,8 @@ export async function fetchSellerPayments(input: {
   rpcUrl?: string;
 }): Promise<{ fromBlock: number; toBlock: number; payments: SellerPayment[]; coverage: { chunksOk: number; chunksTotal: number; complete: boolean } }> {
   const fetchImpl = input.fetchImpl ?? fetch;
-  const headHex = (await rpcCall(fetchImpl, "eth_blockNumber", [], input.rpcUrl)) as string;
+  const deadlineAt = Date.now() + SELLER_FETCH_BUDGET_MS;
+  const headHex = (await rpcCall(fetchImpl, "eth_blockNumber", [], input.rpcUrl, deadlineAt)) as string;
   const toBlock = parseInt(headHex, 16);
   const fromBlock = Math.max(0, toBlock - input.windowDays * BLOCKS_PER_DAY);
   const toTopic = `0x${"0".repeat(24)}${input.seller.toLowerCase().slice(2)}`;
@@ -298,7 +318,7 @@ export async function fetchSellerPayments(input: {
           fromBlock: `0x${start.toString(16)}`,
           toBlock: `0x${end.toString(16)}`,
         },
-      ], input.rpcUrl)) as RawLog[];
+      ], input.rpcUrl, deadlineAt)) as RawLog[];
       chunksOk++;
       for (const log of logs ?? []) {
         const fromTopic = log.topics?.[1];
@@ -316,8 +336,8 @@ export async function fetchSellerPayments(input: {
       }
     } catch (err) {
       lastChunkError = err instanceof Error ? err : new Error(String(err));
+      if (err instanceof RpcBudgetExceededError || deadlineAt - Date.now() <= 250) break;
     }
-    await new Promise((r) => setTimeout(r, 300));
   }
   if (chunksOk === 0) {
     throw lastChunkError ?? new Error("All Base RPC endpoints failed");

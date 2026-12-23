@@ -26,7 +26,7 @@ Support: support@baseguard.xyz
 
 ---
 
-BaseGuard **v2.5.1** exposes **68 pay-per-request endpoints** (`$0.001–$0.25 USDC`) and **42 Remote MCP tools** (all annotated with `title`, `annotations`, and `outputSchema`). Coverage spans **10 chains** (**9 EVM mainnets**: Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Monad, World Chain + **Solana**), with pay-per-call `HTTP 402` (`x402 v2` direct USDC settlement across **10 networks** via 3 open/institutional facilitators: Coinbase CDP, PayAI & Ultravioleta DAO), **25+ multi-chain deposit rails** for prepaid API keys (`USDC, USDT, ETH, BNB, POL, AVAX, MON, SOL` starting at `$1`), with **Paid-on-Proof HTTP 503** (`chargeOnError: false` — `$0` settled on upstream errors) and **RFC 8785 JCS + Ed25519** signed receipts.
+BaseGuard **v2.5.1** exposes **68 pay-per-request endpoints** (`$0.001–$0.25 USDC`) and **42 Remote MCP tools** (all annotated with `title`, `annotations`, and `outputSchema`). Coverage spans **10 chains** (**9 EVM mainnets**: Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Monad, World Chain + **Solana**), with pay-per-call `HTTP 402` (`x402 v2` direct USDC settlement across **10 networks** via 3 open/institutional facilitators: Coinbase CDP, PayAI & Ultravioleta DAO), **27 multi-chain deposit rails** for prepaid API keys (`USDC, USDT, ETH, BNB, POL, AVAX, MON, SOL` starting at `$1`), with **Paid-on-Proof HTTP 503** (`chargeOnError: false` — `$0` settled on upstream errors) and **RFC 8785 JCS + Ed25519** signed receipts.
 
 ```
 Agent / Application / LLM
@@ -119,7 +119,7 @@ Compatible with any external pre-sign policy SDK (e.g. Warns, AgentKit, ElizaOS,
 
 ## Billing, Webhooks & Referrals
 
-- **Prepaid API Keys (`POST /api/v1/credits/quote` & `/topup`):** Fund via **22 multi-chain deposit rails** across 7 EVM mainnets (`USDC`, `USDT`, `ETH`, `BNB`, `POL`, `AVAX`) + Solana (`USDC` SPL & `SOL`) starting at **`$1` Micro Starter** (`$10` → `+5%`, `$25` → `+10%`, `$50` → `+15%`), verified on-chain with EIP-191 or Solana Ed25519 payer binding. Unlocks `<100ms` latency, automatic repeat-buyer rebates (**Silver 5% / Gold 10% / Whale 15%**), and tiered rate limits up to **30 req/s**.
+- **Prepaid API Keys (`POST /api/v1/credits/quote` & `/topup`):** Fund via **27 multi-chain deposit rails** across 9 EVM mainnets, Solana and TRON (TRC-20 USDT) (`USDC`, `USDT`, `ETH`, `BNB`, `POL`, `AVAX`) + Solana (`USDC` SPL & `SOL`) starting at **`$1` Micro Starter** (`$10` → `+5%`, `$25` → `+10%`, `$50` → `+15%`), verified on-chain with EIP-191 or Solana Ed25519 payer binding. Unlocks `<100ms` latency, automatic repeat-buyer rebates (**Silver 5% / Gold 10% / Whale 15%**), and tiered rate limits up to **30 req/s**.
 - **Prepaid Webhooks (`POST /api/v1/webhooks/subscribe`):** Push-based HMAC-SHA256 alerts (`cex_arb`, `perp_funding`, `polymarket_arb`, `liquidation_shock`) at `$0.002` per delivered event.
 - **Agent Referrals (`POST /api/v1/credits/claim-referral`):** Include `referrerWallet` on paid requests to accrue **10% referral credits**, claimable on-chain via EIP-191 signature.
 

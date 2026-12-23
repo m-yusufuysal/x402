@@ -71,7 +71,7 @@ async function cmdDemo() {
   console.log(JSON.stringify(out, null, 2));
   console.log(`\nNext step: Hard-block risky wallet signatures in 5 lines:`);
   console.log(`  import { createBaseGuardEnforcer } from "${BASE_URL}/enforcer.mjs";`);
-  console.log(`  Starter prepaid key ($1 across 22 rails): ${BASE_URL}/credits`);
+  console.log(`  Starter prepaid key ($1 across 27 rails incl. TRON TRC-20 USDT): ${BASE_URL}/credits`);
 }
 
 async function cmdCheck(target, chain) {
