@@ -157,13 +157,16 @@ curl -s -X POST https://baseguard.xyz/api/v1/wall/claim \
 
 Blocks (e.g. 3×3, 5×5, 10×10) can be reserved in one `precheck` with `block: {x, y, w, h}` or `tileIndexes: [...]`.
 
-## Agent Plugins (npm)
+## npm Packages
 
-| Package | Framework | npm |
+| Package | Description | npm |
 | :--- | :--- | :--- |
-| `@baseguard1324/agentkit-actions` | Coinbase AgentKit | [npmjs.com/package/@baseguard1324/agentkit-actions](https://www.npmjs.com/package/@baseguard1324/agentkit-actions) |
-| `@baseguard1324/elizaos-plugin` | ElizaOS | [npmjs.com/package/@baseguard1324/elizaos-plugin](https://www.npmjs.com/package/@baseguard1324/elizaos-plugin) |
-| `@baseguard1324/game-plugin` | Virtuals GAME | [npmjs.com/package/@baseguard1324/game-plugin](https://www.npmjs.com/package/@baseguard1324/game-plugin) |
+| `x402-token-risk-oracle` | Core x402 token & smart contract risk oracle + MCP | [npmjs.com/package/x402-token-risk-oracle](https://www.npmjs.com/package/x402-token-risk-oracle) |
+| `@baseguard1324/x402-oracle` | Full BaseGuard x402 v2 API & MCP package | [npmjs.com/package/@baseguard1324/x402-oracle](https://www.npmjs.com/package/@baseguard1324/x402-oracle) |
+| `n8n-nodes-baseguard` | Official n8n Community Node | [npmjs.com/package/n8n-nodes-baseguard](https://www.npmjs.com/package/n8n-nodes-baseguard) |
+| `@baseguard1324/agentkit-actions` | Coinbase AgentKit ActionProvider | [npmjs.com/package/@baseguard1324/agentkit-actions](https://www.npmjs.com/package/@baseguard1324/agentkit-actions) |
+| `@baseguard1324/elizaos-plugin` | ElizaOS plugin | [npmjs.com/package/@baseguard1324/elizaos-plugin](https://www.npmjs.com/package/@baseguard1324/elizaos-plugin) |
+| `@baseguard1324/game-plugin` | Virtuals GAME plugin | [npmjs.com/package/@baseguard1324/game-plugin](https://www.npmjs.com/package/@baseguard1324/game-plugin) |
 
 ## Trust, Legal & Discovery
 

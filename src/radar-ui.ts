@@ -387,10 +387,8 @@ function renderAppShell(params: {
       name: "BaseGuard (baseguard.xyz)",
       url: params.config.publicBaseUrl,
       sameAs: [
-        "https://github.com/m-yusufuysal/x402",
         "https://www.npmjs.com/package/@baseguard1324/x402-oracle",
         "https://x.com/baseguardxyz",
-        "https://x.com/HowardScottt",
       ],
     },
     about: params.activeNav === "credits"
