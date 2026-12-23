@@ -897,7 +897,9 @@ export function createApp(options: CreateAppOptions): {
     Silver: new TokenBucketRateLimiter({ capacity: 120, refillPerSecond: 10, maxTrackedIps: 10_000 }),
     Gold: new TokenBucketRateLimiter({ capacity: 220, refillPerSecond: 18, maxTrackedIps: 10_000 }),
     Whale: new TokenBucketRateLimiter({ capacity: 360, refillPerSecond: 30, maxTrackedIps: 10_000 }),
-    FallbackIp: new TokenBucketRateLimiter({ capacity: 120, refillPerSecond: 10, maxTrackedIps: 10_000 }),
+    // Anonymous paid-route probes (e.g. catalog discovery checks that send ~120
+    // consecutive 402 probes) get a 300 burst so they are not cut off with 429s.
+    FallbackIp: new TokenBucketRateLimiter({ capacity: 300, refillPerSecond: 10, maxTrackedIps: 10_000 }),
   };
   const bootTime = Date.now();
   // SEC-04: Keep Ed25519 attestation key strictly decoupled from ADMIN_API_KEY

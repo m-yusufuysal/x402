@@ -8,7 +8,8 @@ import {
 } from "./catalog.js";
 import type { AppConfig } from "./config.js";
 import { SUPPORTED_EVM_CHAINS } from "./evm-chains.js";
-import { PAYAI_SECONDARY_CAIP2_LIST } from "./payai-facilitator.js";
+import { PAYAI_SECONDARY_CAIP2_LIST, buildPayAiMultiChainAccepts } from "./payai-facilitator.js";
+import { resolveSolanaPayTo } from "./payto-pin.js";
 import { GEO_GUIDES } from "./guides.js";
 import {
   LLM_CHAT_DESCRIPTION,
@@ -1762,8 +1763,176 @@ curl -i -X POST ${config.publicBaseUrl}${PAID_ENDPOINT_PATH} \\
 `;
 }
 
-export function buildOpenApiSpec(config: AppConfig) {
+type JsonRecord = Record<string, unknown>;
+
+function isJsonRecord(v: unknown): v is JsonRecord {
+  return Boolean(v) && typeof v === "object" && !Array.isArray(v);
+}
+
+function inferJsonType(v: unknown): string {
+  if (Array.isArray(v)) return "array";
+  if (v === null) return "string";
+  if (typeof v === "number") return Number.isInteger(v) ? "integer" : "number";
+  if (typeof v === "boolean") return "boolean";
+  if (typeof v === "object") return "object";
+  return "string";
+}
+
+/** Converts a bazaar bodyFields/queryParams map into a JSON Schema object. */
+function schemaFromFieldMap(fields: JsonRecord): JsonRecord {
+  const properties: JsonRecord = {};
+  const required: string[] = [];
+  for (const [name, raw] of Object.entries(fields)) {
+    if (!isJsonRecord(raw)) continue;
+    const prop: JsonRecord = {};
+    if (typeof raw.type === "string") prop.type = raw.type;
+    if (typeof raw.description === "string") prop.description = raw.description;
+    if (Array.isArray(raw.enum)) prop.enum = raw.enum;
+    if ("example" in raw) prop.example = raw.example;
+    properties[name] = prop;
+    if (raw.required === true) required.push(name);
+  }
   return {
+    type: "object",
+    ...(required.length > 0 ? { required } : {}),
+    properties,
+  };
+}
+
+/** Builds a permissive JSON Schema object from an example payload. */
+function schemaFromExample(example: JsonRecord): JsonRecord {
+  const properties: JsonRecord = {};
+  for (const [name, value] of Object.entries(example)) {
+    const prop: JsonRecord = { type: inferJsonType(value) };
+    if (Array.isArray(value) && value.length > 0) prop.items = { type: inferJsonType(value[0]) };
+    properties[name] = prop;
+  }
+  return { type: "object", properties, additionalProperties: true };
+}
+
+const OPTIONAL_QUERY_PARAM_EXAMPLES: Record<string, unknown> = {
+  address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+  chain: "base",
+  url: "https://baseguard.xyz/api/v1/token-risk-audit",
+};
+
+const OPENAPI_METHODS = new Set(["get", "post", "put", "patch", "delete"]);
+
+/**
+ * Nevermined catalog agents use OpenAPI request examples to make their first call.
+ * Ensures every /api/v1 operation carries a valid request example:
+ * - POST/PUT/PATCH: `requestBody.content["application/json"].example` (a requestBody
+ *   with a schema derived from the bazaar input schema is added when missing).
+ * - GET with query/path parameters: `example` on each parameter.
+ * - GET without input: an explicit empty `x-example-request: {}` extension.
+ */
+export function attachOpenApiRequestExamples(spec: JsonRecord, config: AppConfig): void {
+  const paths = spec.paths;
+  if (!isJsonRecord(paths)) return;
+  const manifest = buildWellKnownX402(config) as unknown as {
+    endpoints: Array<WellKnownEndpointLike & { inputSchema?: JsonRecord }>;
+  };
+  const byPath = new Map<string, WellKnownEndpointLike & { inputSchema?: JsonRecord }>();
+  for (const ep of manifest.endpoints) {
+    try {
+      byPath.set(new URL(ep.resource).pathname, ep);
+    } catch {
+      // ignore malformed resource URLs
+    }
+  }
+
+  const manualExamples: Record<string, Record<string, unknown>> = {
+    "/api/v1/preview": { address: config.networkMeta.usdcAddress },
+    "/api/v1/public/crypto/price/BTC": { symbol: "BTC" },
+    "/api/v1/public/gas/base": { chain: "base" },
+  };
+  for (const [path, pathItem] of Object.entries(paths)) {
+    if (!path.startsWith("/api/v1") || !isJsonRecord(pathItem)) continue;
+    const ep = byPath.get(path);
+    for (const [method, opRaw] of Object.entries(pathItem)) {
+      if (!OPENAPI_METHODS.has(method) || !isJsonRecord(opRaw)) continue;
+      const op = opRaw;
+      const example: JsonRecord =
+        ep?.exampleRequest && isJsonRecord(ep.exampleRequest)
+          ? { ...ep.exampleRequest }
+          : { ...(manualExamples[path] ?? {}) };
+      const inputSchema = ep?.inputSchema && isJsonRecord(ep.inputSchema) ? ep.inputSchema : undefined;
+
+      if (method === "get" || method === "delete") {
+        const params: unknown[] = Array.isArray(op.parameters) ? [...(op.parameters as unknown[])] : [];
+        const queryParams = inputSchema && isJsonRecord(inputSchema.queryParams) ? inputSchema.queryParams : undefined;
+        if (queryParams) {
+          for (const [name, raw] of Object.entries(queryParams)) {
+            if (!isJsonRecord(raw) || params.some((p) => isJsonRecord(p) && p.name === name)) continue;
+            params.push({
+              name,
+              in: "query",
+              required: raw.required === true,
+              ...(typeof raw.description === "string" ? { description: raw.description } : {}),
+              schema: {
+                type: typeof raw.type === "string" ? raw.type : "string",
+                ...(Array.isArray(raw.enum) ? { enum: raw.enum } : {}),
+              },
+            });
+          }
+        }
+        for (const p of params) {
+          if (!isJsonRecord(p) || "example" in p || "examples" in p) continue;
+          const name = String(p.name ?? "");
+          if (name in example) {
+            p.example = example[name];
+          } else if (isJsonRecord(p.schema) && "example" in p.schema) {
+            p.example = p.schema.example;
+          } else if (isJsonRecord(p.schema) && Array.isArray(p.schema.enum) && p.schema.enum.length > 0) {
+            p.example = p.schema.enum[0];
+          } else if (isJsonRecord(p.schema)) {
+            // Optional alternative parameters still get a representative example.
+            const fallback = OPTIONAL_QUERY_PARAM_EXAMPLES[name];
+            if (fallback !== undefined) p.example = fallback;
+          }
+        }
+        if (params.length > 0) {
+          op.parameters = params;
+          op["x-example-request"] = Object.fromEntries(
+            params
+              .filter((p): p is JsonRecord => isJsonRecord(p) && "example" in p)
+              .map((p) => [String(p.name), p.example])
+          );
+        } else {
+          // Path segments such as /public/crypto/price/BTC are concrete in this spec;
+          // document the example input via an extension instead of a path parameter.
+          op["x-example-request"] = { ...(manualExamples[path] ?? {}) };
+        }
+        continue;
+      }
+
+      // Body methods
+      let requestBody = isJsonRecord(op.requestBody) ? op.requestBody : undefined;
+      if (!requestBody) {
+        const bodyFields = inputSchema && isJsonRecord(inputSchema.bodyFields) ? inputSchema.bodyFields : undefined;
+        const schema =
+          bodyFields && Object.keys(bodyFields).length > 0 ? schemaFromFieldMap(bodyFields) : schemaFromExample(example);
+        requestBody = {
+          required: Array.isArray(schema.required) && (schema.required as unknown[]).length > 0,
+          content: { "application/json": { schema } },
+        };
+        op.requestBody = requestBody;
+      }
+      const content = isJsonRecord(requestBody.content) ? requestBody.content : {};
+      requestBody.content = content;
+      const mediaTypeKey =
+        Object.keys(content).find((k) => k.includes("json")) ?? Object.keys(content)[0] ?? "application/json";
+      const media = isJsonRecord(content[mediaTypeKey]) ? (content[mediaTypeKey] as JsonRecord) : {};
+      content[mediaTypeKey] = media;
+      if (!("example" in media) && !("examples" in media)) {
+        media.example = example;
+      }
+    }
+  }
+}
+
+export function buildOpenApiSpec(config: AppConfig) {
+  const spec = {
     openapi: "3.1.0",
     info: {
       title: config.agentName,
@@ -3353,6 +3522,8 @@ export function buildOpenApiSpec(config: AppConfig) {
       ),
     },
   };
+  attachOpenApiRequestExamples(spec as unknown as Record<string, unknown>, config);
+  return spec;
 }
 
 export function buildAiPluginManifest(config: AppConfig) {
@@ -3375,6 +3546,68 @@ export function buildAiPluginManifest(config: AppConfig) {
     logo_url: `${config.publicBaseUrl}/favicon.svg`,
     contact_email: "support@baseguard.xyz",
     legal_info_url: `${config.publicBaseUrl}/llms.txt`,
+  };
+}
+
+type WellKnownEndpointLike = {
+  resource: string;
+  type?: string;
+  method?: string;
+  description?: string;
+  mimeType?: string;
+  pricing: {
+    priceUsd: string;
+    maxAmountRequired: string;
+    asset?: string;
+    network?: string;
+    scheme?: string;
+    payTo?: string;
+  };
+  inputSchema?: Record<string, unknown>;
+  outputSchema?: Record<string, unknown>;
+  exampleRequest?: Record<string, unknown>;
+};
+
+/**
+ * Builds one /.well-known/x402 `resources[]` object with an `accepts` array whose
+ * entries mirror the payment requirements returned by the endpoint's HTTP 402.
+ */
+export function buildWellKnownResourceEntry(config: AppConfig, ep: WellKnownEndpointLike) {
+  const amount = String(ep.pricing.maxAmountRequired);
+  const baseAccept = {
+    scheme: ep.pricing.scheme ?? "exact",
+    network: config.network,
+    asset: ep.pricing.asset ?? config.networkMeta.usdcAddress,
+    payTo: ep.pricing.payTo ?? config.payTo,
+    amount,
+    maxAmountRequired: amount,
+    resource: ep.resource,
+    description: ep.description,
+    mimeType: ep.mimeType ?? "application/json",
+    maxTimeoutSeconds: 60,
+    extra: { name: "USD Coin", version: "2" },
+  };
+  const multiChainActive = config.network === "base" && process.env.PAYAI_ENABLED !== "false";
+  const secondary = multiChainActive
+    ? buildPayAiMultiChainAccepts({
+        priceUsd: ep.pricing.priceUsd,
+        evmPayTo: config.payTo,
+        solanaPayTo: resolveSolanaPayTo(config.solanaPayTo),
+        resource: ep.resource,
+        maxTimeoutSeconds: 300,
+      }).map((a) => ({ ...a, maxAmountRequired: a.amount }))
+    : [];
+  return {
+    resource: ep.resource,
+    url: ep.resource,
+    type: ep.type ?? "http",
+    method: ep.method ?? "POST",
+    description: ep.description,
+    mimeType: ep.mimeType ?? "application/json",
+    accepts: [baseAccept, ...secondary],
+    ...(ep.inputSchema ? { inputSchema: ep.inputSchema } : {}),
+    ...(ep.outputSchema ? { outputSchema: ep.outputSchema } : {}),
+    ...(ep.exampleRequest ? { exampleRequest: ep.exampleRequest } : {}),
   };
 }
 
@@ -3641,7 +3874,12 @@ export function buildWellKnownX402(config: AppConfig) {
       chargeOnError: false,
       paidOnProof: true,
     },
-    resources: bazaar.resources.map((r) => r.resource),
+    // Nevermined catalog discovery expects each resource as an object carrying an
+    // `accepts` array (scheme, network, asset, payTo, amount). Base (CDP) is listed
+    // first, followed by the secondary multi-chain options advertised in HTTP 402.
+    resources: enrichedEndpoints.map((ep) => buildWellKnownResourceEntry(config, ep)),
+    // Legacy flat URL list kept for existing crawlers that read plain strings.
+    resourceUrls: bazaar.resources.map((r) => r.resource),
     jwksUrl: `${config.publicBaseUrl}/.well-known/jwks.json`,
     provider: bazaar.provider,
     network: config.network,
