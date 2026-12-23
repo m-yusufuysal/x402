@@ -10,7 +10,7 @@ description: Pay-per-call AI & crypto APIs across 10 chains (9 EVM + Solana): co
 - **x402 Direct Settlement (10 Networks):** Base, Solana, Polygon, Arbitrum, Avalanche, BSC, Ethereum, Optimism, Monad, World Chain (USDC, x402 v2).
 - **Free lite tier (no key):** `GET https://baseguard.xyz/api/v1/lite?address=0x...` — risk score + top-3 reasons; use before buying an unfamiliar token, then upgrade to the paid audit for the full evidence chain.
 - **Intent facade:** `GET https://baseguard.xyz/api/v1/facade` — 6 task-shaped entry points (before buying, before signing, verify report, watch token, deep due diligence, MCP safety).
-- **Prepaid API Keys (22 Multi-Chain Rails):** Deposit `USDC`, `USDT`, `ETH`, `BNB`, `POL`, `AVAX`, or `SOL` across Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche & Solana starting at `$1` (`/credits`).
+- **Prepaid API Keys (27 Multi-Chain Rails):** Deposit `USDC`, `USDT`, `ETH`, `BNB`, `POL`, `AVAX`, or `SOL` across Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Monad, World Chain & Solana, plus TRC-20 `USDT` on TRON starting at `$1` (`/credits`).
 - **Paid-on-Proof:** upstream errors return HTTP 503 with `chargeOnError: false` — $0 settled.
 - **Signed receipts:** Ed25519-signed, verifiable at `https://baseguard.xyz/verify-receipt`.
 - **Support:** support@baseguard.xyz

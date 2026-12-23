@@ -79,6 +79,11 @@ import {
   renderVerifiedPageHtml,
 } from "./seller-verified.js";
 import {
+  bridgePaymentSignatureToV1,
+  bridgeXPaymentIfV2,
+  buildPaymentDiagnostics,
+} from "./x402-payment-bridge.js";
+import {
   BASEGUARD_CREDIT_PLANS,
   DEFAULT_SPEND_SAFETY_METADATA,
   PrepaidCreditStore,
@@ -3277,7 +3282,7 @@ ${entries}
                       priceUsd: config.deepPriceUsd,
                     },
                     prepaidCreditsUrl: `${config.publicBaseUrl}/credits`,
-                    prepaidStarterHint: "Pass X-BaseGuard-Key: bg_live_... on /mcp (from $1 across 22 deposit rails) to execute paid tools directly inside Claude/Cursor, or pay per call via x402 v2 across 10 chains.",
+                    prepaidStarterHint: `Pass X-BaseGuard-Key: bg_live_... on /mcp (from $1 across ${creditDepositRailCount} deposit rails incl. TRON TRC-20 USDT) to execute paid tools directly inside Claude/Cursor, or pay per call via x402 v2 across 10 chains.`,
                     preSignEnforcerSdk: `${config.publicBaseUrl}/enforcer.mjs`,
                   },
                   null,
@@ -5484,10 +5489,14 @@ ${entries}
 
   const solanaPayTo = resolveSolanaPayTo(config.solanaPayTo);
 
+  const creditDepositRailCount =
+    getAcceptedMultiChainDepositMatrix().reduce((n, e) => n + e.assets.length, 0) +
+    getAcceptedSolanaDepositEntry(resolveSolanaPayTo(config.solanaPayTo)).assets.length +
+    getAcceptedTronDepositEntry(resolveTronPayTo(config.tronPayTo)).assets.length;
   const buildCreditPlansPayload = () => ({
     schemaVersion: "1.0.0",
     mode: "PREPAID_API_KEY",
-    description: `For Python/JS/curl developers and autonomous agents: send USDC, USDT, or native gas coins (ETH/BNB/POL/AVAX/MON/SOL) across 9 EVM mainnets or Solana to payTo/solanaPayTo, submit the txHash with an ownership signature to POST /api/v1/credits/topup, and receive an instant bg_live_... API key usable on all ${totalPaidEndpointCount} BaseGuard paid endpoints with automatic Silver (5%), Gold (10%), and Whale (15%) loyalty rebates.`,
+    description: `For Python/JS/curl developers and autonomous agents: send USDC, USDT, or native gas coins (ETH/BNB/POL/AVAX/MON/SOL) across 9 EVM mainnets, Solana, or USDT (TRC-20) on TRON to payTo/solanaPayTo/tronPayTo (${creditDepositRailCount} deposit rails), submit the txHash with an ownership signature to POST /api/v1/credits/topup, and receive an instant bg_live_... API key usable on all ${totalPaidEndpointCount} BaseGuard paid endpoints with automatic Silver (5%), Gold (10%), and Whale (15%) loyalty rebates.`,
     paidEndpointCount: totalPaidEndpointCount,
     network: config.networkMeta.caip2,
     asset: "USDC",
@@ -6227,7 +6236,7 @@ ${entries}
         topupEndpoint: `${config.publicBaseUrl}/api/v1/credits/topup`,
         checkoutUrl: `${config.publicBaseUrl}/credits`,
         description:
-          "Hold SOL, ETH, BNB, POL, AVAX, MON, USDT, or USDC on any of 10 chains? Deposit >= $1 USD on Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Monad, World Chain, or Solana to mint an instant prepaid X-API-Key (26 rails, ~500 calls per $1, zero subscription lock-in).",
+          "Hold SOL, ETH, BNB, POL, AVAX, MON, USDT, or USDC on any of 10 chains? Deposit >= $1 USD on Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Monad, World Chain, or Solana to mint an instant prepaid X-API-Key (${creditDepositRailCount} rails incl. TRON TRC-20 USDT, ~500 calls per $1, zero subscription lock-in).",
         supportedChains: [
           "base",
           "ethereum",
@@ -7381,37 +7390,58 @@ ${entries}
       }
     }
 
-    // Bridge x402 v2 PAYMENT-SIGNATURE header -> v1 X-PAYMENT for seamless dual-protocol settlement
+    // Bridge x402 v2 PAYMENT-SIGNATURE header -> v1 X-PAYMENT for seamless dual-protocol settlement.
+    // Tolerates base64url encoding, string x402Version, v2 envelopes sent in X-PAYMENT,
+    // and v1 envelopes sent in PAYMENT-SIGNATURE. Never relaxes verification itself.
     const v2PaymentSig = req.header("PAYMENT-SIGNATURE");
-    if (v2PaymentSig && !req.header("X-PAYMENT")) {
-      try {
-        const decoded = JSON.parse(Buffer.from(v2PaymentSig, "base64").toString("utf8")) as {
-          x402Version?: number;
-          accepted?: { scheme?: string; network?: string };
-          payload?: unknown;
-        };
-        if (decoded && decoded.x402Version === 2 && decoded.payload) {
-          const caipNet = decoded.accepted?.network || config.networkMeta.caip2;
-          const mappedNetwork =
-            caipNet === "eip155:8453" || caipNet === "base"
-              ? "base"
-              : caipNet === "eip155:84532" || caipNet === "base-sepolia"
-                ? "base-sepolia"
-                : config.network;
-          const v1Payload = {
-            x402Version: 1,
-            scheme: decoded.accepted?.scheme || "exact",
-            network: mappedNetwork,
-            payload: decoded.payload,
-          };
-          req.headers["x-payment"] = Buffer.from(JSON.stringify(v1Payload)).toString("base64");
-        } else {
-          res.locals.forensicFailureReason = "MALFORMED_PAYMENT_SIGNATURE";
-        }
-      } catch {
+    const inboundV1Payment = req.header("X-PAYMENT");
+    res.locals.x402InboundV2Header = v2PaymentSig ?? null;
+    res.locals.x402InboundV1Header = inboundV1Payment ?? null;
+    if (v2PaymentSig && !inboundV1Payment) {
+      const bridged = bridgePaymentSignatureToV1(v2PaymentSig, config.network);
+      res.locals.x402BridgeOutcome = bridged.outcome;
+      if (bridged.xPayment) {
+        req.headers["x-payment"] = bridged.xPayment;
+      } else {
         // Malformed header will be rejected with 402 by x402Middleware
-        res.locals.forensicFailureReason = "MALFORMED_PAYMENT_SIGNATURE";
+        res.locals.forensicFailureReason = bridged.reason ?? "MALFORMED_PAYMENT_SIGNATURE";
       }
+    } else if (inboundV1Payment) {
+      const bridgedV1 = bridgeXPaymentIfV2(inboundV1Payment, config.network);
+      if (bridgedV1?.xPayment) {
+        req.headers["x-payment"] = bridgedV1.xPayment;
+        res.locals.x402BridgeOutcome = "bridged_v2_in_x_payment";
+      }
+    }
+
+    // Redacted diagnostics for failed payment verification (400/402 after a payment
+    // header was supplied). Logs structural facts only: never signatures, nonces,
+    // keys, secrets or raw header bytes.
+    if (v2PaymentSig || inboundV1Payment) {
+      const originalJsonForDiag = res.json.bind(res);
+      let diagLogged = false;
+      res.json = ((body: unknown) => {
+        if (!diagLogged && (res.statusCode === 400 || res.statusCode === 402)) {
+          diagLogged = true;
+          try {
+            const b = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
+            const diag = buildPaymentDiagnostics({
+              route: normalizedPath,
+              method: req.method,
+              status: res.statusCode,
+              paymentSignature: typeof res.locals.x402InboundV2Header === "string" ? res.locals.x402InboundV2Header : undefined,
+              xPayment: typeof res.locals.x402InboundV1Header === "string" ? res.locals.x402InboundV1Header : undefined,
+              bridgeOutcome: typeof res.locals.x402BridgeOutcome === "string" ? res.locals.x402BridgeOutcome : null,
+              forensicReason: typeof res.locals.forensicFailureReason === "string" ? res.locals.forensicFailureReason : null,
+              responseError: b && typeof b.error === "string" ? b.error : null,
+            });
+            console.warn(JSON.stringify(diag));
+          } catch {
+            // Diagnostics must never affect payment handling.
+          }
+        }
+        return originalJsonForDiag(body);
+      }) as Response["json"];
     }
 
     // Keyless Free Tier: strictly allowlisted 5 low-cost starter endpoints for unauthenticated callers.

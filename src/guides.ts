@@ -405,10 +405,10 @@ description: ${CATALOG_PAID_ENDPOINT_COUNT} pay-per-call ${CATALOG_PROTOCOL} API
 
 - **Base URL:** \`${baseUrl}\`
 - **Remote MCP:** \`${baseUrl}/mcp\` (${CATALOG_REMOTE_MCP_TOOL_COUNT} Remote MCP tools)
-- **Payment Settlement:** ${CATALOG_PROTOCOL} USDC on \`${config.network}\` (Chain ID \`${config.networkMeta.chainId}\`, CAIP-2 \`${config.networkMeta.caip2}\`, USDC \`${config.networkMeta.usdcAddress}\`), **26 Multi-Chain Deposit Rails** (USDC, USDT, ETH, BNB, POL, AVAX across 9 EVM chains + Solana USDC/SOL starting at \`$1\`), or Prepaid API Key.
+- **Payment Settlement:** ${CATALOG_PROTOCOL} USDC on \`${config.network}\` (Chain ID \`${config.networkMeta.chainId}\`, CAIP-2 \`${config.networkMeta.caip2}\`, USDC \`${config.networkMeta.usdcAddress}\`), **27 Multi-Chain Deposit Rails incl. TRON** (USDC, USDT, ETH, BNB, POL, AVAX across 9 EVM chains + Solana USDC/SOL starting at \`$1\`), or Prepaid API Key.
 - **Pay-To (All 9 EVM Chains):** \`${config.payTo}\` · **Solana Treasury:** \`Dh8LkoTfsFDvZBHhknzSDEWmPNddzXrnFmLmvpJeidKz\`
 
-## Paid Endpoints (${CATALOG_PAID_ENDPOINT_COUNT} Paid APIs & ${CATALOG_REMOTE_MCP_TOOL_COUNT} Remote MCP Tools — ${CATALOG_PRICE_RANGE} via ${CATALOG_PROTOCOL}, 26 Multi-Chain Deposit Rails, or Prepaid API Key)
+## Paid Endpoints (${CATALOG_PAID_ENDPOINT_COUNT} Paid APIs & ${CATALOG_REMOTE_MCP_TOOL_COUNT} Remote MCP Tools — ${CATALOG_PRICE_RANGE} via ${CATALOG_PROTOCOL}, 27 Multi-Chain Deposit Rails incl. TRON, or Prepaid API Key)
 1. \`POST ${baseUrl}${BASENAME_RESOLVE_PATH}\` ($0.001): Base ENS (\`.base.eth\`) forward & reverse resolver via Base Mainnet L2Resolver (300s hot cache).
 2. \`POST ${baseUrl}${BASE_GAS_ORACLE_PATH}\` ($0.002): Live EIP-1559 gas fee & USD swap cost oracle across all 9 EVM chains.
 3. \`POST ${baseUrl}${LIVE_TOKEN_PRICE_PATH}\` ($0.002): Real-time token USD price, 24h change, volume & deepest pool liquidity across 9 EVM chains + Solana.
@@ -427,7 +427,7 @@ description: ${CATALOG_PAID_ENDPOINT_COUNT} pay-per-call ${CATALOG_PROTOCOL} API
 16. \`POST ${baseUrl}${DEEP_ENDPOINT_PATH}\` (${config.deepPriceUsd}): Full BaseGuard 6-layer evidence stack across all 9 EVM chains (\`L1_BYTECODE_VM\`–\`L6_THREAT_CONSENSUS\`) + \`gasShield\` + \`mevAndFlashloanSignals\` + \`ownerJustification\`.
 17. \`POST ${baseUrl}${LAUNCH_RADAR_PATH}\` (${config.launchRadarPriceUsd}): Live liquidity-filtered DEX launch radar across all 9 EVM chains (including \`chain: "all"\`).
 18. \`POST ${baseUrl}${BATCH_ENDPOINT_PATH}\` (${config.batchPriceUsd}): Parallel batch audit for up to 10 EVM tokens per call across 9 EVM chains (20% discount).
-19. **Full ${CATALOG_PAID_ENDPOINT_COUNT}-Endpoint Catalog:** Discover all ${CATALOG_PAID_ENDPOINT_COUNT} paid endpoints (${CATALOG_PRICE_RANGE}) at \`GET ${baseUrl}/.well-known/x402.json\`, \`GET ${baseUrl}/api/v1/credits/plans\` (26 deposit rails), and \`GET ${baseUrl}/openapi.json\`.
+19. **Full ${CATALOG_PAID_ENDPOINT_COUNT}-Endpoint Catalog:** Discover all ${CATALOG_PAID_ENDPOINT_COUNT} paid endpoints (${CATALOG_PRICE_RANGE}) at \`GET ${baseUrl}/.well-known/x402.json\`, \`GET ${baseUrl}/api/v1/credits/plans\` (27 deposit rails incl. TRON TRC-20 USDT), and \`GET ${baseUrl}/openapi.json\`.
 
 ## MCP Setup (${CATALOG_REMOTE_MCP_TOOL_COUNT} Remote MCP Tools)
 \`\`\`json
