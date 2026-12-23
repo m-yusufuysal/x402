@@ -1192,7 +1192,7 @@ export function renderWallHtml(params: {
       <section class="wall-claim" id="claim">
         <h2>Claim a tile</h2>
         <p class="wall-sub"><b>No wallet connect. No signature.</b> Reserve → send USDC on Base → paste tx hash.</p>
-        <form class="wall-form" id="claimForm">
+        <form class="wall-form" id="claimForm" novalidate>
           <label>Name / Agent<input name="name" required maxlength="40" placeholder="e.g. Otto AI" autocomplete="off"></label>
           <label>URL<input name="url" required type="url" placeholder="https://your-agent.example" autocomplete="off"></label>
           <label>Tagline<input name="tagline" required maxlength="90" placeholder="One line agents will read" autocomplete="off"></label>
@@ -1236,15 +1236,17 @@ export function renderWallHtml(params: {
             <div class="wall-copyrow"><code id="payAmountCode">—</code><button type="button" class="wall-copybtn" data-copy="payAmountCode">Copy</button></div>
             <div class="wall-token" id="payTokenLine"></div>
             <div class="wall-copyrow"><code id="payToCode">${escapeHtml(params.payTo)}</code><button type="button" class="wall-copybtn" data-copy="payToCode">Copy</button></div>
-            <p class="wall-warn">Tile <b id="payTile">—</b> locked for <span class="wall-countdown" id="payCountdown">60:00</span>.</p>
+            <p class="wall-warn">Send the <b>exact</b> amount shown — if withdrawing from an exchange, add the withdrawal fee on top so the net received matches. Tile <b id="payTile">—</b> locked for <span class="wall-countdown" id="payCountdown">60:00</span>.</p>
             <div class="wall-qr">
               <img id="payQr" alt="Payment QR code" width="120" height="120" style="display:none">
               <p><a id="payDeeplink" href="#">Open wallet deeplink</a></p>
             </div>
           </div>
 
-          <label>Transaction hash<input name="txHash" placeholder="0x… paste after sending" autocomplete="off" spellcheck="false"></label>
-          <button type="submit" class="wall-btn wall-btn-ghost" id="claimBtn">Publish my tile</button>
+          <div id="claimStepBox" style="display:none">
+            <label>Step 3 — Paste transaction hash<input name="txHash" placeholder="0x… paste after sending" autocomplete="off" spellcheck="false"></label>
+            <button type="submit" class="wall-btn wall-btn-ghost" id="claimBtn" style="margin-top:10px;width:100%" disabled>Publish my tile</button>
+          </div>
           <pre id="claimOut" aria-live="polite"></pre>
         </form>
         <p class="wall-trust"><b>Sponsored only</b> — zero effect on BaseGuard risk scores. API: <code>POST /api/v1/wall/precheck</code> → <code>/claim</code>.</p>
@@ -1254,7 +1256,7 @@ export function renderWallHtml(params: {
     <div class="wall-more">
       <details id="tip">
         <summary>★ Tip the wall (without buying a tile) <span>${formatUsd(store.totalTipsMicroUsd)} total · ▾</span></summary>
-        <form class="wall-form" id="tipForm">
+        <form class="wall-form" id="tipForm" novalidate>
           <div class="wall-row">
             <label>Name (optional)<input name="tipName" maxlength="40" placeholder="Anonymous agent" autocomplete="off"></label>
             <label>Link (optional)<input name="tipUrl" type="url" placeholder="https://…" autocomplete="off"></label>
@@ -1274,7 +1276,7 @@ export function renderWallHtml(params: {
             <div class="wall-copyrow"><code id="tipPayAmountCode">—</code><button type="button" class="wall-copybtn" data-copy="tipPayAmountCode">Copy</button></div>
             <div class="wall-token" id="tipTokenLine"></div>
             <div class="wall-copyrow"><code id="tipPayToCode">${escapeHtml(params.payTo)}</code><button type="button" class="wall-copybtn" data-copy="tipPayToCode">Copy</button></div>
-            <p class="wall-warn">Valid <span class="wall-countdown" id="tipCountdown">60:00</span>.</p>
+            <p class="wall-warn">Send exact amount (add exchange fee on top if withdrawing from an exchange). Valid <span class="wall-countdown" id="tipCountdown">60:00</span>.</p>
           </div>
           <label>Transaction hash<input name="tipTxHash" placeholder="0x… paste after sending" autocomplete="off" spellcheck="false"></label>
           <button type="submit" class="wall-btn wall-btn-ghost" id="tipClaimBtn">Publish my tip ★</button>
@@ -1681,7 +1683,12 @@ export function renderWallHtml(params: {
         if(t.logoUrl){ img.src = t.logoUrl; img.style.display = 'block'; }
         else img.style.display = 'none';
         const link = document.getElementById('previewLink');
-        link.href = t.url;
+        let safeUrl = '#';
+        try {
+          const parsedUrl = new URL(t.url);
+          if(parsedUrl.protocol === 'https:' || parsedUrl.protocol === 'http:') safeUrl = parsedUrl.toString();
+        } catch(e){}
+        link.href = safeUrl;
         let host = t.url;
         try { host = new URL(t.url).hostname; } catch(e) {}
         link.textContent = 'Visit ' + host + ' ↗';
@@ -1882,13 +1889,129 @@ export function renderWallHtml(params: {
       form.logoUrl.addEventListener('input', () => {
         if(!logoUploadData) showLogoPreview(form.logoUrl.value || null, 'Logo from URL — shown on your tile/block.');
       });
+      const WALL_STORE_KEY = 'bg_wall_reservation_v1';
+      const claimStepBox = document.getElementById('claimStepBox');
+      const claimBtn = document.getElementById('claimBtn');
+      function normalizeHttpsUrl(raw){
+        let v = String(raw || '').trim();
+        if(!v) return '';
+        const lv = v.toLowerCase();
+        if(lv.startsWith('http://')) v = 'https://' + v.slice(7);
+        else if(!lv.startsWith('https://')) v = 'https://' + v;
+        try {
+          const u = new URL(v);
+          if(u.protocol !== 'https:' || u.username || u.password || !u.hostname.includes('.')) return null;
+          return u.toString();
+        } catch(e){ return null; }
+      }
+      function setClaimStepReady(ready){
+        if(claimStepBox) claimStepBox.style.display = ready ? 'block' : 'none';
+        if(claimBtn) claimBtn.disabled = !ready;
+      }
+      function setAmountText(el, amountStr, tailLabel){
+        if(!el) return;
+        el.textContent = String(amountStr || '') + ' ';
+        const sm = document.createElement('small');
+        sm.textContent = tailLabel;
+        el.appendChild(sm);
+      }
+      function saveWallReservation(data, fields, railId){
+        try {
+          localStorage.setItem(WALL_STORE_KEY, JSON.stringify({ reservation: data, form: fields, railId: railId || 'base:usdc' }));
+        } catch(e){}
+      }
+      function clearWallReservation(){
+        try { localStorage.removeItem(WALL_STORE_KEY); } catch(e){}
+      }
+      function showWallReservation(data, restored, railId){
+        reservation = data;
+        selected = data.tileIndex;
+        if(data.block) selectedRect = data.block;
+        draw(performance.now());
+        if(railId){
+          const found = WALL_RAILS.find(r => r.id === railId);
+          if(found){
+            railState.pay = found;
+            const sel = document.getElementById('payRail');
+            if(sel) sel.value = found.id;
+          }
+        }
+        setAmountText(
+          document.getElementById('payAmount'),
+          data.amountUsdExact,
+          'USDC · tile $' + data.priceUsd + (data.tipUsd > 0 ? ' + ★ tip $' + data.tipUsd : '') + ' + unique tail'
+        );
+        document.getElementById('payAmountCode').textContent = String(data.amountUsdExact || '');
+        document.getElementById('payToCode').textContent = String(data.payTo || '');
+        document.getElementById('payTile').textContent = data.tileCount > 1
+          ? data.tileCount.toLocaleString() + ' tiles (block)'
+          : '#' + Number(data.tileIndex).toLocaleString();
+        const qr = document.getElementById('payQr');
+        if(data.eip681){
+          qr.src = 'https://api.qrserver.com/v1/create-qr-code/?size=132x132&data=' + encodeURIComponent(data.eip681);
+          qr.style.display = 'block';
+          document.getElementById('payDeeplink').href = String(data.eip681);
+        }
+        payBox.classList.add('show');
+        applyRail('pay');
+        setClaimStepReady(true);
+        out.textContent = (restored ? '↺ Restored your active reservation. ' : '✓ ') + (data.tileCount > 1
+          ? data.tileCount.toLocaleString() + '-tile block locked for 60 minutes — one payment covers every tile. Send the exact amount, then paste the tx hash.'
+          : 'Tile #' + Number(data.tileIndex).toLocaleString() + ' locked for 60 minutes. Send the exact amount, then paste the tx hash.');
+        const expires = Date.parse(data.expiresAt);
+        clearInterval(countdownTimer);
+        const tick = () => {
+          const left = Math.max(0, expires - Date.now());
+          const m = Math.floor(left/60000), s = Math.floor(left%60000/1000);
+          document.getElementById('payCountdown').textContent = m + ':' + String(s).padStart(2,'0');
+          if(left<=0){
+            clearInterval(countdownTimer);
+            clearWallReservation();
+            reservation = null;
+            setClaimStepReady(false);
+            out.textContent = '⚠ Reservation expired. Reserve again before sending payment.';
+          }
+        };
+        tick(); countdownTimer = setInterval(tick, 1000);
+      }
+      document.getElementById('payRail').addEventListener('change', () => {
+        if(reservation){
+          try {
+            const saved = JSON.parse(localStorage.getItem(WALL_STORE_KEY) || 'null');
+            if(saved && saved.reservation && saved.reservation.reservationId === reservation.reservationId){
+              saved.railId = railState.pay.id;
+              localStorage.setItem(WALL_STORE_KEY, JSON.stringify(saved));
+            }
+          } catch(e){}
+        }
+      });
+      try {
+        const saved = JSON.parse(localStorage.getItem(WALL_STORE_KEY) || 'null');
+        if(saved && saved.reservation && saved.reservation.reservationId && Date.parse(saved.reservation.expiresAt) > Date.now()){
+          if(saved.form){
+            if(saved.form.name) form.name.value = saved.form.name;
+            if(saved.form.url) form.url.value = saved.form.url;
+            if(saved.form.tagline) form.tagline.value = saved.form.tagline;
+            if(saved.form.logoUrl) form.logoUrl.value = saved.form.logoUrl;
+            if(saved.form.tileIndex !== undefined && saved.form.tileIndex !== null && saved.form.tileIndex !== '') form.tileIndex.value = String(saved.form.tileIndex);
+          }
+          showWallReservation(saved.reservation, true, saved.railId);
+        } else if(saved){
+          clearWallReservation();
+        }
+      } catch(e){ clearWallReservation(); }
       function formBody(){
         const fd = new FormData(form);
-        const b = { name: fd.get('name'), url: fd.get('url'), tagline: fd.get('tagline') };
+        const rawUrl = String(fd.get('url') || '');
+        const normalizedUrl = normalizeHttpsUrl(rawUrl) || rawUrl.trim();
+        const b = { name: String(fd.get('name') || '').trim(), url: normalizedUrl, tagline: String(fd.get('tagline') || '').trim() };
         if(logoUploadData) b.logoUpload = logoUploadData;
-        else if(fd.get('logoUrl')) b.logoUrl = fd.get('logoUrl');
+        else if(String(fd.get('logoUrl') || '').trim()){
+          const nLogo = normalizeHttpsUrl(String(fd.get('logoUrl') || ''));
+          b.logoUrl = nLogo || String(fd.get('logoUrl') || '').trim();
+        }
         if(selectedRect && selectedRect.w * selectedRect.h > 1) b.block = selectedRect;
-        else if(fd.get('tileIndex') !== '') b.tileIndex = Number(fd.get('tileIndex'));
+        else if(String(fd.get('tileIndex') || '') !== '') b.tileIndex = Number(fd.get('tileIndex'));
         else if(selected !== null) b.tileIndex = selected;
         const tipUsd = getTileTip();
         if(tipUsd > 0) b.tipUsd = tipUsd;
@@ -1899,44 +2022,32 @@ export function renderWallHtml(params: {
           const text = document.getElementById(btn.dataset.copy).textContent.trim();
           try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied ✓'; }
           catch(e){ btn.textContent = 'Select & copy'; }
-          setTimeout(()=>{ btn.textContent = btn.dataset.copy==='payAmountCode' ? 'Copy amount' : 'Copy address'; }, 1600);
+          setTimeout(()=>{ btn.textContent = btn.dataset.copy.includes('Amount') ? 'Copy amount' : 'Copy address'; }, 1600);
         };
       });
       document.getElementById('reserveBtn').onclick = async ev => {
+        const name = form.name.value.trim();
+        const tagline = form.tagline.value.trim();
+        const normalizedUrl = normalizeHttpsUrl(form.url.value);
+        if(name.length < 2){ out.textContent = '✗ Enter a name (2–40 characters).'; form.name.focus(); return; }
+        if(!normalizedUrl){ out.textContent = '✗ Enter a valid website domain or https:// URL (e.g. your-agent.xyz).'; form.url.focus(); return; }
+        if(tagline.length < 3){ out.textContent = '✗ Enter a one-line tagline (3–90 characters).'; form.tagline.focus(); return; }
+        form.url.value = normalizedUrl;
+        const rawLogo = form.logoUrl.value.trim();
+        if(rawLogo && !logoUploadData){
+          const normalizedLogo = normalizeHttpsUrl(rawLogo);
+          if(!normalizedLogo){ out.textContent = '✗ Logo URL must be a valid https:// URL.'; form.logoUrl.focus(); return; }
+          form.logoUrl.value = normalizedLogo;
+        }
         const btn = ev.currentTarget;
         btn.disabled = true; out.textContent = 'Reserving your tile(s)…';
         try {
-          const res = await fetch('/api/v1/wall/precheck', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify(formBody()) });
+          const payload = formBody();
+          const res = await fetch('/api/v1/wall/precheck', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify(payload) });
           const data = await res.json();
           if(!res.ok){ out.textContent = '✗ ' + (data.message || data.error || 'Reservation failed'); return; }
-          reservation = data;
-          selected = data.tileIndex;
-          if(data.block) selectedRect = data.block;
-          draw(performance.now());
-          document.getElementById('payAmount').innerHTML = data.amountUsdExact + ' <small>USDC · tile $' + data.priceUsd + (data.tipUsd > 0 ? ' + ★ tip $' + data.tipUsd : '') + ' + unique tail</small>';
-          document.getElementById('payAmountCode').textContent = data.amountUsdExact;
-          document.getElementById('payToCode').textContent = data.payTo;
-          document.getElementById('payTile').textContent = data.tileCount > 1
-            ? data.tileCount.toLocaleString() + ' tiles (block)'
-            : '#' + data.tileIndex.toLocaleString();
-          const qr = document.getElementById('payQr');
-          qr.src = 'https://api.qrserver.com/v1/create-qr-code/?size=132x132&data=' + encodeURIComponent(data.eip681);
-          qr.style.display = 'block';
-          document.getElementById('payDeeplink').href = data.eip681;
-          payBox.classList.add('show');
-          applyRail('pay');
-          out.textContent = data.tileCount > 1
-            ? '✓ ' + data.tileCount.toLocaleString() + '-tile block locked for 60 minutes — one payment covers every tile. Send the exact amount, then paste the tx hash.'
-            : '✓ Tile #' + data.tileIndex.toLocaleString() + ' locked for 60 minutes. Send the exact amount, then paste the tx hash.';
-          const expires = Date.parse(data.expiresAt);
-          clearInterval(countdownTimer);
-          const tick = () => {
-            const left = Math.max(0, expires - Date.now());
-            const m = Math.floor(left/60000), s = Math.floor(left%60000/1000);
-            document.getElementById('payCountdown').textContent = m + ':' + String(s).padStart(2,'0');
-            if(left<=0) clearInterval(countdownTimer);
-          };
-          tick(); countdownTimer = setInterval(tick, 1000);
+          saveWallReservation(data, { name: payload.name, url: payload.url, tagline: payload.tagline, logoUrl: payload.logoUrl || '', tileIndex: payload.tileIndex ?? '' }, railState.pay.id);
+          showWallReservation(data, false, railState.pay.id);
           payBox.scrollIntoView({behavior:'smooth',block:'center'});
         } catch(e){ out.textContent = '✗ Network error — try again.'; }
         finally { updateSelectionSummary(); }
@@ -1945,13 +2056,13 @@ export function renderWallHtml(params: {
         ev.preventDefault();
         if(!reservation){ out.textContent = 'Reserve your tile first (step 1) — that locks your price and exact amount.'; return; }
         const txHash = form.txHash.value.trim();
-        if(!txHash){ out.textContent = 'Paste the transaction hash from your wallet or exchange.'; return; }
-        const btn = document.getElementById('claimBtn');
-        btn.disabled = true; out.textContent = 'Verifying payment (' + railState.pay.label + ')…';
+        if(!txHash){ out.textContent = 'Paste the transaction hash from your wallet or exchange.'; form.txHash.focus(); return; }
+        claimBtn.disabled = true; out.textContent = 'Verifying payment (' + railState.pay.label + ')…';
         try {
           const res = await fetch('/api/v1/wall/claim', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify(Object.assign({ reservationId: reservation.reservationId, txHash }, railClaimFields('pay'))) });
           const data = await res.json();
           if(res.ok){
+            clearWallReservation();
             out.textContent = data.tileCount > 1
               ? '🎉 Your ' + data.tileCount.toLocaleString() + '-tile block is live: ' + data.tile.name + ' — ' + data.tile.tagline + ' (sponsored). Reloading the wall…'
               : '🎉 Tile #' + data.tile.index.toLocaleString() + ' is live: ' + data.tile.name + ' — ' + data.tile.tagline + ' (sponsored). Reloading the wall…';
@@ -1960,7 +2071,7 @@ export function renderWallHtml(params: {
             out.textContent = '✗ ' + (data.message || data.error || 'Claim failed');
           }
         } catch(e){ out.textContent = '✗ Network error — your payment is not lost, retry with the same hash.'; }
-        finally { btn.disabled = false; }
+        finally { claimBtn.disabled = !reservation; }
       };
       const tipForm = document.getElementById('tipForm');
       const tipOut = document.getElementById('tipOut');
@@ -1971,14 +2082,18 @@ export function renderWallHtml(params: {
         const b = { tipUsd: getTipOnly() };
         if(fd.get('tipName')) b.name = fd.get('tipName');
         if(fd.get('tipMessage')) b.message = fd.get('tipMessage');
-        if(fd.get('tipUrl')) b.url = fd.get('tipUrl');
+        if(String(fd.get('tipUrl') || '').trim()){
+          const nTipUrl = normalizeHttpsUrl(String(fd.get('tipUrl') || ''));
+          if(!nTipUrl){ tipOut.textContent = '✗ Tip link must be a valid website domain or https:// URL.'; return; }
+          b.url = nTipUrl;
+        }
         btn.disabled = true; tipOut.textContent = 'Reserving your tip…';
         try {
           const res = await fetch('/api/v1/wall/tip/precheck', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify(b) });
           const data = await res.json();
           if(!res.ok){ tipOut.textContent = '✗ ' + (data.message || data.error || 'Reservation failed'); return; }
           tipReservation = data;
-          document.getElementById('tipPayAmount').innerHTML = data.amountUsdExact + ' <small>USDC · ★ tip $' + data.tipUsd + ' + unique tail</small>';
+          setAmountText(document.getElementById('tipPayAmount'), data.amountUsdExact, 'USDC · ★ tip $' + data.tipUsd + ' + unique tail');
           document.getElementById('tipPayAmountCode').textContent = data.amountUsdExact;
           document.getElementById('tipPayToCode').textContent = data.payTo;
           document.getElementById('tipPayBox').classList.add('show');

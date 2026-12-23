@@ -61,7 +61,7 @@ export interface AnalyticsEvent {
 }
 
 const SECURITY_PATH =
-  /(\.php($|\?)|wp-admin|wp-login|wp-content|xmlrpc|\.env($|\?)|phpmyadmin|\.git\/|cgi-bin|adminer|\.asp($|\?)|\.jsp($|\?)|^\/config\.js($|\?)|^\/api\/(launchpad|launch-config|launch\/config|platform\/config|site|settings|config)($|\?)|^\/(launchpad|launch-token|create-token)($|\?))/i;
+  /(\.php($|\?)|wp-admin|wp-login|wp-content|wp-includes|wp-json|xmlrpc|\.env($|\?)|phpmyadmin|\.git\/|cgi-bin|adminer|\.asp($|\?)|\.jsp($|\?)|^\/config\.js($|\?)|^\/api\/(launchpad|launch-config|launch\/config|platform\/config|site|settings|config)($|\?)|^\/(launchpad|launch-token|create-token)($|\?))/i;
 const SECURITY_UA =
   /(nikto|sqlmap|nmap|masscan|zgrab|censys|shodan|nuclei|dirbuster|gobuster|wpscan|acunetix|nessus|openvas)/i;
 const SAMPLER_UA =
@@ -185,18 +185,19 @@ export function deriveEventType(
   isPaidRoute: boolean
 ): AnalyticsEventType {
   const p = path.toLowerCase();
-  if (p === "/api/v1/wall/precheck" || p === "/api/v1/wall/tip/precheck") return "wall_precheck";
-  if (p === "/api/v1/wall/claim" || p === "/api/v1/wall/tip/claim") return "wall_claim";
-  if (p === "/api/v1/spotlight/precheck") return "spotlight_precheck";
-  if (p === "/api/v1/spotlight/claim") return "spotlight_claim";
-  if (p === "/api/v1/report/preview") return "report_preview";
-  if (p.includes("/report/") && (p.includes("checkout") || p.includes("purchase") || p.includes("claim"))) {
+  const m = method.toUpperCase();
+  if (m === "POST" && (p === "/api/v1/wall/precheck" || p === "/api/v1/wall/tip/precheck")) return "wall_precheck";
+  if (m === "POST" && (p === "/api/v1/wall/claim" || p === "/api/v1/wall/tip/claim")) return "wall_claim";
+  if (m === "POST" && p === "/api/v1/spotlight/precheck") return "spotlight_precheck";
+  if (m === "POST" && p === "/api/v1/spotlight/claim") return "spotlight_claim";
+  if (m === "POST" && p === "/api/v1/report/preview") return "report_preview";
+  if (m === "POST" && p.includes("/report/") && (p.includes("checkout") || p.includes("purchase") || p.includes("claim"))) {
     return "report_checkout";
   }
   if (p === "/mcp" || p.startsWith("/mcp/")) return "mcp_call";
   if (status === 402) return "api_402_probe";
   if (isPaidRoute && status >= 200 && status < 300) return "api_paid_call";
-  if (method.toUpperCase() === "GET" && PAGE_PATHS.has(p)) return "page_view";
+  if (m === "GET" && PAGE_PATHS.has(p)) return "page_view";
   if (p.startsWith("/api/")) return "api_call";
   return "other_request";
 }
@@ -215,8 +216,10 @@ export interface AnalyticsSummary {
   byUtmSource: Array<{ source: string; count: number }>;
   byUtmCampaign: Array<{ campaign: string; count: number }>;
   byCountry: Array<{ country: string; count: number }>;
+  selfTestExcluded: number;
   hourly: Array<{ hourUtc: string; total: number; human: number; sampler: number }>;
   funnel: Record<string, number>;
+  funnelByStatus: Record<string, { total: number; s2xx: number; s402: number; s4xx: number; s5xx: number; human2xx: number }>;
   humanSessions: Array<{
     session: string;
     firstSeen: string;
@@ -317,7 +320,9 @@ export class AnalyticsStore {
 
   summary(windowHours: number): AnalyticsSummary {
     const cutoff = Date.now() - windowHours * 60 * 60 * 1000;
-    const evs = this.events.filter((e) => Date.parse(e.ts) >= cutoff);
+    const inWindow = this.events.filter((e) => Date.parse(e.ts) >= cutoff);
+    const evs = inWindow.filter((e) => !e.selfTest);
+    const selfTestExcluded = inWindow.length - evs.length;
     const countBy = (fn: (e: AnalyticsEvent) => string | null) => {
       const m = new Map<string, number>();
       for (const e of evs) {
@@ -329,12 +334,35 @@ export class AnalyticsStore {
     const byClass: Record<string, number> = {};
     const byStatus: Record<string, number> = {};
     const funnel: Record<string, number> = {};
+    const funnelByStatus: Record<string, { total: number; s2xx: number; s402: number; s4xx: number; s5xx: number; human2xx: number }> = {};
+    const OUTCOME_EVENTS = new Set([
+      "wall_precheck",
+      "wall_claim",
+      "spotlight_precheck",
+      "spotlight_claim",
+      "report_checkout",
+    ]);
     const hourlyMap = new Map<string, { total: number; human: number; sampler: number }>();
     for (const e of evs) {
       byClass[e.visitorClass] = (byClass[e.visitorClass] || 0) + 1;
       const bucket = `${Math.floor(e.status / 100)}xx`;
       byStatus[bucket] = (byStatus[bucket] || 0) + 1;
       funnel[e.eventType] = (funnel[e.eventType] || 0) + 1;
+      if (OUTCOME_EVENTS.has(e.eventType)) {
+        const fo = funnelByStatus[e.eventType] || { total: 0, s2xx: 0, s402: 0, s4xx: 0, s5xx: 0, human2xx: 0 };
+        fo.total += 1;
+        if (e.status >= 200 && e.status < 300) {
+          fo.s2xx += 1;
+          if (e.visitorClass === "human_candidate") fo.human2xx += 1;
+        } else if (e.status === 402) {
+          fo.s402 += 1;
+        } else if (e.status >= 400 && e.status < 500) {
+          fo.s4xx += 1;
+        } else if (e.status >= 500) {
+          fo.s5xx += 1;
+        }
+        funnelByStatus[e.eventType] = fo;
+      }
       const hour = e.ts.slice(0, 13) + ":00Z";
       const h = hourlyMap.get(hour) || { total: 0, human: 0, sampler: 0 };
       h.total += 1;
@@ -396,10 +424,12 @@ export class AnalyticsStore {
       byCountry: countBy((e) => e.country)
         .slice(0, 20)
         .map(([country, count]) => ({ country, count })),
+      selfTestExcluded,
       hourly: [...hourlyMap.entries()]
         .sort((a, b) => a[0].localeCompare(b[0]))
         .map(([hourUtc, v]) => ({ hourUtc, ...v })),
       funnel,
+      funnelByStatus,
       humanSessions,
     };
   }
@@ -433,6 +463,13 @@ export function renderAnalyticsPanelHtml(s: AnalyticsSummary): string {
         `<div class="bar" title="${esc(h.hourUtc)} total ${h.total} human ${h.human} sampler ${h.sampler}"><span style="height:${Math.max(2, Math.round((h.total / maxHour) * 100))}%"></span><label>${esc(h.hourUtc.slice(11, 13))}</label></div>`
     )
     .join("");
+  const outcomeRows = Object.entries(s.funnelByStatus || {})
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(
+      ([k, v]) =>
+        `<tr><td>${esc(k)}</td><td class="n">${v.total}</td><td class="n">${v.s2xx}</td><td class="n">${v.human2xx}</td><td class="n">${v.s402}</td><td class="n">${v.s4xx}</td><td class="n">${v.s5xx}</td></tr>`
+    )
+    .join("");
   const sessions = s.humanSessions
     .map(
       (x) =>
@@ -442,7 +479,7 @@ export function renderAnalyticsPanelHtml(s: AnalyticsSummary): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BaseGuard Analytics</title>
 <style>body{font-family:system-ui,sans-serif;background:#0b0f14;color:#e6edf3;margin:0;padding:20px 14px}main{max-width:1100px;margin:0 auto}h1{font-size:26px}h2{font-size:17px;margin-top:28px}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.card{background:#111827;border:1px solid #1f2937;border-radius:14px;padding:14px}.card b{font-size:24px;display:block}.card span{color:#9ca3af;font-size:13px}table{width:100%;border-collapse:collapse;background:#111827;border:1px solid #1f2937;border-radius:12px;overflow:hidden}td,th{padding:8px 10px;border-bottom:1px solid #1f2937;text-align:left;font-size:14px}.n{text-align:right;font-variant-numeric:tabular-nums}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}.bars{display:flex;align-items:flex-end;gap:3px;height:130px;background:#111827;border:1px solid #1f2937;border-radius:12px;padding:12px}.bar{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%}.bar span{display:block;width:100%;background:#f59e0b;border-radius:3px 3px 0 0;min-height:2px}.bar label{font-size:9px;color:#9ca3af;margin-top:4px}a{color:#fbbf24}p{color:#9ca3af}</style></head>
 <body><main><h1>BaseGuard visitor analytics</h1>
-<p>Window: last ${s.windowHours}h · generated ${esc(s.generatedAt)} · retained events ${s.retainedEvents} ·
+<p>Window: last ${s.windowHours}h · generated ${esc(s.generatedAt)} · retained events ${s.retainedEvents} · self-test excluded ${s.selfTestExcluded || 0} ·
 <a href="?hours=24">24h</a> · <a href="?hours=168">7d</a> · <a href="?hours=720">30d</a> ·
 JSON: <code>/api/v1/admin/analytics?hours=${s.windowHours}</code></p>
 <div class="cards">
@@ -466,6 +503,8 @@ JSON: <code>/api/v1/admin/analytics?hours=${s.windowHours}</code></p>
 <section><h2>Countries</h2><table>${rows(s.byCountry.map((x) => [x.country, x.count])) || "<tr><td>unknown</td><td class=n>-</td></tr>"}</table></section>
 <section><h2>Status</h2><table>${rows(Object.entries(s.byStatus).sort())}</table></section>
 </div>
+<h2>Checkout funnel outcomes (POST)</h2>
+<table><tr><th>Event</th><th class="n">Total</th><th class="n">2xx</th><th class="n">Human 2xx</th><th class="n">402</th><th class="n">Other 4xx</th><th class="n">5xx</th></tr>${outcomeRows || '<tr><td colspan="7">No checkout POST events in window</td></tr>'}</table>
 <h2>Human candidate sessions (latest ${s.humanSessions.length})</h2>
 <table><tr><th>Last seen</th><th>Device</th><th>Country</th><th>Referrer</th><th>UTM</th><th class="n">Pages</th><th>Paths</th></tr>${sessions || '<tr><td colspan="7">No human candidate sessions in window</td></tr>'}</table>
 <p>First-party analytics only. IPs are salted hashes, never stored raw. Human candidate is a heuristic, not proof of a human.</p>

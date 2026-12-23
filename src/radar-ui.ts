@@ -1741,8 +1741,10 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
       }
 
       function encodeErc20Transfer(toAddr, usdAmount, decimals) {
+        const dec = Number(decimals);
+        if (!Number.isInteger(dec) || dec < 2) throw new Error("Unsupported token decimals");
         const cents = BigInt(Math.round(Number(usdAmount) * 100));
-        const rawUnits = cents * (10n ** BigInt(decimals - 2));
+        const rawUnits = cents * (10n ** BigInt(dec - 2));
         const toPadded = toAddr.replace(/^0x/i, "").toLowerCase().padStart(64, "0");
         const amtPadded = rawUnits.toString(16).padStart(64, "0");
         return "0xa9059cbb" + toPadded + amtPadded;
@@ -1797,7 +1799,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
 
       metamaskPayBtn.addEventListener("click", async function () {
         if (!window.ethereum || typeof window.ethereum.request !== "function") {
-          showError("No browser wallet (window.ethereum) detected. Send manually to the deposit address above and claim your key in Step 2.");
+          showError("No browser wallet detected in this browser. On mobile, open this page inside MetaMask, Coinbase Wallet, or Trust Wallet — or send from any wallet/exchange to the deposit address above and claim your key in Step 2.");
           return;
         }
         const chainEntry = getChainEntry(depositChainSel.value);
@@ -1918,7 +1920,7 @@ export function renderCreditsCheckoutHtml(config: AppConfig): string {
             signature = "0x" + Array.from(new Uint8Array(rawSig)).map(function (b) { return b.toString(16).padStart(2, "0"); }).join("");
           } else {
             if (!window.ethereum || typeof window.ethereum.request !== "function") {
-              showError("No browser wallet (window.ethereum) detected. Use a Web3 browser wallet or submit a manual EIP-191 signature below.");
+              showError("No browser wallet detected in this browser. On mobile, open this page inside MetaMask, Coinbase Wallet, or Trust Wallet to sign — or submit a manual EIP-191 signature below.");
               return;
             }
             const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });

@@ -451,7 +451,7 @@ export function renderSpotlightHtml(params: {
         <div class="spot-step"><b><i>2</i> Send exact amount</b><p>Send the unique amount we show you — it is how we know the payment is yours.</p></div>
         <div class="spot-step"><b><i>3</i> Paste the hash</b><p>Your sponsored line publishes in llms.txt instantly, for 7 days.</p></div>
       </div>
-      <form class="spot-form" id="spotForm">
+      <form class="spot-form" id="spotForm" novalidate>
         <label>Your name / agent service<input name="name" required maxlength="40" placeholder="e.g. Otto AI" autocomplete="off"></label>
         <label>Link agents should visit<input name="url" required type="url" placeholder="https://your-service.example" autocomplete="off"></label>
         <label>Tagline — one line agents will read<input name="tagline" required maxlength="90" placeholder="e.g. Pay-per-call web search for agents, $0.003" autocomplete="off"></label>
@@ -461,14 +461,16 @@ export function renderSpotlightHtml(params: {
           <div class="spot-amount" id="payAmount">— <small>USDC</small></div>
           <div class="spot-copyrow"><code id="payAmountCode">—</code><button type="button" class="spot-copybtn" data-copy="payAmountCode">Copy amount</button></div>
           <div class="spot-copyrow"><code id="payToCode">${escapeHtml(params.payTo)}</code><button type="button" class="spot-copybtn" data-copy="payToCode">Copy address</button></div>
-          <p class="spot-warn">Send the <b>exact</b> amount, including the small tail — it binds the payment to your reservation, no wallet connect needed. Slot <b id="paySlot">—</b> is locked for <span class="spot-countdown" id="payCountdown">60:00</span>.</p>
+          <p class="spot-warn">Send the <b>exact</b> amount, including the small tail — it binds the payment to your reservation, no wallet connect needed. <b>If withdrawing from an exchange, add the exchange withdrawal fee on top</b> so the exact net amount arrives. Slot <b id="paySlot">—</b> is locked for <span class="spot-countdown" id="payCountdown">60:00</span>.</p>
           <div class="spot-qr">
             <img id="payQr" alt="Payment QR code" width="132" height="132" style="display:none">
             <p>On mobile? Scan with your wallet app, or <a id="payDeeplink" href="#">open the payment deeplink</a>. Paying from an exchange works too — just paste the hash after.</p>
           </div>
         </div>
-        <label>Transaction hash<input name="txHash" placeholder="0x… paste after sending" autocomplete="off" spellcheck="false"></label>
-        <button type="submit" class="spot-btn spot-btn-ghost" id="claimBtn">Publish my spotlight</button>
+        <div id="spotClaimStepBox" style="display:none">
+          <label>Step 3 — Paste transaction hash<input name="txHash" placeholder="0x… paste after sending" autocomplete="off" spellcheck="false"></label>
+          <button type="submit" class="spot-btn spot-btn-ghost" id="claimBtn" style="margin-top:10px;width:100%" disabled>Publish my spotlight</button>
+        </div>
         <pre id="spotOut" aria-live="polite"></pre>
       </form>
       <p class="spot-trust">Honest placement: every slot is labeled <b>sponsored</b> and has <b>zero effect</b> on BaseGuard risk scores, rankings or verification. It is not an endorsement. Links pass a phishing/drainer screen before publication — scam links are rejected, never published. Agents can claim programmatically: <code>POST /api/v1/spotlight/precheck</code> → pay exact amount → <code>POST /api/v1/spotlight/claim</code> with <code>{reservationId, txHash}</code>. Want a permanent spot instead? See the <a href="/wall">Agent Wall</a>.</p>
@@ -483,68 +485,134 @@ export function renderSpotlightHtml(params: {
     </section>
 
     <script>
+      const SPOT_STORE_KEY = 'bg_spotlight_reservation_v1';
       const out = document.getElementById('spotOut');
       const form = document.getElementById('spotForm');
+      const claimStepBox = document.getElementById('spotClaimStepBox');
+      const claimBtn = document.getElementById('claimBtn');
       let reservationId = null, countdownTimer = null;
       function say(msg){ out.textContent = msg; }
+      function normalizeHttpsUrl(raw){
+        let v = String(raw || '').trim();
+        if(!v) return '';
+        const lv = v.toLowerCase();
+        if(lv.startsWith('http://')) v = 'https://' + v.slice(7);
+        else if(!lv.startsWith('https://')) v = 'https://' + v;
+        try {
+          const u = new URL(v);
+          if(u.protocol !== 'https:' || u.username || u.password || !u.hostname.includes('.')) return null;
+          return u.toString();
+        } catch(e){ return null; }
+      }
+      function setClaimStepReady(ready){
+        if(claimStepBox) claimStepBox.style.display = ready ? 'block' : 'none';
+        if(claimBtn) claimBtn.disabled = !ready;
+      }
+      function saveSpotReservation(data, formFields){
+        try {
+          localStorage.setItem(SPOT_STORE_KEY, JSON.stringify({ reservation: data, form: formFields }));
+        } catch(e){}
+      }
+      function clearSpotReservation(){
+        try { localStorage.removeItem(SPOT_STORE_KEY); } catch(e){}
+      }
+      function showSpotReservation(data, restored){
+        reservationId = data.reservationId;
+        document.getElementById('payBox').classList.add('show');
+        const amtEl = document.getElementById('payAmount');
+        amtEl.textContent = String(data.amountUsdExact || '') + ' ';
+        const sm = document.createElement('small');
+        sm.textContent = 'USDC';
+        amtEl.appendChild(sm);
+        document.getElementById('payAmountCode').textContent = String(data.amountUsdExact || '');
+        document.getElementById('payToCode').textContent = String(data.payTo || '');
+        document.getElementById('paySlot').textContent = '#' + (Number(data.slotIndex) + 1);
+        document.getElementById('payDeeplink').href = String(data.eip681 || '#');
+        const qr = document.getElementById('payQr');
+        if(data.eip681){
+          qr.src = 'https://api.qrserver.com/v1/create-qr-code/?size=132x132&data=' + encodeURIComponent(data.eip681);
+          qr.style.display = 'block';
+        }
+        setClaimStepReady(true);
+        say((restored ? '↺ Restored your active reservation for ' : '') + 'Slot #' + (Number(data.slotIndex) + 1) + ' reserved. Send exact ' + data.amountUsdExact + ' USDC on Base, then paste the tx hash.');
+        const end = Date.parse(data.expiresAt);
+        clearInterval(countdownTimer);
+        const tick = () => {
+          const left = Math.max(0, end - Date.now());
+          const m = Math.floor(left/60000), s = Math.floor(left%60000/1000);
+          document.getElementById('payCountdown').textContent = m + ':' + String(s).padStart(2,'0');
+          if(left <= 0){
+            clearInterval(countdownTimer);
+            clearSpotReservation();
+            reservationId = null;
+            setClaimStepReady(false);
+            say('⚠ Reservation expired. Reserve a fresh slot before sending payment.');
+          }
+        };
+        tick();
+        countdownTimer = setInterval(tick, 1000);
+      }
+      try {
+        const saved = JSON.parse(localStorage.getItem(SPOT_STORE_KEY) || 'null');
+        if(saved && saved.reservation && saved.reservation.reservationId && Date.parse(saved.reservation.expiresAt) > Date.now()){
+          if(saved.form){
+            if(saved.form.name) form.name.value = saved.form.name;
+            if(saved.form.url) form.url.value = saved.form.url;
+            if(saved.form.tagline) form.tagline.value = saved.form.tagline;
+          }
+          showSpotReservation(saved.reservation, true);
+        } else if(saved){
+          clearSpotReservation();
+        }
+      } catch(e){ clearSpotReservation(); }
       document.querySelectorAll('[data-copy]').forEach(btn => {
         btn.onclick = async () => {
           const el = document.getElementById(btn.dataset.copy);
           try { await navigator.clipboard.writeText(el.textContent.trim()); btn.textContent = 'Copied ✓'; }
-          catch { btn.textContent = 'Copy failed'; }
+          catch { btn.textContent = 'Select & copy'; }
           setTimeout(() => btn.textContent = btn.dataset.copy.includes('Amount') ? 'Copy amount' : 'Copy address', 1600);
         };
       });
       document.getElementById('reserveBtn').onclick = async () => {
+        const name = form.name.value.trim();
+        const tagline = form.tagline.value.trim();
+        const normalizedUrl = normalizeHttpsUrl(form.url.value);
+        if(name.length < 2){ say('⚠ Enter a name (2–40 characters).'); form.name.focus(); return; }
+        if(!normalizedUrl){ say('⚠ Enter a valid website domain or https:// URL (e.g. your-service.xyz).'); form.url.focus(); return; }
+        if(tagline.length < 3){ say('⚠ Enter a one-line tagline (3–90 characters).'); form.tagline.focus(); return; }
+        form.url.value = normalizedUrl;
         const btn = document.getElementById('reserveBtn');
-        btn.disabled = true;
+        btn.disabled = true; say('Reserving your slot…');
         try {
-          const body = {
-            name: form.name.value, url: form.url.value, tagline: form.tagline.value
-          };
+          const body = { name, url: normalizedUrl, tagline };
           const res = await fetch('/api/v1/spotlight/precheck', {
             method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body)
           });
           const data = await res.json();
           if(!res.ok){ say('⚠ ' + (data.message || data.error || 'Reservation failed')); return; }
-          reservationId = data.reservationId;
-          document.getElementById('payBox').classList.add('show');
-          document.getElementById('payAmount').innerHTML = data.amountUsdExact + ' <small>USDC</small>';
-          document.getElementById('payAmountCode').textContent = data.amountUsdExact;
-          document.getElementById('payToCode').textContent = data.payTo;
-          document.getElementById('paySlot').textContent = '#' + (data.slotIndex + 1);
-          document.getElementById('payDeeplink').href = data.eip681;
-          const qr = document.getElementById('payQr');
-          qr.src = 'https://api.qrserver.com/v1/create-qr-code/?size=132x132&data=' + encodeURIComponent(data.eip681);
-          qr.style.display = 'block';
-          say('Slot #' + (data.slotIndex + 1) + ' reserved. Send exactly ' + data.amountUsdExact + ' USDC on Base, then paste the tx hash.');
-          const end = Date.parse(data.expiresAt);
-          clearInterval(countdownTimer);
-          countdownTimer = setInterval(() => {
-            const left = Math.max(0, end - Date.now());
-            const m = Math.floor(left/60000), s = Math.floor(left%60000/1000);
-            document.getElementById('payCountdown').textContent = m + ':' + String(s).padStart(2,'0');
-            if(left <= 0) clearInterval(countdownTimer);
-          }, 500);
+          saveSpotReservation(data, body);
+          showSpotReservation(data, false);
         } catch(e){ say('⚠ Network error — try again.'); }
         finally { btn.disabled = false; }
       };
       form.onsubmit = async (ev) => {
         ev.preventDefault();
         if(!reservationId){ say('⚠ Reserve a slot first — that gives you the exact amount to send.'); return; }
-        const btn = document.getElementById('claimBtn');
-        btn.disabled = true;
+        const txHash = form.txHash.value.trim();
+        if(!txHash){ say('⚠ Paste the transaction hash from your wallet or exchange.'); form.txHash.focus(); return; }
+        claimBtn.disabled = true;
         try {
           const res = await fetch('/api/v1/spotlight/claim', {
             method: 'POST', headers: {'Content-Type':'application/json'},
-            body: JSON.stringify({ reservationId, txHash: form.txHash.value.trim() })
+            body: JSON.stringify({ reservationId, txHash })
           });
           const data = await res.json();
           if(!res.ok){ say('⚠ ' + (data.message || data.error || 'Claim failed')); return; }
+          clearSpotReservation();
           say('★ Live! Slot #' + (data.slot.slotIndex + 1) + ' is yours until ' + data.slot.expiresAt.slice(0,10) + '. See it in llms.txt — refreshing…');
           setTimeout(() => location.reload(), 1800);
         } catch(e){ say('⚠ Network error — your payment is safe, retry with the same hash.'); }
-        finally { btn.disabled = false; }
+        finally { claimBtn.disabled = !reservationId; }
       };
     </script>
   `;

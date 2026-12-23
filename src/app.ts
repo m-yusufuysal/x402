@@ -938,7 +938,8 @@ export function createApp(options: CreateAppOptions): {
     });
     if (!sessionRaw && req.method === "GET" && visitorClass === "human_candidate") {
       sessionRaw = crypto.randomBytes(16).toString("hex");
-      const secure = req.header("x-forwarded-proto") === "https" || req.secure;
+      const xfProto = (req.header("x-forwarded-proto") || "").split(",")[0].trim().toLowerCase();
+      const secure = xfProto === "https" || req.secure;
       res.append(
         "Set-Cookie",
         `bg_sid=${sessionRaw}; Path=/; Max-Age=${30 * 24 * 3600}; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`
@@ -1610,6 +1611,40 @@ export function createApp(options: CreateAppOptions): {
     res.status(200).json(glamaClaimPayload);
   });
 
+  // RFC 9728 OAuth Protected Resource metadata for MCP clients probing /.well-known/oauth-*
+  const mcpProtectedResourcePayload = () => ({
+    resource: `${config.publicBaseUrl}/mcp`,
+    authorization_servers: [],
+    bearer_methods_supported: ["header"],
+    resource_documentation: `${config.publicBaseUrl}/llms.txt`,
+    x402: {
+      enabled: true,
+      network: config.network,
+      payTo: config.payTo,
+      manifest: `${config.publicBaseUrl}/.well-known/x402.json`,
+      note: "BaseGuard MCP uses pay-per-call x402 USDC payments (or optional prepaid X-API-Key header) — no OAuth flow required.",
+    },
+  });
+  app.get(
+    ["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"],
+    (_req: Request, res: Response) => {
+      res.setHeader("Cache-Control", "public, max-age=300");
+      res.status(200).json(mcpProtectedResourcePayload());
+    }
+  );
+  app.get(
+    ["/.well-known/oauth-authorization-server", "/.well-known/openid-configuration"],
+    (_req: Request, res: Response) => {
+      res.setHeader("Cache-Control", "public, max-age=300");
+      res.status(404).json({
+        error: "OAUTH_NOT_USED",
+        message: "BaseGuard MCP does not use OAuth. Use x402 USDC payment or optional X-API-Key header.",
+        protectedResourceMetadata: `${config.publicBaseUrl}/.well-known/oauth-protected-resource/mcp`,
+        docs: `${config.publicBaseUrl}/llms.txt`,
+      });
+    }
+  );
+
   // OpenAI ChatGPT Apps / Plugins Domain Verification Challenge
   app.get("/.well-known/openai-apps-challenge", (_req: Request, res: Response) => {
     const token = process.env.OPENAI_APPS_CHALLENGE?.trim();
@@ -1873,7 +1908,9 @@ export function createApp(options: CreateAppOptions): {
     } catch (err) {
       res.status(500).json({
         error: "LABELING_FAILED",
-        message: err instanceof Error ? err.message : String(err),
+        message: process.env.NODE_ENV === "production"
+          ? "Outcome labeling failed"
+          : (err instanceof Error ? err.message : String(err)),
       });
     }
   });
@@ -3884,14 +3921,35 @@ ${entries}
       const hardFindings = check.findings.filter((f) =>
         /DRAINER|SEED_PHRASE|LOOKALIKE|PUNYCODE/.test(f)
       );
+      // Do not penalize legitimate startup sites purely because they timed out,
+      // returned 403 to bots, or lacked an HSTS header while unreachable.
+      const isOnlyUnreachable =
+        !check.reachable &&
+        hardFindings.length === 0 &&
+        check.findings.every((f) =>
+          f === "UNREACHABLE_OR_TIMEOUT" || f === "MISSING_HSTS_HEADER"
+        );
       return {
-        ok: check.risk.score < 50 && hardFindings.length === 0,
+        ok: isOnlyUnreachable || (check.risk.score < 50 && hardFindings.length === 0),
         score: check.risk.score,
         verdict: check.risk.verdict,
         findings: check.findings,
       };
-    } catch {
-      return { ok: false, score: 100, verdict: "CRITICAL", findings: ["UNSAFE_OR_UNREACHABLE_URL"] };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      // Keep strict SSRF rejection for private/loopback/metadata/rebinding/non-http(s),
+      // while allowing transient DNS lookup failures with a warning flag.
+      const isTransientDns =
+        /^DNS resolution (failed|returned no addresses) for host /i.test(msg);
+      if (isTransientDns) {
+        return {
+          ok: true,
+          score: 15,
+          verdict: "LOW",
+          findings: ["UNREACHABLE_OR_TIMEOUT"],
+        };
+      }
+      return { ok: false, score: 100, verdict: "CRITICAL", findings: ["UNSAFE_URL"] };
     }
   };
 
@@ -5142,11 +5200,19 @@ ${entries}
   // BaseGuard Verified: wash-filtered seller scorecard (free) + signed
   // due-diligence surface. Filtered volume is an upper bound, never sold
   // as proven organic revenue.
+  const SELLER_SCORECARD_CACHE_MAX = 256;
   const sellerScorecardCache = new Map<string, { at: number; card: ReturnType<typeof buildSellerScorecard> }>();
   const getSellerScorecard = async (address: string, days: number) => {
     const key = `${address.toLowerCase()}:${days}`;
+    const now = Date.now();
     const cached = sellerScorecardCache.get(key);
-    if (cached && Date.now() - cached.at < 3_600_000) return cached.card;
+    if (cached && now - cached.at < 3_600_000) {
+      // Refresh LRU insertion order
+      sellerScorecardCache.delete(key);
+      sellerScorecardCache.set(key, cached);
+      return cached.card;
+    }
+    if (cached) sellerScorecardCache.delete(key);
     const { fromBlock, toBlock, payments, coverage } = await fetchSellerPayments({
       seller: address, windowDays: days, fetchImpl: options.outboundFetch, rpcUrl: config.rpcUrl,
     });
@@ -5154,7 +5220,17 @@ ${entries}
       seller: address, windowDays: days, fromBlock, toBlock, payments, coverage,
       publicBaseUrl: config.publicBaseUrl,
     });
-    sellerScorecardCache.set(key, { at: Date.now(), card });
+    if (sellerScorecardCache.size >= SELLER_SCORECARD_CACHE_MAX) {
+      for (const [k, v] of sellerScorecardCache) {
+        if (now - v.at >= 3_600_000) sellerScorecardCache.delete(k);
+      }
+      while (sellerScorecardCache.size >= SELLER_SCORECARD_CACHE_MAX) {
+        const oldest = sellerScorecardCache.keys().next().value;
+        if (oldest === undefined) break;
+        sellerScorecardCache.delete(oldest);
+      }
+    }
+    sellerScorecardCache.set(key, { at: now, card });
     return card;
   };
   const parseSellerQuery = (req: Request): { address: string; days: number } | null => {
@@ -5334,7 +5410,8 @@ ${entries}
       .update(`baseguard-analytics-panel:${expSec}`)
       .digest("hex");
     const token = `${expSec}.${sig}`;
-    const secure = req.header("x-forwarded-proto") === "https" || req.secure;
+    const xfProto = (req.header("x-forwarded-proto") || "").split(",")[0].trim().toLowerCase();
+    const secure = xfProto === "https" || req.secure;
     res.append(
       "Set-Cookie",
       `bg_admin=${token}; Path=/admin; Max-Age=${maxAgeSec}; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`
