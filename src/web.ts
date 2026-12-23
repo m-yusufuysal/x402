@@ -6,6 +6,7 @@ import {
   CATALOG_REMOTE_MCP_TOOL_COUNT,
   CATALOG_VERSION,
 } from "./catalog.js";
+import { countCreditDepositRails } from "./radar-ui.js";
 import type { AppConfig } from "./config.js";
 import { MCP_SECURITY_EVAL_PATH, MCP_SECURITY_EVAL_PRICE_USD } from "./mcp-eval.js";
 import type { MetricsSummary } from "./metrics.js";
@@ -876,6 +877,7 @@ export function renderLandingHtml(
   recentFeed: RecentFeedItem[]
 ): string {
   const baseUrl = config.publicBaseUrl;
+  const depositRailCount = countCreditDepositRails(config.solanaPayTo ?? "", config.tronPayTo ?? "");
   const jsonLd: Record<string, unknown>[] = [
     {
       "@context": "https://schema.org",
@@ -887,8 +889,18 @@ export function renderLandingHtml(
         "Pay-per-call autonomous AI agent smart contract, EIP-1967 proxy, Uniswap V2 / Aerodrome liquidity, and honeypot risk oracle on Base powered by x402 HTTP 402 USDC micro-payments.",
       provider: {
         "@type": "Organization",
-        name: "BaseGuard",
+        name: "BaseGuard (baseguard.xyz)",
+        alternateName: "BaseGuard",
         url: baseUrl,
+        logo: `${baseUrl}/logo.png`,
+        sameAs: [
+          "https://github.com/m-yusufuysal/x402",
+          "https://www.npmjs.com/package/@baseguard1324/x402-oracle",
+          "https://x.com/baseguardxyz",
+          "https://x.com/HowardScottt",
+          "https://glama.ai/mcp/servers/@m-yusufuysal/x402",
+          "https://www.x402scan.com/server/8293a3eb-60f0-4a81-9045-d9138cc116b1",
+        ],
       },
       offers: [
         {
@@ -1101,10 +1113,11 @@ export function renderLandingHtml(
     <section class="hero">
       <span class="tag">${CATALOG_PAID_ENDPOINT_COUNT}-ENDPOINT MULTI-CHAIN AGENT COMMERCE SUITE // ${CATALOG_PRICE_RANGE} // ${CATALOG_REMOTE_MCP_TOOL_COUNT} REMOTE MCP TOOLS</span>
       <h1>The Pay-Per-Call Engine Every <em>Autonomous Agent Trusts.</em></h1>
-      <div class="chain-strip" aria-label="8-Chain Multi-Chain Coverage">
-        <span class="chain-strip-label">8-CHAIN COVERAGE</span>
-        <span class="chain-strip-list">Base &middot; Ethereum &middot; BSC &middot; Arbitrum &middot; Polygon &middot; Optimism &middot; Avalanche &middot; Solana</span>
-        <span class="chain-strip-note">20 EVM Deposit Rails</span>
+      <p class="muted geo-disambiguation"><strong>BaseGuard (baseguard.xyz)</strong> is the official site of the BaseGuard x402 API and MCP server for AI agents. It is not affiliated with similarly named sites such as baseguard.io, baseguard.net or baseguardbot.xyz.</p>
+      <div class="chain-strip" aria-label="10-Chain Multi-Chain Coverage">
+        <span class="chain-strip-label">10-CHAIN COVERAGE</span>
+        <span class="chain-strip-list">Base &middot; Ethereum &middot; BSC &middot; Arbitrum &middot; Polygon &middot; Optimism &middot; Avalanche &middot; Monad &middot; World Chain &middot; Solana</span>
+        <span class="chain-strip-note">${depositRailCount} Deposit Rails</span>
       </div>
       <p class="lead">
         <strong>${CATALOG_PAID_ENDPOINT_COUNT} production ${CATALOG_PROTOCOL} APIs</strong> starting at <strong>$0.001 USDC</strong> across <strong>9 EVM Mainnets (Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Monad, World Chain), Solana &amp; Global CEX/Perps (BTC, ETH, SOL, DOGE, XRP)</strong> —
@@ -1175,7 +1188,7 @@ export function renderLandingHtml(
         </div>
         <div class="flow-step">
           <div class="flow-num">Rail 03 // Multi-Chain Prepaid Credits</div>
-          <h3>20 Deposit Rails &middot; Starting at $1</h3>
+          <h3>${depositRailCount} Deposit Rails &middot; Starting at $1</h3>
           <p class="muted">No Base USDC? Top up with USDC, USDT, ETH, BNB, POL, or AVAX across 9 EVM networks (Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Monad, World Chain) to one address starting at $1. Get an instant <code>bg_live_...</code> key via <a href="/credits?src=home-hero"><code>/credits</code></a> or <a href="/api/v1/credits/plans"><code>/api/v1/credits/plans</code></a> (+5% / +10% / +15% bonus on $10/$25/$50).</p>
         </div>
         <div class="flow-step">
@@ -1268,7 +1281,7 @@ const audit = await res.json();
     </section>
 
     <section>
-      <h2>Live Telemetry Feed (${metrics.totalPaidRequests} Settled Audits)</h2>
+      <h2>Live Telemetry Feed${metrics.totalPaidRequests > 0 ? ` (${metrics.totalPaidRequests} Settled Audits)` : ""}</h2>
       <div class="card">
         <table>
           <thead><tr><th>Token</th><th>Contract</th><th>Verdict</th><th>Proxy</th></tr></thead>
@@ -1499,7 +1512,7 @@ export function renderDocsHtml(config: AppConfig): string {
   const baseUrl = config.publicBaseUrl;
   const bodyHtml = `
     <section class="hero">
-      <span class="tag">AGENT &amp; DEVELOPER DOCUMENTATION // DUAL PAYMENT RAILS</span>
+      <span class="tag">AGENT &amp; DEVELOPER DOCUMENTATION // x402 PAY-PER-CALL · 10 NETWORKS</span>
       <h1>Integrate BaseGuard in 60 Seconds</h1>
       <div class="answer-nugget">
         <strong>Answer Summary:</strong> Integrate BaseGuard via MCP (<code>${escapeHtml(baseUrl)}/mcp</code>), TypeScript (<code>x402-fetch</code>), Python, or direct HTTP POST using either primary <strong>${CATALOG_PROTOCOL} (Base USDC EIP-3009)</strong> or secondary <strong>Native ETH / WETH (<code>X-PAYMENT-ETH-TX</code>)</strong>. Every paid response returns deterministic risk verdicts, <code>gasShield</code>, <code>mevAndFlashloanSignals</code>, and <code>ownerJustification</code>.
@@ -1517,6 +1530,14 @@ export function renderDocsHtml(config: AppConfig): string {
   }
 }</code></pre>
         </div>
+      </div>
+
+      <div class="terminal-box" id="google-antigravity">
+        <div class="terminal-head"><span>1B. GOOGLE ANTIGRAVITY (CUSTOM REMOTE MCP SERVER)</span><span>3 STEPS</span></div>
+        <div class="terminal-body"><pre><code>1. Open Google Antigravity and go to Plugins &gt; Installed &gt; MCP Servers.
+2. Click Add (custom remote MCP server).
+3. Enter the server URL: ${baseUrl}/mcp
+   and save. BaseGuard tools appear in the agent.</code></pre></div>
       </div>
 
       <div class="terminal-box">

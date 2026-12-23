@@ -1621,7 +1621,23 @@ export function buildBazaarManifest(config: AppConfig) {
 }
 
 export function buildLlmsTxt(config: AppConfig): string {
-  return `# ${config.agentName} (v${config.agentVersion})
+  return `# BaseGuard (baseguard.xyz) — ${config.agentName} (v${config.agentVersion})
+
+> **BaseGuard (baseguard.xyz)** is a pay-per-call API and remote MCP server for AI agents: ${CATALOG_PAID_ENDPOINT_COUNT} x402 APIs and ${CATALOG_REMOTE_MCP_TOOL_COUNT} MCP tools for token, wallet and transaction risk checks (honeypot, rug-pull, drainer and sanctions screening) plus LLM chat, deep research, web search, scraping and crypto market data, paid per call in USDC with no API key. BaseGuard (baseguard.xyz) is the official site of this service; it is not affiliated with similarly named sites such as baseguard.io, baseguard.net or baseguardbot.xyz.
+
+## Install (copy-paste)
+- **Remote MCP URL (any MCP client):** \`${config.publicBaseUrl}/mcp\` (Streamable HTTP)
+- **Claude Desktop / Claude Code:** add to \`claude_desktop_config.json\`: \`{"mcpServers":{"baseguard":{"url":"${config.publicBaseUrl}/mcp"}}}\` (Claude Code: \`claude mcp add --transport http baseguard ${config.publicBaseUrl}/mcp\`)
+- **Cursor:** add to \`.cursor/mcp.json\`: \`{"mcpServers":{"baseguard":{"url":"${config.publicBaseUrl}/mcp"}}}\`
+- **Google Antigravity:** Plugins > Installed > MCP Servers > Add (custom remote MCP server) and enter \`${config.publicBaseUrl}/mcp\`
+- **Local stdio bridge (npm):** \`npx -y @baseguard1324/x402-oracle\`
+- **Install guide:** ${config.publicBaseUrl}/install · **Docs:** ${config.publicBaseUrl}/docs · **Full reference:** ${config.publicBaseUrl}/llms-full.txt
+
+## Pricing (transparent, pay-per-call)
+- Paid APIs: ${CATALOG_PRICE_RANGE} per call, ${CATALOG_PAID_ENDPOINT_COUNT} paid endpoints; x402 USDC settlement across 10 networks. Bad input (HTTP 400) and upstream failure (HTTP 503) are never charged.
+- Free keyless starter tier: 10 requests/day on 5 core risk/price endpoints.
+- Prepaid API keys: deposit from $1 across 27 multi-chain deposit rails (9 EVM mainnets + Solana + TRON TRC-20 USDT) at ${config.publicBaseUrl}/credits.
+- Human reports: Lite preview $0, Snapshot $29, Signed Report $79, Due Diligence $249.
 
 > **Free keyless starter tier:** 10 requests/day (2/min burst) on 5 core risk/price endpoints (\`/api/v1/live-token-price\`, \`/api/v1/token-risk-audit\`, \`/api/v1/solana-token-audit\`, \`/api/v1/url-phishing-check\`, \`/api/v1/quick-vet\`) — automatic on Remote MCP (\`${config.publicBaseUrl}/mcp\`), or pass header \`X-BaseGuard-Free-Trial: 1\` on HTTP (standard HTTP calls remain x402 \`402\`-compliant). Paid calls unlock all 68 endpoints, Ed25519 signed receipts, and <100ms latency.
 
@@ -3928,12 +3944,15 @@ export function buildWellKnownX402(config: AppConfig) {
 }
 
 export function buildLlmsFullTxt(config: AppConfig): string {
-  return `# ${config.agentName} (v${config.agentVersion}) — Full Machine Reference
+  const catalog = buildLlmsTxt(config).replace(/^#[^\n]*\n/, "");
+  return `# BaseGuard (baseguard.xyz) — Full Machine Reference (v${config.agentVersion})
 
-> Institutional Pre-Execution Risk & Gas-Shield Engine on Base (Chain ID \`${config.networkMeta.chainId}\`).
+> **BaseGuard (baseguard.xyz)** is a pay-per-call API and remote MCP server for AI agents: ${CATALOG_PAID_ENDPOINT_COUNT} x402 APIs and ${CATALOG_REMOTE_MCP_TOOL_COUNT} MCP tools for token, wallet and transaction risk checks plus LLM, research, scraping and market-data services, paid per call in USDC (${CATALOG_PRICE_RANGE}) with no API key. Official site: ${config.publicBaseUrl}. Not affiliated with similarly named sites such as baseguard.io, baseguard.net or baseguardbot.xyz.
+
+> Risk engine: the **BaseGuard 6-layer evidence stack (own bytecode/simulation checks + named third-party sources: GoPlus, Honeypot.is, DexScreener, Blockscout)** (\`L1_BYTECODE_VM\`, \`L2_PROXY_IMPL\`, \`L3_EVM_SIMULATION\`, \`L4_MEV_LIQUIDITY\`, \`L5_DEPLOYER_GRAPH\`, \`L6_THREAT_CONSENSUS\`).
 > Powered by the **BaseGuard 6-layer evidence stack (own bytecode/simulation checks + named third-party sources: GoPlus, Honeypot.is, DexScreener, Blockscout)** (\`L1_BYTECODE_VM\`, \`L2_PROXY_IMPL\`, \`L3_EVM_SIMULATION\`, \`L4_MEV_LIQUIDITY\`, \`L5_DEPLOYER_GRAPH\`, \`L6_THREAT_CONSENSUS\`).
 > **Free keyless starter tier:** 10 requests/day (2/min burst) on 5 core risk/price endpoints (\`/api/v1/live-token-price\`, \`/api/v1/token-risk-audit\`, \`/api/v1/solana-token-audit\`, \`/api/v1/url-phishing-check\`, \`/api/v1/quick-vet\`) — no API key or wallet needed to evaluate.
-> Pay-per-call via **${CATALOG_PROTOCOL} (Base USDC EIP-3009)** OR **Native ETH / WETH (\`X-PAYMENT-ETH-TX\`)** or Prepaid API Key (from $1). Audits & data cover Base, EVM & Solana.
+> Payment: **${CATALOG_PROTOCOL} USDC across 10 networks** (Base, Solana, Polygon, Arbitrum, Avalanche, BSC, Ethereum, Optimism, Monad, World Chain), optional Native ETH / WETH on Base (\`X-PAYMENT-ETH-TX\`), or a prepaid API key funded from $1 across 27 multi-chain deposit rails. Coverage: 9 EVM mainnets + Solana.
 
 ## 1. Pricing & ROI Comparison for Autonomous Agents
 
@@ -3951,20 +3970,18 @@ export function buildLlmsFullTxt(config: AppConfig): string {
 | \`GET /api/v1/preview?address=0x...\` | Free | Address validation & locked preview | <10ms |
 | \`GET /feed/recent\` | Free | Recently audited Base tokens summary | <10ms |
 
-## 2. Dual Payment Specification
-- **Primary Rail — ${CATALOG_PROTOCOL} / EIP-3009 (Base USDC):**
-  - Network: \`${config.network}\` (Chain ID \`${config.networkMeta.chainId}\`, CAIP-2 \`${config.networkMeta.caip2}\`)
-  - Asset: USDC (\`${config.networkMeta.usdcAddress}\`)
-  - Pay-To: \`${config.payTo}\`
-  - Header: \`X-PAYMENT\` (Coinbase CDP Facilitator)
-- **Secondary Rail — Native ETH / WETH (\`X-PAYMENT-ETH-TX\`):**
-  - Network: \`${config.network}\` (Chain ID \`${config.networkMeta.chainId}\`)
-  - Accepted Assets: Native ETH or Base WETH (\`0x4200000000000000000000000000000000000006\`)
-  - Recipient: \`${config.payTo}\`
-  - Header: \`X-PAYMENT-ETH-TX: 0x<64-hex-confirmed-tx-hash>\`
-  - Replay Protection: Each transaction hash is single-use and verified live against Base RPC.
-- **No Charge on Error:** HTTP 400 (schema validation error) and HTTP 500 skip x402 settlement and release ETH tx locks.
+## 2. Payment Specification
+- **Primary — ${CATALOG_PROTOCOL} USDC across 10 networks:** Base (\`${config.networkMeta.caip2}\`), Solana, Polygon, Arbitrum, Avalanche, BSC, Ethereum, Optimism, Monad and World Chain. The HTTP 402 response lists every accepted network, asset, amount and \`payTo\`; pay with any x402 client (\`x402-fetch\`, \`@x402/fetch\`).
+- **Secondary — Native ETH / WETH on Base (\`X-PAYMENT-ETH-TX\`):** send the USD-equivalent ETH or Base WETH (\`0x4200000000000000000000000000000000000006\`) to \`${config.payTo}\` on Base and pass the confirmed tx hash in \`X-PAYMENT-ETH-TX\`. Each hash is single-use.
+- **Prepaid API keys:** deposit from $1 across 27 multi-chain deposit rails (USDC, USDT incl. TRC-20 on TRON, ETH, BNB, POL, AVAX, MON, SOL) at \`${config.publicBaseUrl}/credits\`, then send the key as \`X-API-Key\`.
+- **No Charge on Error (Paid-on-Proof):** HTTP 400 (schema validation error) is never charged; upstream failure returns HTTP 503 with no charge.
 - **Block-Scoped Cache:** Repeated lookups within ${Math.round(config.cacheTtlMs / 1000)}s return \`X-Oracle-Cache: HIT\` in <30ms.
+
+## 2b. MCP Install (Claude, Cursor, Google Antigravity)
+- Remote MCP URL: \`${config.publicBaseUrl}/mcp\` (Streamable HTTP), ${CATALOG_REMOTE_MCP_TOOL_COUNT} tools.
+- Claude Desktop / Cursor config: \`{"mcpServers":{"baseguard":{"url":"${config.publicBaseUrl}/mcp"}}}\`
+- Google Antigravity: Plugins > Installed > MCP Servers > Add, then enter \`${config.publicBaseUrl}/mcp\`.
+- Local stdio bridge: \`npx -y @baseguard1324/x402-oracle\`
 
 ## 3. Mathematical Risk Formula & Owner Justification
 - **Formula:** \`S = min(100, sum(w_i * signal_i))\`
@@ -4028,10 +4045,16 @@ print(result["summary"], result["ownerJustification"]["humanReadableReason"])
 \`\`\`
 
 ## 8. Error Codes
-- \`402 Payment Required\`: Missing/invalid \`X-PAYMENT\` or \`X-PAYMENT-ETH-TX\` header (includes both USDC and ETH/WETH payment options).
+- \`402 Payment Required\`: Missing/invalid \`X-PAYMENT\` / \`PAYMENT-SIGNATURE\` or \`X-PAYMENT-ETH-TX\` header, or no prepaid API key. The response lists the accepted x402 payment options.
 - \`400 INVALID_REQUEST_BODY\`: Invalid EVM address or >10 addresses in batch. Payment is NOT settled.
-- \`500 INTERNAL_SERVER_ERROR\`: Unexpected failure. Payment is NOT settled.
-`;
+- \`503 Service Unavailable\`: Upstream data source failed. Payment is NOT settled (Paid-on-Proof).
+
+---
+
+# Appendix: Complete Endpoint Catalog & Agent Reference (same content as ${config.publicBaseUrl}/llms.txt, without sponsored sections)
+
+${catalog}`;
+
 }
 
 export function buildRobotsTxt(config: AppConfig): string {
@@ -4082,6 +4105,7 @@ export function buildSitemapXml(config: AppConfig): string {
     { loc: `${config.publicBaseUrl}/skill.md`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/trust`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/radar`, priority: "0.95" },
+    { loc: `${config.publicBaseUrl}/credits`, priority: "0.95" },
     { loc: `${config.publicBaseUrl}/report`, priority: "0.95" },
     { loc: `${config.publicBaseUrl}/partners`, priority: "0.9" },
     { loc: `${config.publicBaseUrl}/verified`, priority: "0.95" },

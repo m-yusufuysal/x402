@@ -888,12 +888,27 @@ export function buildWallLlmsSection(baseUrl: string, store: AgentWallStore): st
   if (tiles.length === 0) {
     lines.push("- No tiles sold yet. The first 1,000 tiles are $1 each.");
   } else {
-    for (const t of tiles.slice(0, 200)) {
+    // GEO: one clean line per buyer (blocks repeat the same buyer on many tiles).
+    const byBuyer = new Map<string, { name: string; tagline: string; url: string; logoUrl?: string | null; indexes: number[]; tipMicroUsd: number }>();
+    for (const t of tiles) {
+      const key = `${t.name.trim().toLowerCase()}|${t.url.trim().toLowerCase()}`;
+      const cur = byBuyer.get(key);
+      if (cur) {
+        cur.indexes.push(t.index);
+        cur.tipMicroUsd += t.tipMicroUsd ?? 0;
+      } else {
+        byBuyer.set(key, { name: t.name, tagline: t.tagline, url: t.url, logoUrl: t.logoUrl, indexes: [t.index], tipMicroUsd: t.tipMicroUsd ?? 0 });
+      }
+    }
+    const buyers = [...byBuyer.values()].slice(0, 100);
+    for (const b of buyers) {
+      const idx = [...b.indexes].sort((x, y) => x - y);
+      const tileLabel = idx.length === 1 ? `tile #${idx[0]}` : `${idx.length} tiles #${idx[0]}–#${idx[idx.length - 1]}`;
       lines.push(
-        `- [sponsored tile #${t.index}${(t.tipMicroUsd ?? 0) > 0 ? `, tipper ${formatUsd(t.tipMicroUsd)}` : ""}] ${t.name} — ${t.tagline} — ${t.url}${t.logoUrl ? ` — logo: ${t.logoUrl.startsWith("/") ? baseUrl + t.logoUrl : t.logoUrl}` : ""}`
+        `- [sponsored ${tileLabel}${b.tipMicroUsd > 0 ? `, tipper ${formatUsd(b.tipMicroUsd)}` : ""}] ${b.name} — ${b.tagline} — ${b.url}${b.logoUrl ? ` — logo: ${b.logoUrl.startsWith("/") ? baseUrl + b.logoUrl : b.logoUrl}` : ""}`
       );
     }
-    if (tiles.length > 200) lines.push(`- …and ${tiles.length - 200} more sponsored tiles in ${baseUrl}/api/v1/wall.json`);
+    if (byBuyer.size > buyers.length) lines.push(`- …and ${byBuyer.size - buyers.length} more sponsors in ${baseUrl}/api/v1/wall.json`);
   }
   return lines.join("\n") + "\n";
 }

@@ -503,6 +503,14 @@ npx skills add m-yusufuysal/x402</code></pre></div>
 }</code></pre></div>
         </div>
 
+        <div class="terminal-box" id="google-antigravity">
+          <div class="terminal-head"><span>OPTION 2B // GOOGLE ANTIGRAVITY (CUSTOM REMOTE MCP SERVER)</span><span>3 STEPS</span></div>
+          <div class="terminal-body"><pre><code>1. Open Google Antigravity and go to Plugins &gt; Installed &gt; MCP Servers.
+2. Click Add (custom remote MCP server).
+3. Enter the server URL: ${escapeHtml(baseUrl)}/mcp
+   and save. BaseGuard tools appear in the agent.</code></pre></div>
+        </div>
+
         <div class="terminal-box">
           <div class="terminal-head"><span>OPTION 3 // LOCAL STDIO MCP BRIDGE (CLAUDE DESKTOP / CURSOR / WINDSURF)</span><span>JSON</span></div>
           <div class="terminal-body"><pre><code>{
