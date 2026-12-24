@@ -265,6 +265,7 @@ import {
   WALL_TOTAL_TILES,
   buildWallReadmeBadgeMarkdown,
   buildWallShareOnXUrl,
+  extractWallTxHash,
   isFoundingTileIndex,
   renderWallBadgeSvg,
   validateWallTipInput,
@@ -4171,7 +4172,6 @@ ${entries}
 
   app.post("/api/v1/wall/claim", async (req: Request, res: Response) => {
     const reservationId = typeof req.body?.reservationId === "string" ? req.body.reservationId.trim() : "";
-    let txHash = typeof req.body?.txHash === "string" ? req.body.txHash.trim() : "";
     const railResult = parseWallPaymentRail(req.body?.chain, req.body?.asset);
     if (!railResult.ok) {
       res.status(400).json({ error: railResult.code, message: railResult.message, paymentRails: buildWallPaymentRails(config.payTo, tronPayTo) });
@@ -4179,13 +4179,17 @@ ${entries}
     }
     const rail = railResult.rail;
     const isDefaultRail = rail.chain === "base" && rail.asset === "usdc";
+    let txHash = extractWallTxHash(req.body?.txHash, rail.kind);
     if (rail.kind === "tron") {
       const normalized = normalizeTronTxHash(txHash);
       if (txHash && !normalized) {
-        res.status(400).json({ error: "INVALID_TX_HASH", message: "Provide a valid TRON transaction hash (64 hex characters, optional 0x prefix)." });
+        res.status(400).json({ error: "INVALID_TX_HASH", message: "Provide a valid TRON transaction hash or TronScan URL (64 hex characters)." });
         return;
       }
       if (normalized) txHash = normalized;
+    } else if (txHash && !/^0x[a-f0-9]{64}$/.test(txHash)) {
+      res.status(400).json({ error: "INVALID_TX_HASH", message: "Provide a valid 0x transaction hash (66 characters) or block explorer URL (e.g. BaseScan)." });
+      return;
     }
     // Replay-protection key shared with prepaid credits: Base USDC keeps the raw
     // tx hash (legacy), every other rail uses `<chain>:<asset>:<txHash>`.
@@ -4327,9 +4331,12 @@ ${entries}
               : { ok: false, code: evmVer.code, message: evmVer.error, payer: "", depositedMicroUsd: 0 };
           }
           if (!verification.ok) {
+            const baseMsg = verification.message || "Payment transaction could not be verified yet.";
+            const hint =
+              " If you just sent the transfer, wait 10–15 seconds for confirmation and click Claim again (your reservation stays locked for 60 minutes). Also verify the selected network/token matches where you sent funds.";
             res.status(402).json({
               error: verification.code,
-              message: verification.message,
+              message: baseMsg.includes("support@baseguard.xyz") ? baseMsg : `${baseMsg}${hint}`,
               payTo: railPayTo,
               chain: rail.chain,
               asset: rail.asset,

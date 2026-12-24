@@ -894,5 +894,21 @@ describe("Agent Wall tips (mock Base RPC)", () => {
     const wallPageHtml = await (await fetch(`${baseUrl}/wall`)).text();
     expect(wallPageHtml).toContain("7d Live Reach");
     expect(wallPageHtml).toContain("samplers excluded");
+
+    // Claiming by pasting a full BaseScan explorer URL extracts the 0x tx hash cleanly
+    const preUrl = await post("/api/v1/wall/precheck", {
+      name: "Explorer Paste Bot",
+      url: "https://example.com",
+      tagline: "Pasted BaseScan URL",
+      tileIndex: 43,
+    });
+    expect(preUrl.status).toBe(200);
+    const resvUrl = (await preUrl.json()) as { reservationId: string; amountMicroUsd: number };
+    mockAmountMicroUsd = resvUrl.amountMicroUsd;
+    const claimByUrl = await post("/api/v1/wall/claim", {
+      reservationId: resvUrl.reservationId,
+      txHash: `https://basescan.org/tx/0x${"43".repeat(32)}`,
+    });
+    expect(claimByUrl.status).toBe(201);
   });
 });

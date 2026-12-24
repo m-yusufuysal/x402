@@ -246,6 +246,27 @@ function validHttpsUrl(value: unknown): string | null {
   }
 }
 
+/**
+ * Extract a clean transaction hash even when a buyer pastes a full block-explorer URL
+ * (e.g. https://basescan.org/tx/0x..., https://tronscan.org/#/transaction/...) or uppercase 0X.
+ */
+export function extractWallTxHash(raw: unknown, kind: "evm" | "tron"): string {
+  if (typeof raw !== "string") return "";
+  const s = raw.trim();
+  if (!s) return "";
+  if (kind === "tron") {
+    const mUrl = s.match(/(?:transaction|tx)\/(?:0x)?([a-fA-F0-9]{64})/i);
+    if (mUrl) return mUrl[1].toLowerCase();
+    const mHex = s.match(/(?:^|[^a-fA-F0-9])(?:0x)?([a-fA-F0-9]{64})(?:$|[^a-fA-F0-9])/i);
+    return mHex ? mHex[1].toLowerCase() : s;
+  }
+  const m0x = s.match(/0x([a-fA-F0-9]{64})/i);
+  if (m0x) return `0x${m0x[1].toLowerCase()}`;
+  const mBare = s.match(/^([a-fA-F0-9]{64})$/);
+  if (mBare) return `0x${mBare[1].toLowerCase()}`;
+  return s;
+}
+
 export type WallValidation =
   | {
       ok: true;
