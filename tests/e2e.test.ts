@@ -1528,7 +1528,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     expect(feedRes.headers.get("content-type")).toContain("application/feed+json");
     const feedJson = (await feedRes.json()) as { version: string; items: Array<{ id: string; content_text: string }> };
     expect(feedJson.version).toBe("https://jsonfeed.org/version/1.1");
-    expect(feedJson.items.length).toBe(5);
+    expect(feedJson.items.length).toBe(RESEARCH_ARTICLES.length);
     expect(JSON.stringify(feedJson)).not.toMatch(forbiddenVendorPattern);
 
     // Sitemap & llms.txt include research + feed.json
