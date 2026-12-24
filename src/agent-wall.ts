@@ -963,6 +963,41 @@ export function renderWallHtml(params: {
           : "upcoming";
     return `<tr><td>${t.tileCount.toLocaleString("en-US")} tiles</td><td class="wall-num">${formatUsd(t.priceMicroUsd)}</td><td class="wall-num">${formatUsd(t.tileCount * t.priceMicroUsd)}</td><td>${status}</td></tr>`;
   }).join("");
+  const foundingRemaining = Math.max(0, 1000 - sold);
+  // Group paid tiles by txHash so multi-tile blocks (e.g. 5x5) render as one clean verified claim pill
+  const claimGroupMap = new Map<
+    string,
+    { name: string; url: string; txHash: string; tiles: number; totalMicroUsd: number; claimedAt: string }
+  >();
+  for (const t of store.listTiles()) {
+    const key = t.txHash || `${t.name}:${t.index}`;
+    const existing = claimGroupMap.get(key);
+    if (existing) {
+      existing.tiles += 1;
+      existing.totalMicroUsd += t.priceMicroUsd;
+    } else {
+      claimGroupMap.set(key, {
+        name: t.name,
+        url: t.url,
+        txHash: t.txHash,
+        tiles: 1,
+        totalMicroUsd: t.priceMicroUsd,
+        claimedAt: t.claimedAt,
+      });
+    }
+  }
+  const recentClaimPills = [...claimGroupMap.values()]
+    .sort((a, b) => b.claimedAt.localeCompare(a.claimedAt))
+    .slice(0, 5)
+    .map((c) => {
+      const txLink =
+        c.txHash && /^0x[0-9a-fA-F]{64}$/.test(c.txHash)
+          ? ` <a class="wall-claim-tx" href="https://basescan.org/tx/${escapeHtml(c.txHash)}" target="_blank" rel="noopener noreferrer" title="Verify on-chain USDC payment on BaseScan">tx ↗</a>`
+          : "";
+      return `<span class="wall-claim-pill"><a href="${escapeHtml(c.url)}" target="_blank" rel="noopener sponsored nofollow">${escapeHtml(c.name)}</a> · ${c.tiles} ${c.tiles === 1 ? "tile" : "tiles"} · <b>${formatUsd(c.totalMicroUsd)}</b>${txLink}</span>`;
+    })
+    .join("");
+
   const recent = store
     .listTiles()
     .slice(-50)
@@ -1164,6 +1199,16 @@ export function renderWallHtml(params: {
       .wall-hovertip b{display:block;color:#fff;font-size:.82rem;line-height:1.2}
       .wall-hovertip .wt-url{display:block;color:var(--matrix-glow);font-size:.72rem;font-family:ui-monospace,monospace;margin:1px 0 2px;word-break:break-all}
       .wall-hovertip .wt-tag{display:block;color:var(--mint-cream);font-size:.71rem;line-height:1.25}
+      .wall-livebar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:8px;padding:7px 11px;border-radius:10px;background:rgba(0,255,157,.06);border:1px solid rgba(0,255,157,.24);font-size:.75rem}
+      .wall-livebar-left{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+      .wall-livedot{display:inline-flex;align-items:center;gap:5px;font-family:var(--font-mono);font-size:.67rem;letter-spacing:.1em;text-transform:uppercase;color:var(--matrix-glow);font-weight:700}
+      .wall-livedot i{width:6px;height:6px;border-radius:50%;background:var(--matrix-glow);box-shadow:0 0 8px var(--matrix-glow);animation:wallPulse 1.8s ease-in-out infinite}
+      .wall-claim-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:rgba(4,16,12,.82);border:1px solid rgba(0,255,157,.32);color:var(--mint-cream);font-size:.73rem}
+      .wall-claim-pill a{color:#fff;font-weight:700;text-decoration:none}
+      .wall-claim-pill a:hover{text-decoration:underline;color:var(--matrix-glow)}
+      .wall-claim-pill b{color:var(--matrix-glow);font-variant-numeric:tabular-nums}
+      .wall-claim-pill .wall-claim-tx{color:var(--caramel-gold);font-family:var(--font-mono);font-size:.68rem;font-weight:600;margin-left:2px}
+      .wall-founding-left{font-family:var(--font-mono);font-size:.72rem;color:#f6d58c;font-weight:700;white-space:nowrap}
       @media(max-width:960px){
         .wall-workspace{grid-template-columns:1fr}
         .wall-claim{position:static}
@@ -1185,6 +1230,13 @@ export function renderWallHtml(params: {
       </div>
       <div class="wall-progress"><i></i></div>
       <div class="wall-progress-label"><span>${formatWallProgressPct(pct)}% claimed</span><span>★ ${formatUsd(store.totalTipsMicroUsd)} tips</span><span>${(WALL_TOTAL_TILES - sold).toLocaleString("en-US")} left</span></div>
+      <div class="wall-livebar" aria-label="Verified on-chain claims and founding zone availability">
+        <div class="wall-livebar-left">
+          <span class="wall-livedot"><i></i>${recentClaimPills ? "Recent verified claims" : "Live on-chain wall"}</span>
+          ${recentClaimPills || `<span style="color:var(--mint-cream)">First verified claim gets top billing in <code>llms.txt</code> &amp; <code>wall.json</code>.</span>`}
+        </div>
+        <span class="wall-founding-left">${foundingRemaining > 0 ? `Founding $1 zone: ${foundingRemaining.toLocaleString("en-US")} / 1,000 left` : "Founding $1 zone: SOLD OUT"}</span>
+      </div>
     </section>
 
     ${renderVerificationStripHtml("wall-verify")}
