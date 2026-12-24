@@ -11,6 +11,9 @@
 export const X402ROUTE_BADGE_URL = "https://x402route.com/badge/baseguard.xyz.svg";
 export const X402ROUTE_STATUS_URL = "https://x402route.com/status/baseguard.xyz";
 export const X402SCAN_SERVER_URL = "https://www.x402scan.com/server/8293a3eb-60f0-4a81-9045-d9138cc116b1";
+export const AGENT_ECONOMY_PAGE_URL = "https://agenteconomy.report/s/baseguard.xyz?via=badge";
+export const AGENT_ECONOMY_RATING_BADGE_URL = "https://agenteconomy.report/s/baseguard.xyz.svg";
+export const AGENT_ECONOMY_VERIFIED_BADGE_URL = "https://agenteconomy.report/s/baseguard.xyz.verified.svg";
 export const NPM_AGENTKIT_URL = "https://www.npmjs.com/package/@baseguard1324/agentkit-actions";
 export const SUPPORT_EMAIL = "support@baseguard.xyz";
 
@@ -43,6 +46,10 @@ export function renderVerificationStripHtml(id = "verify"): string {
         <a class="bg-verify-badge" href="${X402ROUTE_STATUS_URL}" target="_blank" rel="noopener" title="x402route: Verified Live status for baseguard.xyz">
           <img src="${X402ROUTE_BADGE_URL}" alt="x402route: Verified Live" height="28" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.hidden=true;var f=this.nextElementSibling;if(f)f.hidden=false;">
           <span hidden><b>&#10003;</b> x402route: Verified Live</span>
+        </a>
+        <a class="bg-verify-badge" href="${AGENT_ECONOMY_PAGE_URL}" target="_blank" rel="noopener" title="Agent Economy Report: Verified Owner & Trust Rating for baseguard.xyz">
+          <img src="${AGENT_ECONOMY_VERIFIED_BADGE_URL}" alt="Agent Economy Report: Verified Owner" height="24" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.hidden=true;var f=this.nextElementSibling;if(f)f.hidden=false;">
+          <span hidden><b>&#10003;</b> Agent Economy Verified Owner</span>
         </a>
         <a href="${X402SCAN_SERVER_URL}" target="_blank" rel="noopener"><b>&#10003;</b> x402scan Verified Directory</a>
         <a href="${NPM_AGENTKIT_URL}" target="_blank" rel="noopener"><b>&#10003;</b> Official npm packages</a>

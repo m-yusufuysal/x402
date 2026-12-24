@@ -25,6 +25,7 @@ Support: support@baseguard.xyz
 
 [![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-m-yusufuysal-x402-742e4af3/badge.svg)](https://www.tensorblock.co/mcp/servers/github-m-yusufuysal-x402-742e4af3)
 [![Agent Economy Report Trust Rating](https://agenteconomy.report/s/baseguard.xyz.svg)](https://agenteconomy.report/s/baseguard.xyz?via=badge)
+[![Verified owner on Agent Economy Report](https://agenteconomy.report/s/baseguard.xyz.verified.svg)](https://agenteconomy.report/s/baseguard.xyz?via=badge)
 
 [Live Catalog](https://baseguard.xyz) · [Public Ledger](https://baseguard.xyz/ledger) · [Security Audit](https://baseguard.xyz/security-audit) · [Methodology](https://baseguard.xyz/methodology) · [OpenAPI Spec](https://baseguard.xyz/openapi.json) · [x402 Manifest](https://baseguard.xyz/.well-known/x402.json) · [$1M Agent Wall](https://baseguard.xyz/wall) · [Terms](https://baseguard.xyz/terms) · [Privacy](https://baseguard.xyz/privacy) · [security.txt](https://baseguard.xyz/.well-known/security.txt) · [Agent Skills](https://github.com/m-yusufuysal/baseguard-skills)
 
