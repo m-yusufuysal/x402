@@ -1184,12 +1184,18 @@ export function renderWallHtml(params: {
       .wall-toolbar{padding:6px 10px!important;gap:6px!important;flex-wrap:wrap}
       .wall-legend{padding:5px 10px!important;font-size:.7rem!important;gap:8px!important}
       .wall-blockbar{padding:6px 10px!important;gap:6px!important;font-size:.75rem!important}
-      .wall-claim{margin-top:0!important;padding:16px!important;position:sticky;top:12px}
+      .wall-claim{margin-top:0!important;padding:16px!important;position:sticky;top:12px;min-width:0;max-width:100%;box-sizing:border-box;overflow:hidden}
       .wall-claim h2{font-size:1.18rem!important;margin:0 0 4px!important}
       .wall-claim .wall-sub{font-size:.78rem!important;margin:0 0 12px!important;line-height:1.35}
-      .wall-form{gap:9px!important}
-      .wall-form label{font-size:.72rem!important}
-      .wall-form input{padding:8px 10px!important;font-size:.85rem!important}
+      .wall-form{gap:9px!important;min-width:0;width:100%;max-width:100%;box-sizing:border-box}
+      .wall-form>*{min-width:0;max-width:100%;box-sizing:border-box}
+      .wall-form label{font-size:.72rem!important;min-width:0;max-width:100%}
+      .wall-form input,.wall-form button{padding:8px 10px!important;font-size:.85rem!important;max-width:100%;box-sizing:border-box}
+      .wall-form select.wall-rail{padding:9px 32px 9px 11px!important;font-size:.84rem!important;max-width:100%;box-sizing:border-box}
+      .wall-paybox,.wall-paybox>*,.wall-field,.wall-copyrow,.wall-amount-card,.wall-paybox-head,#claimStepBox{min-width:0;max-width:100%;box-sizing:border-box}
+      .wall-paybox-head{flex-wrap:wrap}
+      .wall-copybtn{padding:0 12px!important;font-size:.74rem!important}
+      #claimOut{max-width:100%;overflow-wrap:anywhere;word-break:break-word;font-size:.76rem!important;padding:8px 10px;border-radius:9px;background:rgba(0,255,157,.06);border:1px solid rgba(0,255,157,.18)}
       .wall-opt{border:1px solid rgba(0,255,157,.18);border-radius:10px;padding:7px 10px;background:rgba(0,0,0,.22)}
       .wall-opt summary{cursor:pointer;font-size:.78rem;color:var(--matrix-glow);font-weight:600;list-style:none;display:flex;justify-content:space-between;align-items:center}
       .wall-opt summary::-webkit-details-marker{display:none}
