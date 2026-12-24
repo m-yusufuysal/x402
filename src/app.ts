@@ -2263,6 +2263,13 @@ ${entries}
     res.status(200).send("56f5bd3cb70cadebf583f04b45a066a5");
   });
 
+  // Agent Economy Report domain ownership verification (re-checked daily)
+  app.get("/.well-known/agenteconomy-verify.txt", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.status(200).send("aer-62ce7742a0299ea3a33e028f8ad3694c\n");
+  });
+
   // RFC 9116 Standard Security Disclosure File (increases automated trust score)
   app.get("/.well-known/security.txt", (_req: Request, res: Response) => {
     res.setHeader("Content-Type", "text/plain; charset=utf-8");
