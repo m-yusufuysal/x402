@@ -1073,23 +1073,32 @@ export function renderWallHtml(params: {
       .wall-btn-primary{background:linear-gradient(135deg,#00ff9d,#00a862);color:#03110b;box-shadow:0 8px 26px rgba(0,255,157,.28)}
       .wall-btn-ghost{background:rgba(203,162,88,.14);color:#f6d58c;border:1px solid rgba(203,162,88,.55)}
       .wall-btn[disabled]{opacity:.55;cursor:wait}
-      .wall-paybox{display:none;border:1px dashed rgba(203,162,88,.6);border-radius:14px;padding:16px;background:rgba(203,162,88,.06)}
-      .wall-paybox.show{display:block}
-      .wall-paybox h3{margin:0 0 10px;color:#f6d58c;font-size:1rem}
-      .wall-rail-early{margin:4px 0 12px}
-      .wall-rail-hint{display:block;margin-top:5px;font-size:.72rem;color:var(--muted-sage);font-weight:400}
+      .wall-paybox{display:none;border:1px solid rgba(0,255,157,.32);border-radius:14px;padding:14px;background:linear-gradient(165deg,rgba(4,20,14,.96),rgba(8,26,19,.94));box-shadow:inset 0 1px 0 rgba(0,255,157,.1),0 10px 28px rgba(0,0,0,.35)}
+      .wall-paybox.show{display:flex;flex-direction:column;gap:10px}
+      .wall-paybox-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;border-bottom:1px solid rgba(0,255,157,.14)}
+      .wall-paybox h3{margin:0;color:#fff;font-size:.86rem;font-weight:700;letter-spacing:.01em}
+      .wall-paybox-timer{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:rgba(0,255,157,.1);border:1px solid rgba(0,255,157,.28);font-family:var(--font-mono);font-size:.7rem;color:var(--matrix-glow);font-weight:700;white-space:nowrap}
+      .wall-rail-early{margin:2px 0 4px}
+      .wall-rail-hint{display:block;margin-top:4px;font-size:.71rem;color:var(--muted-sage);font-weight:400;line-height:1.35}
       .wall-preview-tx{display:block;margin-top:10px;font-family:var(--font-mono);font-size:.74rem;color:var(--caramel-gold);text-decoration:underline;text-underline-offset:2px}
       .wall-hovertip .wt-tx{display:block;color:var(--caramel-gold);font-size:.7rem;margin-top:3px}
-      .wall-rail-label{display:block;margin:0 0 10px;font-size:.8rem;color:#cfe9dc}
-      .wall-rail{display:block;width:100%;margin-top:6px;background:#04140d;color:#eafff5;border:1px solid rgba(0,255,157,.38);border-radius:10px;padding:9px 10px;font:inherit}
-      .wall-token{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.74rem;color:#9fc4b2;margin:2px 0 6px;word-break:break-all}
-      .wall-amount{font-family:var(--font-mono);font-size:clamp(1.5rem,7vw,2.1rem);font-weight:800;color:#fff;letter-spacing:.01em}
-      .wall-amount small{font-size:.85rem;color:var(--muted-sage);font-weight:600}
-      .wall-copyrow{display:flex;gap:8px;align-items:stretch;margin-top:10px}
-      .wall-copyrow code{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:rgba(4,11,8,.85);border:1px solid var(--border);border-radius:10px;padding:11px 12px;font-size:.82rem;color:var(--mint-cream)}
-      .wall-copybtn{flex:none;appearance:none;border:1px solid var(--border-strong);background:rgba(0,255,157,.1);color:var(--matrix-glow);border-radius:10px;padding:0 16px;font-weight:700;cursor:pointer}
-      .wall-warn{color:#f6d58c;font-size:.9rem;margin:12px 0 0}
+      .wall-rail-label{display:flex;flex-direction:column;gap:5px;margin:0;font-size:.7rem;color:var(--muted-sage);font-family:var(--font-mono);letter-spacing:.1em;text-transform:uppercase}
+      .wall-rail{-webkit-appearance:none;appearance:none;display:block;width:100%;box-sizing:border-box;margin:0;background-color:#051911;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%2300ff9d' d='M2.5 4.5 6 8l3.5-3.5z'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 11px center;background-size:12px 12px;color:#eafff5;border:1px solid rgba(0,255,157,.34);border-radius:10px;padding:9px 32px 9px 11px;font-family:system-ui,-apple-system,sans-serif;font-size:.84rem;font-weight:600;line-height:1.3;cursor:pointer;outline:none;transition:border-color .15s,box-shadow .15s}
+      .wall-rail:focus{border-color:var(--matrix-glow);box-shadow:0 0 0 3px rgba(0,255,157,.14)}
+      .wall-amount-card{background:rgba(0,255,157,.05);border:1px solid rgba(0,255,157,.18);border-radius:11px;padding:10px 12px}
+      .wall-amount{display:flex;flex-direction:column;gap:2px;font-family:var(--font-mono);font-size:1.5rem;line-height:1.15;font-weight:800;color:#fff;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+      .wall-amount small{display:block;font-family:system-ui,-apple-system,sans-serif;font-size:.73rem;line-height:1.3;color:var(--muted-sage);font-weight:500;letter-spacing:0}
+      .wall-field{display:flex;flex-direction:column;gap:4px}
+      .wall-field-label{font-family:var(--font-mono);font-size:.66rem;letter-spacing:.1em;text-transform:uppercase;color:var(--muted-sage)}
+      .wall-copyrow{display:flex;gap:6px;align-items:stretch;margin:0}
+      .wall-copyrow code{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:rgba(2,10,7,.9);border:1px solid rgba(0,255,157,.2);border-radius:9px;padding:8px 10px;font-family:var(--font-mono);font-size:.78rem;line-height:1.35;color:#eafff5}
+      .wall-copybtn{flex:none;appearance:none;border:1px solid rgba(0,255,157,.4);background:rgba(0,255,157,.1);color:var(--matrix-glow);border-radius:9px;padding:0 12px;font-size:.74rem;font-weight:700;cursor:pointer;transition:background .12s}
+      .wall-copybtn:hover{background:rgba(0,255,157,.18)}
+      .wall-token{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.68rem;line-height:1.35;color:#8cb8a4;margin:2px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .wall-token:empty{display:none}
+      .wall-warn{color:#e6d2a2;background:rgba(203,162,88,.08);border:1px solid rgba(203,162,88,.24);border-radius:9px;padding:8px 10px;font-size:.73rem;line-height:1.4;margin:0}
       .wall-countdown{font-family:var(--font-mono);color:var(--matrix-glow);font-weight:700}
+      #claimStepBox{margin-top:4px;padding-top:10px;border-top:1px solid rgba(0,255,157,.16)}
       .wall-qr{display:flex;gap:14px;align-items:center;margin-top:14px;flex-wrap:wrap}
       .wall-qr img{border-radius:10px;background:#fff;padding:6px}
       .wall-qr p{margin:0;font-size:.88rem;color:var(--muted-sage);max-width:20rem}
@@ -1331,15 +1340,26 @@ export function renderWallHtml(params: {
           <button type="button" class="wall-btn wall-btn-primary" id="reserveBtn">Reserve my tile — ${nextPrice === null ? "sold out" : formatUsd(nextPrice)}</button>
 
           <div class="wall-paybox" id="payBox">
+            <div class="wall-paybox-head">
+              <h3 id="payRailTitle">Send exact USDC (Base)</h3>
+              <span class="wall-paybox-timer">Tile <b id="payTile">—</b> · <span class="wall-countdown" id="payCountdown">60:00</span></span>
+            </div>
             <label class="wall-rail-label" for="payRail">Pay with<select id="payRail" class="wall-rail" aria-label="Payment network and asset"></select></label>
-            <h3 id="payRailTitle">Send exact USDC (Base)</h3>
-            <div class="wall-amount" id="payAmount">— <small>USDC</small></div>
-            <div class="wall-copyrow"><code id="payAmountCode">—</code><button type="button" class="wall-copybtn" data-copy="payAmountCode">Copy</button></div>
-            <div class="wall-token" id="payTokenLine"></div>
-            <div class="wall-copyrow"><code id="payToCode">${escapeHtml(params.payTo)}</code><button type="button" class="wall-copybtn" data-copy="payToCode">Copy</button></div>
-            <p class="wall-warn">Send the <b>exact</b> amount shown — if withdrawing from an exchange, add the withdrawal fee on top so the net received matches. Tile <b id="payTile">—</b> locked for <span class="wall-countdown" id="payCountdown">60:00</span>.</p>
+            <div class="wall-amount-card">
+              <div class="wall-amount" id="payAmount">— <small>USDC</small></div>
+            </div>
+            <div class="wall-field">
+              <span class="wall-field-label">Exact amount</span>
+              <div class="wall-copyrow"><code id="payAmountCode">—</code><button type="button" class="wall-copybtn" data-copy="payAmountCode">Copy</button></div>
+            </div>
+            <div class="wall-field">
+              <span class="wall-field-label">Recipient address</span>
+              <div class="wall-copyrow"><code id="payToCode">${escapeHtml(params.payTo)}</code><button type="button" class="wall-copybtn" data-copy="payToCode">Copy</button></div>
+              <div class="wall-token" id="payTokenLine"></div>
+            </div>
+            <p class="wall-warn">Send the <b>exact</b> amount shown — if withdrawing from an exchange, add the withdrawal fee on top so the net received matches.</p>
             <div class="wall-qr">
-              <img id="payQr" alt="Payment QR code" width="120" height="120" style="display:none">
+              <img id="payQr" alt="Payment QR code" width="108" height="108" style="display:none">
               <p><a id="payDeeplink" href="#">Open wallet deeplink</a></p>
             </div>
           </div>
