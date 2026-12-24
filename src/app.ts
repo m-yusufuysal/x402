@@ -261,6 +261,12 @@ import {
   buildWallPaymentRails,
   parseWallPaymentRail,
   validateWallClaimInput,
+  WALL_FOUNDING_LIMIT,
+  WALL_TOTAL_TILES,
+  buildWallReadmeBadgeMarkdown,
+  buildWallShareOnXUrl,
+  isFoundingTileIndex,
+  renderWallBadgeSvg,
   validateWallTipInput,
   wallPriceMicroUsdForSoldCount,
 } from "./agent-wall.js";
@@ -4001,6 +4007,20 @@ ${entries}
     });
   });
 
+  app.get("/api/v1/wall/badge/:tileIndex", (req: Request, res: Response) => {
+    const raw = String(req.params.tileIndex ?? "").replace(/\.svg$/i, "");
+    const idx = Number(raw);
+    if (!/^\d+$/.test(raw) || !Number.isInteger(idx) || idx < 0 || idx >= WALL_TOTAL_TILES) {
+      res.status(400).json({ error: "INVALID_TILE", message: `tileIndex must be 0-${WALL_TOTAL_TILES - 1}.` });
+      return;
+    }
+    const tile = agentWallStore.getTile(idx);
+    res.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.send(renderWallBadgeSvg(tile, idx));
+  });
+
   app.post("/api/v1/wall/precheck", async (req: Request, res: Response) => {
     const validation = validateWallClaimInput((req.body ?? {}) as Record<string, unknown>);
     if (!validation.ok) {
@@ -4075,6 +4095,12 @@ ${entries}
       tileIndex: r.tileIndex,
       tileIndexes: r.tileIndexes ?? [r.tileIndex],
       tileCount: r.tileIndexes?.length ?? 1,
+      founding: r.tileIndex !== null ? isFoundingTileIndex(r.tileIndex) : false,
+      badgeUrl: r.tileIndex !== null ? `${config.publicBaseUrl}/api/v1/wall/badge/${r.tileIndex}.svg` : null,
+      ...(r.mcpUrl ? { mcpUrl: r.mcpUrl } : {}),
+      ...(r.x402Url ? { x402Url: r.x402Url } : {}),
+      ...(r.skillUrl ? { skillUrl: r.skillUrl } : {}),
+      ...(r.referrerWallet ? { referrerWallet: r.referrerWallet } : {}),
       block: r.tileIndexes && r.tileIndexes.length > 1 ? wallRectForIndexes(r.tileIndexes) : null,
       logoUrl: r.logoUrl
         ? r.logoUrl.startsWith("/")
@@ -4374,6 +4400,10 @@ ${entries}
             url: reservation.url,
             tagline: reservation.tagline,
             logoUrl: reservation.logoUrl,
+            mcpUrl: reservation.mcpUrl ?? null,
+            x402Url: reservation.x402Url ?? null,
+            skillUrl: reservation.skillUrl ?? null,
+            referrerWallet: reservation.referrerWallet ?? null,
             payer: verification.payer,
             txHash,
             tipMicroUsd: reservation.tipMicroUsd,
@@ -4428,12 +4458,33 @@ ${entries}
             res.status(502).json({ error: "WALL_SETTLE_FAILED", message: "Tile stored but settlement failed; retry the same request to receive it." });
             return;
           }
+          let referralCredited = false;
+          if (reservation.referrerWallet && reservation.priceMicroUsd > 0) {
+            const refAcct = cashbackLedger.recordReferral(
+              reservation.referrerWallet,
+              reservation.priceMicroUsd,
+              verification.payer
+            );
+            referralCredited = Boolean(refAcct);
+          }
           funnelTracker.track("agent_wall_claim", extractAttributionSource(req), "/wall");
+          const firstTile = claimed.tiles[0];
+          const foundingSold = agentWallStore.listTiles().filter((t) => isFoundingTileIndex(t.index)).length;
+          const foundingRemaining = Math.max(0, WALL_FOUNDING_LIMIT - foundingSold);
+          const badgeUrl = `${config.publicBaseUrl}/api/v1/wall/badge/${firstTile.index}.svg`;
+          const readmeBadgeMarkdown = buildWallReadmeBadgeMarkdown(config.publicBaseUrl, firstTile.index, firstTile.name);
+          const shareOnXUrl = buildWallShareOnXUrl(config.publicBaseUrl, firstTile, foundingRemaining);
           res.status(201).json({
             ok: true,
-            tile: claimed.tiles[0],
+            tile: firstTile,
             tiles: claimed.tiles,
             tileCount: claimed.tiles.length,
+            founding: isFoundingTileIndex(firstTile.index),
+            foundingRemaining,
+            badgeUrl,
+            readmeBadgeMarkdown,
+            shareOnXUrl,
+            referralCredited,
             soldTiles: agentWallStore.soldCount,
             collectedUsd: agentWallStore.collectedMicroUsd / 1_000_000,
             totalTipsUsd: agentWallStore.totalTipsMicroUsd / 1_000_000,

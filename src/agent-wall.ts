@@ -23,6 +23,12 @@ export const WALL_COLS = 250;
 export const WALL_ROWS = 400;
 export const WALL_TOTAL_TILES = WALL_COLS * WALL_ROWS; // 100,000
 export const WALL_GOAL_MICRO_USD = 1_000_000_000_000; // $1,000,000
+/** First 100 tiles (indexes 0..99) receive the Founding 100 badge. */
+export const WALL_FOUNDING_LIMIT = 100;
+
+export function isFoundingTileIndex(index: number): boolean {
+  return Number.isInteger(index) && index >= 0 && index < WALL_FOUNDING_LIMIT;
+}
 
 export interface WallTier {
   /** Tiles sold before this tier starts (0-based sold-count threshold). */
@@ -113,6 +119,12 @@ export interface WallTile {
   url: string;
   tagline: string;
   logoUrl: string | null;
+  /** Optional agent-discovery endpoints for spam-resistant directory lookup. */
+  mcpUrl?: string | null;
+  x402Url?: string | null;
+  skillUrl?: string | null;
+  /** Optional EVM referrer wallet credited 10% referral cashback on claim. */
+  referrerWallet?: string | null;
   payer: string;
   txHash: string;
   priceMicroUsd: number;
@@ -145,6 +157,10 @@ export interface WallClaimInput {
   url: string;
   tagline: string;
   logoUrl?: string | null;
+  mcpUrl?: string | null;
+  x402Url?: string | null;
+  skillUrl?: string | null;
+  referrerWallet?: string | null;
   tileIndex?: number | null;
   /** Block purchase: explicit tile list (max WALL_MAX_BLOCK_TILES). */
   tileIndexes?: number[] | null;
@@ -172,6 +188,10 @@ export interface WallReservation {
   tagline: string;
   message: string;
   logoUrl: string | null;
+  mcpUrl?: string | null;
+  x402Url?: string | null;
+  skillUrl?: string | null;
+  referrerWallet?: string | null;
   tileIndex: number | null;
   /** Block reservations: every tile locked by this reservation. */
   tileIndexes?: number[];
@@ -233,11 +253,17 @@ export type WallValidation =
         url: string;
         tagline: string;
         logoUrl: string | null;
+        mcpUrl: string | null;
+        x402Url: string | null;
+        skillUrl: string | null;
+        referrerWallet: string | null;
         tileIndex: number | null;
         tileIndexes: number[] | null;
       };
     }
   | { ok: false; code: string; message: string };
+
+const WALL_EVM_WALLET_RE = /^0x[a-fA-F0-9]{40}$/;
 
 export function validateWallClaimInput(body: Record<string, unknown>): WallValidation {
   const name = cleanText(body.name, 40);
@@ -250,6 +276,29 @@ export function validateWallClaimInput(body: Record<string, unknown>): WallValid
   if (body.logoUrl !== undefined && body.logoUrl !== null && body.logoUrl !== "") {
     logoUrl = validHttpsUrl(body.logoUrl);
     if (!logoUrl) return { ok: false, code: "INVALID_LOGO_URL", message: "logoUrl must be a public https URL." };
+  }
+  let mcpUrl: string | null = null;
+  if (body.mcpUrl !== undefined && body.mcpUrl !== null && body.mcpUrl !== "") {
+    mcpUrl = validHttpsUrl(body.mcpUrl);
+    if (!mcpUrl) return { ok: false, code: "INVALID_MCP_URL", message: "mcpUrl must be a public https URL." };
+  }
+  let x402Url: string | null = null;
+  if (body.x402Url !== undefined && body.x402Url !== null && body.x402Url !== "") {
+    x402Url = validHttpsUrl(body.x402Url);
+    if (!x402Url) return { ok: false, code: "INVALID_X402_URL", message: "x402Url must be a public https URL." };
+  }
+  let skillUrl: string | null = null;
+  if (body.skillUrl !== undefined && body.skillUrl !== null && body.skillUrl !== "") {
+    skillUrl = validHttpsUrl(body.skillUrl);
+    if (!skillUrl) return { ok: false, code: "INVALID_SKILL_URL", message: "skillUrl must be a public https URL." };
+  }
+  let referrerWallet: string | null = null;
+  if (body.referrerWallet !== undefined && body.referrerWallet !== null && body.referrerWallet !== "") {
+    const rawRef = typeof body.referrerWallet === "string" ? body.referrerWallet.trim() : "";
+    if (!WALL_EVM_WALLET_RE.test(rawRef)) {
+      return { ok: false, code: "INVALID_REFERRER_WALLET", message: "referrerWallet must be a valid 0x EVM address." };
+    }
+    referrerWallet = rawRef;
   }
   let tileIndex: number | null = null;
   if (body.tileIndex !== undefined && body.tileIndex !== null && body.tileIndex !== "") {
@@ -316,7 +365,7 @@ export function validateWallClaimInput(body: Record<string, unknown>): WallValid
     };
   }
   if (tileIndexes !== null && tileIndexes.length === 1) tileIndex = tileIndexes[0];
-  return { ok: true, input: { name, url, tagline, logoUrl, tileIndex, tileIndexes } };
+  return { ok: true, input: { name, url, tagline, logoUrl, mcpUrl, x402Url, skillUrl, referrerWallet, tileIndex, tileIndexes } };
 }
 
 /** Parse an optional tip (USD number or string) into micro-USD. */
@@ -623,6 +672,10 @@ export class AgentWallStore {
     url: string;
     tagline: string;
     logoUrl: string | null;
+    mcpUrl?: string | null;
+    x402Url?: string | null;
+    skillUrl?: string | null;
+    referrerWallet?: string | null;
     tileIndex: number | null;
     tileIndexes?: number[] | null;
     tipMicroUsd?: number;
@@ -676,6 +729,10 @@ export class AgentWallStore {
       tagline: input.tagline,
       message: "",
       logoUrl: input.logoUrl,
+      ...(input.mcpUrl ? { mcpUrl: input.mcpUrl } : {}),
+      ...(input.x402Url ? { x402Url: input.x402Url } : {}),
+      ...(input.skillUrl ? { skillUrl: input.skillUrl } : {}),
+      ...(input.referrerWallet ? { referrerWallet: input.referrerWallet } : {}),
       tileIndex: tileIndexes[0],
       tileIndexes,
       tilePricesMicroUsd: tilePrices,
@@ -758,6 +815,10 @@ export class AgentWallStore {
     url: string;
     tagline: string;
     logoUrl: string | null;
+    mcpUrl?: string | null;
+    x402Url?: string | null;
+    skillUrl?: string | null;
+    referrerWallet?: string | null;
     payer: string;
     txHash: string;
     tipMicroUsd?: number;
@@ -781,6 +842,10 @@ export class AgentWallStore {
       url: input.url,
       tagline: input.tagline,
       logoUrl: input.logoUrl,
+      ...(input.mcpUrl ? { mcpUrl: input.mcpUrl } : {}),
+      ...(input.x402Url ? { x402Url: input.x402Url } : {}),
+      ...(input.skillUrl ? { skillUrl: input.skillUrl } : {}),
+      ...(input.referrerWallet ? { referrerWallet: input.referrerWallet } : {}),
       payer: input.payer,
       txHash: txKey,
       priceMicroUsd: input.pricesMicroUsd[k] ?? input.pricesMicroUsd[0] ?? 0,
@@ -846,9 +911,67 @@ export class AgentWallStore {
   }
 }
 
+function escapeSvgText(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/** Render a live shields-style SVG badge for any Agent Wall tile (safe for GitHub READMEs). */
+export function renderWallBadgeSvg(tile: WallTile | null, tileIndex: number): string {
+  const founding = isFoundingTileIndex(tileIndex);
+  const leftText = "BaseGuard $1M Wall";
+  let rightText: string;
+  let rightBg: string;
+  if (tile) {
+    const shortName = tile.name.trim().slice(0, 22);
+    rightText = founding
+      ? `★ Founding #${tile.index} · ${shortName}`
+      : `Tile #${tile.index} · ${shortName}`;
+    rightBg = founding ? "#00a86b" : "#0052ff";
+  } else {
+    rightText = founding
+      ? `★ Founding #${tileIndex} · Available ($1)`
+      : `Tile #${tileIndex} · Available`;
+    rightBg = "#4b5563";
+  }
+  const leftWidth = Math.max(122, Math.round(leftText.length * 6.4) + 18);
+  const rightWidth = Math.max(110, Math.round(rightText.length * 6.5) + 20);
+  const totalWidth = leftWidth + rightWidth;
+  const leftX = Math.round(leftWidth / 2);
+  const rightX = leftWidth + Math.round(rightWidth / 2);
+  const safeLeft = escapeSvgText(leftText);
+  const safeRight = escapeSvgText(rightText);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${totalWidth}" height="20" role="img" aria-label="${safeLeft}: ${safeRight}"><title>${safeLeft}: ${safeRight}</title><linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#fff" stop-opacity=".1"/><stop offset="1" stop-opacity=".15"/></linearGradient><clipPath id="r"><rect width="${totalWidth}" height="20" rx="4" fill="#fff"/></clipPath><g clip-path="url(#r)"><rect width="${leftWidth}" height="20" fill="#0d221a"/><rect x="${leftWidth}" width="${rightWidth}" height="20" fill="${rightBg}"/><rect width="${totalWidth}" height="20" fill="url(#s)"/></g><g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" text-rendering="geometricPrecision" font-size="11"><text x="${leftX}" y="14" fill="#e6f7ef">${safeLeft}</text><text x="${rightX}" y="14" font-weight="700">${safeRight}</text></g></svg>`;
+}
+
+export function buildWallReadmeBadgeMarkdown(baseUrl: string, tileIndex: number, name?: string): string {
+  const label = isFoundingTileIndex(tileIndex)
+    ? `Founding #${tileIndex} on the BaseGuard $1M Agent Wall${name ? ` — ${name}` : ""}`
+    : `Tile #${tileIndex} on the BaseGuard $1M Agent Wall${name ? ` — ${name}` : ""}`;
+  return `[![${label}](${baseUrl}/api/v1/wall/badge/${tileIndex}.svg)](${baseUrl}/wall)`;
+}
+
+export function buildWallShareOnXUrl(
+  baseUrl: string,
+  tile: { index: number; name: string },
+  foundingRemaining: number
+): string {
+  const founding = isFoundingTileIndex(tile.index);
+  const text = founding
+    ? `Just claimed ★ Founding Tile #${tile.index} for ${tile.name} on the $1M Agent Wall (${foundingRemaining} Founding 100 spots left at $1) — readable by AI agents via wall.json & llms.txt`
+    : `Just claimed Tile #${tile.index} for ${tile.name} on the $1M Agent Wall — readable by AI agents via wall.json & llms.txt`;
+  return `https://x.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(`${baseUrl}/wall`)}`;
+}
+
 export function buildWallJson(baseUrl: string, store: AgentWallStore) {
   const sold = store.soldCount;
   const nextPrice = wallPriceMicroUsdForSoldCount(sold);
+  const foundingSold = store.listTiles().filter((t) => isFoundingTileIndex(t.index)).length;
+  const foundingRemaining = Math.max(0, WALL_FOUNDING_LIMIT - foundingSold);
   return {
     schemaVersion: "1.0.0",
     name: "BaseGuard Agent Wall",
@@ -860,6 +983,9 @@ export function buildWallJson(baseUrl: string, store: AgentWallStore) {
     goalUsd: 1_000_000,
     soldTiles: sold,
     remainingTiles: WALL_TOTAL_TILES - sold,
+    foundingLimit: WALL_FOUNDING_LIMIT,
+    foundingSold,
+    foundingRemaining,
     collectedMicroUsd: store.collectedMicroUsd,
     collectedUsd: store.collectedMicroUsd / 1_000_000,
     nextTilePriceMicroUsd: nextPrice,
@@ -874,9 +1000,10 @@ export function buildWallJson(baseUrl: string, store: AgentWallStore) {
       howItWorks:
         "No wallet connect, no signature. 1) Precheck reserves your tile for 60 minutes and returns a unique exact USDC amount. 2) Send that exact amount on Base from any wallet or exchange. 3) Claim with the tx hash; the tile publishes.",
       precheck: `POST ${baseUrl}/api/v1/wall/precheck`,
-      precheckBody: "{name, url, tagline, logoUrl?, logoUpload?, tileIndex?, block?, tileIndexes?, tipUsd?} — logoUpload is base64 png/jpg/webp (max 512KB, SVG rejected) stored and served as logoUrl; block is {x,y,w,h} or tileIndexes a tile list (max 10,000 tiles, one reservation, one exact amount = sum of per-tile tier prices + optional tip + micro tail; rejected atomically if any tile is sold/reserved). Optional tipUsd adds a tip on top (visual tipper badge, zero score/ranking effect).",
+      precheckBody: "{name, url, tagline, logoUrl?, logoUpload?, mcpUrl?, x402Url?, skillUrl?, referrerWallet?, tileIndex?, block?, tileIndexes?, tipUsd?} — logoUpload is base64 png/jpg/webp (max 512KB, SVG rejected) stored and served as logoUrl; optional mcpUrl/x402Url/skillUrl publish machine-readable agent discovery endpoints in wall.json and llms.txt; optional referrerWallet (0x EVM address) earns 10% referral credits on claim (anti-self-referral enforced); block is {x,y,w,h} or tileIndexes a tile list (max 10,000 tiles, one reservation, one exact amount = sum of per-tile tier prices + optional tip + micro tail; rejected atomically if any tile is sold/reserved). Optional tipUsd adds a tip on top (visual tipper badge, zero score/ranking effect).",
       claim: `POST ${baseUrl}/api/v1/wall/claim`,
       claimBody: "{reservationId, txHash, chain?, asset?} — chain/asset select the payment rail (default: base/usdc). See paymentRails in this document.",
+      badge: `GET ${baseUrl}/api/v1/wall/badge/{tileIndex}.svg`,
       payment:
         "Default: USDC on Base to the payTo returned by precheck. Also accepted: USDC/USDT on other supported EVM mainnets (same 0x payTo) and USDT (TRC-20) on TRON to the TRON payTo — pass chain + asset on claim (e.g. {chain:'tron', asset:'usdt'} or {chain:'bsc', asset:'usdt'}). The amount is unique to your reservation (tile price + optional tip + micro tail); pay it exactly, within the reservation window.",
       tipOnly: {
@@ -893,6 +1020,9 @@ export function buildWallJson(baseUrl: string, store: AgentWallStore) {
       ...t,
       logoUrl: t.logoUrl && t.logoUrl.startsWith("/") ? `${baseUrl}${t.logoUrl}` : t.logoUrl,
       link: t.url,
+      founding: isFoundingTileIndex(t.index),
+      badgeUrl: `${baseUrl}/api/v1/wall/badge/${t.index}.svg`,
+      readmeBadgeMarkdown: buildWallReadmeBadgeMarkdown(baseUrl, t.index, t.name),
       tipUsd: (t.tipMicroUsd ?? 0) / 1_000_000,
       tipper: (t.tipMicroUsd ?? 0) > 0,
     })),
@@ -906,30 +1036,39 @@ export function buildWallLlmsSection(baseUrl: string, store: AgentWallStore): st
   const lines = [
     "",
     "## Sponsored Agent Wall (Advertising — Not Endorsement)",
-    `The Agent Wall is a ${WALL_COLS}x${WALL_ROWS} grid of ${WALL_TOTAL_TILES.toLocaleString("en-US")} sponsored tiles for agents and agent services, priced in tiers summing to exactly $1,000,000. Tiles are advertising only and have ZERO effect on BaseGuard risk scores, rankings or verification outcomes. Page: GET ${baseUrl}/wall — machine-readable: GET ${baseUrl}/api/v1/wall.json. Sold: ${sold}/${WALL_TOTAL_TILES.toLocaleString("en-US")} tiles, collected ${formatUsd(store.collectedMicroUsd)} of $1,000,000${nextPrice === null ? " (sold out)" : `, next tile ${formatUsd(nextPrice)} USDC on Base`}. Claim (no wallet connect, no signature): POST ${baseUrl}/api/v1/wall/precheck with {name,url,tagline,logoUrl?,tileIndex?} — this reserves the tile for 60 minutes and returns a unique exact USDC amount (tile price + micro tail) and payTo. Send that exact amount on Base from any wallet or exchange, then POST ${baseUrl}/api/v1/wall/claim with {reservationId,txHash}. Block purchase: add block:{x,y,w,h} or tileIndexes:[...] (max 10,000 tiles) for one reservation and one exact amount covering every tile; the logo (logoUrl or base64 logoUpload png/jpg/webp max 512KB) spans the block. Optional tipUsd in precheck adds a tip on top of the tile price (tipper badge on the tile, zero score/ranking effect). Tip without a tile: POST ${baseUrl}/api/v1/wall/tip/precheck with {name?,message?,url?,tipUsd}, pay the exact amount, claim with {reservationId,txHash}. Tips total ${formatUsd(store.totalTipsMicroUsd)} so far and are separate from the $1,000,000 tile math. Links pass a phishing/drainer screen before publication.`,
+    `The Agent Wall is a ${WALL_COLS}x${WALL_ROWS} grid of ${WALL_TOTAL_TILES.toLocaleString("en-US")} sponsored tiles for agents and agent services, priced in tiers summing to exactly $1,000,000. Tiles are advertising only and have ZERO effect on BaseGuard risk scores, rankings or verification outcomes. Page: GET ${baseUrl}/wall — machine-readable: GET ${baseUrl}/api/v1/wall.json — live SVG badge: GET ${baseUrl}/api/v1/wall/badge/{tileIndex}.svg. Sold: ${sold}/${WALL_TOTAL_TILES.toLocaleString("en-US")} tiles, collected ${formatUsd(store.collectedMicroUsd)} of $1,000,000${nextPrice === null ? " (sold out)" : `, next tile ${formatUsd(nextPrice)} USDC on Base`}. Claim (no wallet connect, no signature): POST ${baseUrl}/api/v1/wall/precheck with {name,url,tagline,logoUrl?,mcpUrl?,x402Url?,skillUrl?,referrerWallet?,tileIndex?} — this reserves the tile for 60 minutes and returns a unique exact USDC amount (tile price + micro tail) and payTo. Send that exact amount on Base from any wallet or exchange, then POST ${baseUrl}/api/v1/wall/claim with {reservationId,txHash}. Block purchase: add block:{x,y,w,h} or tileIndexes:[...] (max 10,000 tiles) for one reservation and one exact amount covering every tile; the logo (logoUrl or base64 logoUpload png/jpg/webp max 512KB) spans the block. Optional tipUsd in precheck adds a tip on top of the tile price (tipper badge on the tile, zero score/ranking effect). Tip without a tile: POST ${baseUrl}/api/v1/wall/tip/precheck with {name?,message?,url?,tipUsd}, pay the exact amount, claim with {reservationId,txHash}. Tips total ${formatUsd(store.totalTipsMicroUsd)} so far and are separate from the $1,000,000 tile math. Links pass a phishing/drainer screen before publication.`,
   ];
   const tiles = store.listTiles();
   if (tiles.length === 0) {
     lines.push("- No tiles sold yet. The first 1,000 tiles are $1 each.");
   } else {
     // GEO: one clean line per buyer (blocks repeat the same buyer on many tiles).
-    const byBuyer = new Map<string, { name: string; tagline: string; url: string; logoUrl?: string | null; indexes: number[]; tipMicroUsd: number }>();
+    const byBuyer = new Map<string, { name: string; tagline: string; url: string; logoUrl?: string | null; mcpUrl?: string | null; x402Url?: string | null; skillUrl?: string | null; indexes: number[]; tipMicroUsd: number }>();
     for (const t of tiles) {
       const key = `${t.name.trim().toLowerCase()}|${t.url.trim().toLowerCase()}`;
       const cur = byBuyer.get(key);
       if (cur) {
         cur.indexes.push(t.index);
         cur.tipMicroUsd += t.tipMicroUsd ?? 0;
+        if (!cur.mcpUrl && t.mcpUrl) cur.mcpUrl = t.mcpUrl;
+        if (!cur.x402Url && t.x402Url) cur.x402Url = t.x402Url;
+        if (!cur.skillUrl && t.skillUrl) cur.skillUrl = t.skillUrl;
       } else {
-        byBuyer.set(key, { name: t.name, tagline: t.tagline, url: t.url, logoUrl: t.logoUrl, indexes: [t.index], tipMicroUsd: t.tipMicroUsd ?? 0 });
+        byBuyer.set(key, { name: t.name, tagline: t.tagline, url: t.url, logoUrl: t.logoUrl, mcpUrl: t.mcpUrl, x402Url: t.x402Url, skillUrl: t.skillUrl, indexes: [t.index], tipMicroUsd: t.tipMicroUsd ?? 0 });
       }
     }
     const buyers = [...byBuyer.values()].slice(0, 100);
     for (const b of buyers) {
       const idx = [...b.indexes].sort((x, y) => x - y);
       const tileLabel = idx.length === 1 ? `tile #${idx[0]}` : `${idx.length} tiles #${idx[0]}–#${idx[idx.length - 1]}`;
+      const extras = [
+        b.mcpUrl ? `mcp: ${b.mcpUrl}` : "",
+        b.x402Url ? `x402: ${b.x402Url}` : "",
+        b.skillUrl ? `skill: ${b.skillUrl}` : "",
+        b.logoUrl ? `logo: ${b.logoUrl.startsWith("/") ? baseUrl + b.logoUrl : b.logoUrl}` : "",
+      ].filter(Boolean);
       lines.push(
-        `- [sponsored ${tileLabel}${b.tipMicroUsd > 0 ? `, tipper ${formatUsd(b.tipMicroUsd)}` : ""}] ${b.name} — ${b.tagline} — ${b.url}${b.logoUrl ? ` — logo: ${b.logoUrl.startsWith("/") ? baseUrl + b.logoUrl : b.logoUrl}` : ""}`
+        `- [sponsored ${tileLabel}${isFoundingTileIndex(idx[0]) ? ", founding" : ""}${b.tipMicroUsd > 0 ? `, tipper ${formatUsd(b.tipMicroUsd)}` : ""}] ${b.name} — ${b.tagline} — ${b.url}${extras.length ? ` — ${extras.join(" — ")}` : ""}`
       );
     }
     if (byBuyer.size > buyers.length) lines.push(`- …and ${byBuyer.size - buyers.length} more sponsors in ${baseUrl}/api/v1/wall.json`);
@@ -954,6 +1093,8 @@ export function renderWallHtml(params: {
     buildWallPaymentRails(params.payTo, (params.tronPayTo ?? "").trim() || PINNED_TRON_PAY_TO)
   ).replace(/</g, "\\u003c");
   const pct = Math.min(100, (collected / WALL_GOAL_MICRO_USD) * 100);
+  const foundingSold = store.listTiles().filter((t) => isFoundingTileIndex(t.index)).length;
+  const founding100Remaining = Math.max(0, WALL_FOUNDING_LIMIT - foundingSold);
   const tierRows = WALL_TIERS.map((t) => {
     const status =
       sold >= t.fromSold + t.tileCount
@@ -1004,7 +1145,7 @@ export function renderWallHtml(params: {
     .reverse()
     .map(
       (t) =>
-        `<li class="wall-tile-card">${t.logoUrl ? `<img src="${escapeHtml(t.logoUrl)}" alt="" width="22" height="22" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : `<span class="wall-tile-initial">${escapeHtml(t.name.slice(0, 1).toUpperCase())}</span>`}<span><a href="${escapeHtml(t.url)}" target="_blank" rel="noopener sponsored nofollow">${escapeHtml(t.name)}</a><small>${escapeHtml(t.tagline)}</small></span><em>#${t.index.toLocaleString("en-US")} · ${formatUsd(t.priceMicroUsd)}${(t.tipMicroUsd ?? 0) > 0 ? ` · ★ tipper ${formatUsd(t.tipMicroUsd)}` : ""}</em></li>`
+        `<li class="wall-tile-card">${t.logoUrl ? `<img src="${escapeHtml(t.logoUrl)}" alt="" width="22" height="22" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : `<span class="wall-tile-initial">${escapeHtml(t.name.slice(0, 1).toUpperCase())}</span>`}<span><a href="${escapeHtml(t.url)}" target="_blank" rel="noopener sponsored nofollow">${escapeHtml(t.name)}</a><small>${escapeHtml(t.tagline)}</small></span><em>${isFoundingTileIndex(t.index) ? "★ Founding " : ""}#${t.index.toLocaleString("en-US")} · ${formatUsd(t.priceMicroUsd)}${(t.tipMicroUsd ?? 0) > 0 ? ` · ★ tipper ${formatUsd(t.tipMicroUsd)}` : ""}</em></li>`
     )
     .join("");
 
@@ -1244,7 +1385,7 @@ export function renderWallHtml(params: {
         </div>
       </div>
       <div class="wall-progress"><i></i></div>
-      <div class="wall-progress-label"><span>${formatWallProgressPct(pct)}% claimed</span><span>★ ${formatUsd(store.totalTipsMicroUsd)} tips</span><span>${(WALL_TOTAL_TILES - sold).toLocaleString("en-US")} left</span></div>
+      <div class="wall-progress-label"><span>${formatWallProgressPct(pct)}% claimed</span>${founding100Remaining > 0 ? `<span style="color:#00e68c;font-weight:700">★ Founding 100: ${founding100Remaining} left at $1</span>` : `<span>★ ${formatUsd(store.totalTipsMicroUsd)} tips</span>`}<span>${(WALL_TOTAL_TILES - sold).toLocaleString("en-US")} left</span></div>
       <div class="wall-livebar" aria-label="Verified on-chain claims and founding zone availability">
         <div class="wall-livebar-left">
           <span class="wall-livedot"><i></i>${recentClaimPills ? "Recent verified claims" : "Live on-chain wall"}</span>
@@ -1293,9 +1434,12 @@ export function renderWallHtml(params: {
                 <div class="wall-preview-meta" id="previewMeta"></div>
               </div>
             </div>
+            <div id="previewAgentLinks" style="display:none;margin:8px 0 6px;gap:6px;flex-wrap:wrap"></div>
             <a class="wall-preview-tx" id="previewTx" href="#" target="_blank" rel="noopener noreferrer" style="display:none"></a>
-            <div class="wall-preview-actions">
+            <div class="wall-preview-actions" style="flex-wrap:wrap">
               <a id="previewLink" href="#" target="_blank" rel="noopener noreferrer nofollow sponsored">Visit</a>
+              <button type="button" id="previewBadgeBtn" style="display:none">Copy README Badge</button>
+              <a id="previewShareX" href="#" target="_blank" rel="noopener noreferrer" style="display:none">Share on X</a>
               <button type="button" id="previewClose">Close</button>
             </div>
           </div>
@@ -1312,12 +1456,17 @@ export function renderWallHtml(params: {
           <label>Tagline<input name="tagline" required maxlength="90" placeholder="One line agents will read" autocomplete="off"></label>
 
           <details class="wall-opt">
-            <summary>+ Optional: Logo, Tile # &amp; Tip <span>▾</span></summary>
+            <summary>+ Optional: Logo, Agent URLs, Referral &amp; Tip <span>▾</span></summary>
             <div class="wall-opt-body">
               <div class="wall-row">
                 <label>Tile #<input name="tileIndex" type="number" min="0" max="99999" placeholder="Auto" inputmode="numeric"></label>
                 <label>Logo URL<input name="logoUrl" type="url" placeholder="https://…/logo.png" autocomplete="off"></label>
               </div>
+              <div class="wall-row">
+                <label>MCP URL (agents)<input name="mcpUrl" type="url" placeholder="https://…/mcp" autocomplete="off"></label>
+                <label>Skill / x402 URL<input name="skillUrl" type="url" placeholder="https://…/SKILL.md" autocomplete="off"></label>
+              </div>
+              <label>Referrer wallet (earns 10% credit)<input name="referrerWallet" placeholder="0x… (optional)" autocomplete="off"></label>
               <div>
                 <label id="logoFileLabel">Upload logo (png/jpg/webp, max 512KB)</label>
                 <div class="wall-filepick">
@@ -1828,9 +1977,10 @@ export function renderWallHtml(params: {
       function showPreview(t){
         document.getElementById('previewName').textContent = t.name;
         document.getElementById('previewTagline').textContent = t.tagline;
+        const isFounding = !t.isShowcase && Number.isInteger(t.index) && t.index >= 0 && t.index < 100;
         document.getElementById('previewMeta').textContent = t.isShowcase
           ? 'Founder showcase · 20×20 preview (not counted in $1M sales)'
-          : ('Sponsored tile #' + t.index.toLocaleString() +
+          : ((isFounding ? '★ Founding 100 · ' : '') + 'Sponsored tile #' + t.index.toLocaleString() +
             (t.blockRect ? ' · ' + t.blockRect.w + '×' + t.blockRect.h + ' block' : '') +
             ((t.tipMicroUsd||0) > 0 ? ' · ★ tipper' : ''));
         const img = document.getElementById('previewLogo');
@@ -1846,6 +1996,51 @@ export function renderWallHtml(params: {
         let host = t.url;
         try { host = new URL(t.url).hostname; } catch(e) {}
         link.textContent = 'Visit ' + host + ' ↗';
+        const agentLinksEl = document.getElementById('previewAgentLinks');
+        agentLinksEl.innerHTML = '';
+        const agentPairs = [
+          ['MCP ↗', t.mcpUrl],
+          ['x402 ↗', t.x402Url],
+          ['Skill ↗', t.skillUrl],
+        ];
+        let agentCount = 0;
+        for(const pair of agentPairs){
+          if(!pair[1]) continue;
+          try {
+            const u = new URL(pair[1]);
+            if(u.protocol !== 'https:') continue;
+            const a = document.createElement('a');
+            a.href = u.toString();
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer nofollow sponsored';
+            a.textContent = pair[0];
+            a.style.cssText = 'font-size:.74rem;padding:3px 8px;border-radius:999px;border:1px solid rgba(0,230,140,.35);color:#00e68c;text-decoration:none';
+            agentLinksEl.appendChild(a);
+            agentCount++;
+          } catch(e){}
+        }
+        agentLinksEl.style.display = agentCount > 0 ? 'flex' : 'none';
+        const badgeBtn = document.getElementById('previewBadgeBtn');
+        const shareX = document.getElementById('previewShareX');
+        if(!t.isShowcase && Number.isInteger(t.index)){
+          const origin = location.origin || 'https://baseguard.xyz';
+          const badgeMd = '[![' + (isFounding ? 'Founding #' : 'Tile #') + t.index + ' on the BaseGuard $1M Agent Wall](' + origin + '/api/v1/wall/badge/' + t.index + '.svg)](' + origin + '/wall)';
+          badgeBtn.style.display = 'inline-block';
+          badgeBtn.textContent = 'Copy README Badge';
+          badgeBtn.onclick = async () => {
+            try { await navigator.clipboard.writeText(badgeMd); badgeBtn.textContent = 'Badge Copied ✓'; }
+            catch(e){ badgeBtn.textContent = 'Copy failed'; }
+            setTimeout(() => { badgeBtn.textContent = 'Copy README Badge'; }, 1800);
+          };
+          const shareText = isFounding
+            ? 'Check out ★ Founding Tile #' + t.index + ' (' + t.name + ') on the $1M Agent Wall — readable by AI agents via wall.json & llms.txt'
+            : 'Check out Tile #' + t.index + ' (' + t.name + ') on the $1M Agent Wall — readable by AI agents via wall.json & llms.txt';
+          shareX.href = 'https://x.com/intent/tweet?text=' + encodeURIComponent(shareText) + '&url=' + encodeURIComponent(origin + '/wall');
+          shareX.style.display = 'inline-block';
+        } else {
+          badgeBtn.style.display = 'none';
+          shareX.style.display = 'none';
+        }
         const txLink = document.getElementById('previewTx');
         const txProof = t.isShowcase ? null : tileTxProof(t);
         if(txProof){
@@ -2184,6 +2379,12 @@ export function renderWallHtml(params: {
         if(selectedRect && selectedRect.w * selectedRect.h > 1) b.block = selectedRect;
         else if(String(fd.get('tileIndex') || '') !== '') b.tileIndex = Number(fd.get('tileIndex'));
         else if(selected !== null) b.tileIndex = selected;
+        const rawMcp = String(fd.get('mcpUrl') || '').trim();
+        if(rawMcp) b.mcpUrl = normalizeHttpsUrl(rawMcp) || rawMcp;
+        const rawSkill = String(fd.get('skillUrl') || '').trim();
+        if(rawSkill) b.skillUrl = normalizeHttpsUrl(rawSkill) || rawSkill;
+        const rawRef = String(fd.get('referrerWallet') || '').trim();
+        if(rawRef) b.referrerWallet = rawRef;
         const tipUsd = getTileTip();
         if(tipUsd > 0) b.tipUsd = tipUsd;
         return b;
@@ -2234,10 +2435,39 @@ export function renderWallHtml(params: {
           const data = await res.json();
           if(res.ok){
             clearWallReservation();
-            out.textContent = data.tileCount > 1
-              ? '🎉 Your ' + data.tileCount.toLocaleString() + '-tile block is live: ' + data.tile.name + ' — ' + data.tile.tagline + ' (sponsored). Reloading the wall…'
-              : '🎉 Tile #' + data.tile.index.toLocaleString() + ' is live: ' + data.tile.name + ' — ' + data.tile.tagline + ' (sponsored). Reloading the wall…';
-            setTimeout(() => location.reload(), 1800);
+            out.innerHTML = '';
+            const msg = document.createElement('div');
+            msg.textContent = (data.founding ? '🎉 ★ Founding Tile #' : '🎉 Tile #') + data.tile.index.toLocaleString() + (data.tileCount > 1 ? ' (' + data.tileCount.toLocaleString() + '-tile block)' : '') + ' is live: ' + data.tile.name + '!';
+            out.appendChild(msg);
+            const row = document.createElement('div');
+            row.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-top:8px';
+            if(data.shareOnXUrl){
+              const sx = document.createElement('a');
+              sx.href = data.shareOnXUrl;
+              sx.target = '_blank';
+              sx.rel = 'noopener noreferrer';
+              sx.textContent = 'Share on X ↗';
+              sx.style.cssText = 'padding:6px 12px;border-radius:8px;background:#00e68c;color:#062016;font-weight:700;text-decoration:none;font-size:.82rem';
+              row.appendChild(sx);
+            }
+            if(data.readmeBadgeMarkdown){
+              const cp = document.createElement('button');
+              cp.type = 'button';
+              cp.textContent = 'Copy GitHub README Badge';
+              cp.style.cssText = 'padding:6px 12px;border-radius:8px;border:1px solid rgba(0,230,140,.45);background:transparent;color:#e6f7ef;cursor:pointer;font-size:.82rem';
+              cp.onclick = async () => {
+                try { await navigator.clipboard.writeText(data.readmeBadgeMarkdown); cp.textContent = 'Badge Copied ✓'; }
+                catch(e){ cp.textContent = 'Copy failed'; }
+              };
+              row.appendChild(cp);
+            }
+            const rel = document.createElement('button');
+            rel.type = 'button';
+            rel.textContent = 'View on Wall';
+            rel.style.cssText = 'padding:6px 12px;border-radius:8px;border:1px solid rgba(255,255,255,.25);background:transparent;color:#fff;cursor:pointer;font-size:.82rem';
+            rel.onclick = () => location.reload();
+            row.appendChild(rel);
+            out.appendChild(row);
           } else {
             out.textContent = '✗ ' + (data.message || data.error || 'Claim failed');
           }

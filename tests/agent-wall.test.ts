@@ -785,4 +785,99 @@ describe("Agent Wall tips (mock Base RPC)", () => {
     });
     expect(replay.status).toBe(200);
   });
+
+  it("supports Founding 100 SVG badges, agent discovery URLs, and Wall referral credits", async () => {
+    const post = (path: string, body: Record<string, unknown>) =>
+      fetch(`${baseUrl}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+    // Invalid referrerWallet & mcpUrl rejected cleanly
+    const badRef = await post("/api/v1/wall/precheck", {
+      name: "Bad Ref Bot",
+      url: "https://example.com",
+      tagline: "testing referrer validation",
+      referrerWallet: "not-a-wallet",
+    });
+    expect(badRef.status).toBe(400);
+    expect(((await badRef.json()) as { error: string }).error).toBe("INVALID_REFERRER_WALLET");
+
+    const badMcp = await post("/api/v1/wall/precheck", {
+      name: "Bad MCP Bot",
+      url: "https://example.com",
+      tagline: "testing mcpUrl validation",
+      mcpUrl: "http://insecure.example.com/mcp",
+    });
+    expect(badMcp.status).toBe(400);
+    expect(((await badMcp.json()) as { error: string }).error).toBe("INVALID_MCP_URL");
+
+    // Unclaimed Founding tile SVG badge
+    const emptyBadge = await fetch(`${baseUrl}/api/v1/wall/badge/42.svg`);
+    expect(emptyBadge.status).toBe(200);
+    expect(emptyBadge.headers.get("content-type")).toContain("image/svg+xml");
+    const emptySvg = await emptyBadge.text();
+    expect(emptySvg).toContain("Founding #42");
+    expect(emptySvg).toContain("Available");
+
+    // Invalid badge tile index returns 400
+    const badBadge = await fetch(`${baseUrl}/api/v1/wall/badge/999999.svg`);
+    expect(badBadge.status).toBe(400);
+
+    // Reserve & claim Founding tile #42 with discovery URLs + referrerWallet
+    const referrer = "0x90F79bf6EB2c4f870365E785982E1f101E93b906";
+    const pre = await post("/api/v1/wall/precheck", {
+      name: "Discovery Agent",
+      url: "https://example.com",
+      tagline: "Live MCP + x402 agent",
+      tileIndex: 42,
+      mcpUrl: "https://example.com/mcp",
+      x402Url: "https://example.com/x402",
+      skillUrl: "https://example.com/SKILL.md",
+      referrerWallet: referrer,
+    });
+    expect(pre.status).toBe(200);
+    const resv = (await pre.json()) as {
+      reservationId: string;
+      amountMicroUsd: number;
+      founding: boolean;
+      badgeUrl: string;
+      mcpUrl: string;
+      referrerWallet: string;
+    };
+    expect(resv.founding).toBe(true);
+    expect(resv.badgeUrl).toContain("/api/v1/wall/badge/42.svg");
+    expect(resv.mcpUrl).toBe("https://example.com/mcp");
+    expect(resv.referrerWallet).toBe(referrer);
+
+    mockAmountMicroUsd = resv.amountMicroUsd;
+    const claim = await post("/api/v1/wall/claim", {
+      reservationId: resv.reservationId,
+      txHash: "0x" + "42".repeat(32),
+    });
+    expect(claim.status).toBe(201);
+    const claimed = (await claim.json()) as {
+      founding: boolean;
+      badgeUrl: string;
+      readmeBadgeMarkdown: string;
+      shareOnXUrl: string;
+      referralCredited: boolean;
+      tile: { mcpUrl?: string; x402Url?: string; skillUrl?: string };
+    };
+    expect(claimed.founding).toBe(true);
+    expect(claimed.referralCredited).toBe(true);
+    expect(claimed.readmeBadgeMarkdown).toContain("/api/v1/wall/badge/42.svg");
+    expect(claimed.shareOnXUrl).toContain("https://x.com/intent/tweet?");
+    expect(claimed.tile.mcpUrl).toBe("https://example.com/mcp");
+    expect(claimed.tile.x402Url).toBe("https://example.com/x402");
+    expect(claimed.tile.skillUrl).toBe("https://example.com/SKILL.md");
+
+    // Claimed Founding tile SVG badge now shows the brand name
+    const liveBadge = await fetch(`${baseUrl}/api/v1/wall/badge/42.svg`);
+    expect(liveBadge.status).toBe(200);
+    const liveSvg = await liveBadge.text();
+    expect(liveSvg).toContain("Founding #42");
+    expect(liveSvg).toContain("Discovery Agent");
+  });
 });
