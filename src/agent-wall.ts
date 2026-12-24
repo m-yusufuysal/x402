@@ -9,6 +9,7 @@ import { SUPPORTED_DEPOSIT_TOKENS } from "./multichain-deposit.js";
 import { TRON_USDT_TRC20_CONTRACT } from "./tron-deposit.js";
 import { PINNED_TRON_PAY_TO } from "./payto-pin.js";
 import { backupCorruptJsonFile } from "./storage.js";
+import type { PublicWallReachStats } from "./analytics.js";
 
 /**
  * Agent Wall — the Million Dollar Homepage for agents.
@@ -967,7 +968,7 @@ export function buildWallShareOnXUrl(
   return `https://x.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(`${baseUrl}/wall`)}`;
 }
 
-export function buildWallJson(baseUrl: string, store: AgentWallStore) {
+export function buildWallJson(baseUrl: string, store: AgentWallStore, traffic?: PublicWallReachStats | null) {
   const sold = store.soldCount;
   const nextPrice = wallPriceMicroUsdForSoldCount(sold);
   const foundingSold = store.listTiles().filter((t) => isFoundingTileIndex(t.index)).length;
@@ -986,6 +987,7 @@ export function buildWallJson(baseUrl: string, store: AgentWallStore) {
     foundingLimit: WALL_FOUNDING_LIMIT,
     foundingSold,
     foundingRemaining,
+    ...(traffic ? { traffic7d: traffic } : {}),
     collectedMicroUsd: store.collectedMicroUsd,
     collectedUsd: store.collectedMicroUsd / 1_000_000,
     nextTilePriceMicroUsd: nextPrice,
@@ -1083,6 +1085,7 @@ export function renderWallHtml(params: {
   usdcAddress: string;
   store: AgentWallStore;
   tronPayTo?: string;
+  traffic?: PublicWallReachStats | null;
 }): string {
   const { store } = params;
   const sold = store.soldCount;
@@ -1392,7 +1395,19 @@ export function renderWallHtml(params: {
           ${recentClaimPills || `<span style="color:var(--mint-cream)">First verified claim gets top billing in <code>llms.txt</code> &amp; <code>wall.json</code>.</span>`}
         </div>
         <span class="wall-founding-left">${foundingRemaining > 0 ? `Founding $1 zone: ${foundingRemaining.toLocaleString("en-US")} / 1,000 left` : "Founding $1 zone: SOLD OUT"}</span>
-      </div>
+      </div>${
+        params.traffic
+          ? `\n      <div class="wall-livebar" style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(255,255,255,.08)" aria-label="First-party 7-day Agent Wall reach">
+        <div class="wall-livebar-left" style="gap:10px;flex-wrap:wrap">
+          <span class="wall-livedot" style="color:var(--mint-cream)"><i></i>${params.traffic.windowDays}d Live Reach</span>
+          <span class="wall-claim-pill" title="Autonomous agent API and MCP requests">🤖 <b>${params.traffic.agentAndMcpRequests.toLocaleString("en-US")}</b> agent &amp; MCP calls</span>
+          <span class="wall-claim-pill" title="Browser visits from human visitors">👤 <b>${params.traffic.humanVisits.toLocaleString("en-US")}</b> human visits</span>
+          <span class="wall-claim-pill" title="Direct reads of /wall, /api/v1/wall.json, and /llms.txt">📄 <b>${params.traffic.discoveryReads.toLocaleString("en-US")}</b> wall &amp; llms.txt reads</span>
+        </div>
+        <span style="font-size:.72rem;color:var(--muted-sage);white-space:nowrap">first-party · samplers excluded</span>
+      </div>`
+          : ""
+      }
     </section>
 
     ${renderVerificationStripHtml("wall-verify")}

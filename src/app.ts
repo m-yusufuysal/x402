@@ -3982,6 +3982,7 @@ ${entries}
         usdcAddress: config.networkMeta.usdcAddress,
         store: agentWallStore,
         tronPayTo,
+        traffic: analyticsStore.publicWallReach(7),
       })
     );
   });
@@ -4002,7 +4003,7 @@ ${entries}
   app.get("/api/v1/wall.json", (_req: Request, res: Response) => {
     res.setHeader("Cache-Control", "public, max-age=60");
     res.json({
-      ...buildWallJson(config.publicBaseUrl, agentWallStore),
+      ...buildWallJson(config.publicBaseUrl, agentWallStore, analyticsStore.publicWallReach(7)),
       paymentRails: buildWallPaymentRails(config.payTo, tronPayTo),
     });
   });

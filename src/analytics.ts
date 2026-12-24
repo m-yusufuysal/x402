@@ -234,6 +234,15 @@ export interface AnalyticsSummary {
   }>;
 }
 
+export interface PublicWallReachStats {
+  windowDays: number;
+  agentAndMcpRequests: number;
+  humanVisits: number;
+  discoveryReads: number;
+  samplersExcluded: number;
+  note: string;
+}
+
 const MAX_RAW_EVENTS = 200_000;
 const RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 
@@ -316,6 +325,51 @@ export class AnalyticsStore {
     } catch {
       // analytics writes are best-effort, never fail requests
     }
+  }
+
+  /**
+   * Privacy-safe aggregate reach metrics for the public Agent Wall header and wall.json.
+   * Excludes self-tests and uptime/registry samplers so counts are never inflated.
+   */
+  publicWallReach(windowDays = 7): PublicWallReachStats {
+    const days = Math.max(1, Math.min(30, Math.floor(windowDays)));
+    const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+    let agentAndMcpRequests = 0;
+    let humanVisits = 0;
+    let discoveryReads = 0;
+    let samplersExcluded = 0;
+    for (const e of this.events) {
+      if (e.selfTest) continue;
+      if (Date.parse(e.ts) < cutoff) continue;
+      if (e.visitorClass === "sampler_monitor" || e.visitorClass === "security_scanner") {
+        samplersExcluded += 1;
+        continue;
+      }
+      if (e.visitorClass === "human_candidate") {
+        humanVisits += 1;
+      } else if (
+        e.visitorClass === "agent_api" ||
+        e.eventType === "mcp_call" ||
+        e.eventType === "api_paid_call"
+      ) {
+        agentAndMcpRequests += 1;
+      }
+      if (
+        e.path === "/api/v1/wall.json" ||
+        e.path === "/llms.txt" ||
+        e.path === "/wall"
+      ) {
+        discoveryReads += 1;
+      }
+    }
+    return {
+      windowDays: days,
+      agentAndMcpRequests,
+      humanVisits,
+      discoveryReads,
+      samplersExcluded,
+      note: "First-party aggregate counts; self-tests and uptime/registry samplers excluded.",
+    };
   }
 
   summary(windowHours: number): AnalyticsSummary {

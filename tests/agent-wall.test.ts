@@ -879,5 +879,20 @@ describe("Agent Wall tips (mock Base RPC)", () => {
     const liveSvg = await liveBadge.text();
     expect(liveSvg).toContain("Founding #42");
     expect(liveSvg).toContain("Discovery Agent");
+
+    // 7d Live Reach telemetry exposed in /api/v1/wall.json and rendered on /wall
+    const wallJsonRes = await fetch(`${baseUrl}/api/v1/wall.json`);
+    expect(wallJsonRes.status).toBe(200);
+    const wallJson = (await wallJsonRes.json()) as {
+      traffic7d?: { windowDays: number; agentAndMcpRequests: number; humanVisits: number; discoveryReads: number };
+    };
+    expect(wallJson.traffic7d?.windowDays).toBe(7);
+    expect(typeof wallJson.traffic7d?.agentAndMcpRequests).toBe("number");
+    expect(typeof wallJson.traffic7d?.humanVisits).toBe("number");
+    expect(typeof wallJson.traffic7d?.discoveryReads).toBe("number");
+
+    const wallPageHtml = await (await fetch(`${baseUrl}/wall`)).text();
+    expect(wallPageHtml).toContain("7d Live Reach");
+    expect(wallPageHtml).toContain("samplers excluded");
   });
 });
