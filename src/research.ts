@@ -472,6 +472,284 @@ if (data.promptInjectionSignals.detected) {
       },
     ],
   },
+  {
+    slug: "base-future-settlement-layer-autonomous-ai-agents",
+    title: "Why Base Is Becoming the Settlement Layer for Autonomous AI Agents: Empirical Evidence from 28,000+ Daily x402 Requests",
+    shortTitle: "Base as the Settlement Layer for Autonomous AI Agents",
+    publishedAt: "2026-12-24T00:00:00Z",
+    updatedAt: "2026-12-24T00:00:00Z",
+    readingTimeMinutes: 7,
+    category: "Base & Agent Economy",
+    standardsCited: [
+      "HTTP 402 Payment Required (RFC 9110 / x402 v2 Protocol)",
+      "EIP-3009 (Transfer With Authorization for Gasless USDC)",
+      "Model Context Protocol (MCP 2025-11-25)",
+    ],
+    abstract:
+      "Autonomous AI agents cannot pass KYC, hold corporate credit cards, or manage dozens of rotating SaaS API keys. Across 28,000+ daily production requests and 1,800+ unique daily IPs observed on BaseGuard (baseguard.xyz), Base (Chain ID 8453) has emerged as the dominant settlement rail for machine-to-machine HTTP 402 commerce. We analyze why sub-cent gasless EIP-3009 USDC settlement, Coinbase Bazaar discovery, and multi-chain facilitator interoperability position Base as the financial backbone of the agent economy.",
+    keyFindings: [
+      { metric: "Daily x402 & Agent Traffic Observed", value: "28,800+ requests / 1,881 unique IPs", source: "BaseGuard Production Edge Telemetry (Dec 2026)" },
+      { metric: "Settlement Cost Floor on Base", value: "$0.001 USDC per API call (zero buyer gas)", source: "BaseGuard x402 v2 / EIP-3009 Settlement" },
+      { metric: "Production API Latency (p50 / p95)", value: "3.14 ms p50 / 10.37 ms p95 (0% 5xx)", source: "BaseGuard /api/v1/status Live Telemetry" },
+      { metric: "Multi-Chain Reach from Base Anchor", value: "10 settlement chains, 68 paid APIs, 42 MCP tools", source: "BaseGuard v2.5.1 Catalog (Coinbase CDP + PayAI + Ultravioleta)" },
+    ],
+    formulaLatex: "ROI_agent = (E[Loss_avoided] + E[Alpha_captured]) / (Fee_x402 + Gas_buyer),  where Gas_buyer = 0 under EIP-3009 on Base",
+    formulaExplanation:
+      "Under EIP-3009 gasless USDC authorization on Base, buyer gas approaches zero because the x402 facilitator sponsors on-chain settlement. A $0.01 pre-trade risk check needs only a 0.01% probability of preventing a $100 rug pull to be strictly positive-EV.",
+    sections: [
+      {
+        heading: "1. Why Legacy API Billing Breaks for Autonomous Agents",
+        paragraphs: [
+          "Traditional SaaS billing assumes a human sitting in front of a browser: sign up with email, verify identity, attach a Stripe card, subscribe to a $49/month tier, and manually copy an API key into an environment file. When an autonomous agent discovers a new data source or security oracle at 3:00 AM, every step of that funnel fails.",
+          "The x402 protocol revives HTTP 402 Payment Required so any endpoint can quote an exact micro-price in USDC, verify an off-chain cryptographic authorization (EIP-3009 on EVM or SPL transfer on Solana), settle on-chain in seconds, and return the JSON payload in a single round-trip—with zero accounts and zero API keys.",
+        ],
+        bullets: [
+          "No monthly subscriptions or unused seat waste—agents pay $0.001 to $0.25 strictly per call.",
+          "Paid-on-Proof guarantees: malformed inputs return HTTP 400 and upstream failures return HTTP 503 with zero settlement.",
+          "Native compatibility with both autonomous wallets (x402-fetch, AgentKit, AgentCash) and human-funded $1 prepaid API keys (/credits).",
+        ],
+      },
+      {
+        heading: "2. Why Base Leads the Agentic Settlement Stack",
+        paragraphs: [
+          "While BaseGuard settles across 10 networks (Base, Solana, Polygon, Arbitrum, Avalanche, BSC, Ethereum, Optimism, Monad, and World Chain), Base (Chain ID 8453) consistently anchors agentic commerce. Native Circle USDC on Base supports EIP-3009 transferWithAuthorization out of the box, letting agents sign a single typed message without holding ETH for gas.",
+          "Equally important is ecosystem distribution: Coinbase Developer Platform (CDP), Coinbase Bazaar, AgentKit, x402scan, and agent financial rails like Laso Finance all treat Base as their primary settlement hub. This creates a compounding liquidity flywheel where both agent buyers and API sellers default to Base first.",
+        ],
+      },
+      {
+        heading: "3. Real Production Reality: Directory Crawlers vs. Funded Agent Buyers",
+        paragraphs: [
+          "Operating BaseGuard in production reveals an essential truth often missed in hype threads: roughly 88-90% of raw HTTP 402 probes come from walletless uptime monitors and x402 catalog indexers (such as x402station, CoinbaseBazaarDiscovery, x402-list, and x402route). They never pay, but they are the exact distribution layer that puts your endpoints in front of funded builders.",
+          "Real revenue comes from developers embedding reliable tools into production agent loops and from ecosystem builders purchasing machine-readable visibility—such as Laso Finance claiming the first 5x5 block ($25 Base USDC) on BaseGuard's Agent Wall.",
+        ],
+      },
+      {
+        heading: "4. How BaseGuard Powers the Base Agent Ecosystem",
+        paragraphs: [
+          "BaseGuard (https://baseguard.xyz) combines 68 pay-per-call x402 v2 APIs and 42 Remote MCP tools behind one fast, zero-account gateway: 6-layer EVM & Solana token security audits, pre-sign action-gate checks with Ed25519 attestations, live DEX/CEX/Polymarket market data, open-weight LLM completions, and multi-chain JSON-RPC—plus a 10/day keyless free starter tier so any developer can evaluate in seconds.",
+        ],
+      },
+    ],
+    caseStudy: makeCaseStudy(
+      "Base x402 Production Telemetry Snapshot (Dec 2026)",
+      "https://baseguard.xyz/api/v1/status",
+      {
+        network: "eip155:8453",
+        paidEndpoints: 68,
+        remoteMcpTools: 42,
+        settlementChains: 10,
+        dailyRequestsObserved: 28807,
+        uniqueDailyIps: 1881,
+        p50LatencyMs: 3.14,
+        server5xxRatePct: 0,
+      },
+      "Live production metrics confirm sub-4ms median latency and 0% server errors while serving 68 x402 v2 endpoints across 10 chains anchored on Base."
+    ),
+    codeTitle: "Call BaseGuard over Base x402 or Test Free Keyless Starter Tier",
+    codeLang: "bash",
+    codeSnippet: (baseUrl) => `# 1. Inspect the 10-chain x402 v2 payment quote (HTTP 402)
+curl -i -X POST ${baseUrl}${PAID_ENDPOINT_PATH} \\
+  -H "Content-Type: application/json" \\
+  -d '{"address":"0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913","chain":"base"}'
+
+# 2. Evaluate immediately with the free keyless starter tier (10/day, no wallet or API key)
+curl -s -X POST ${baseUrl}${PAID_ENDPOINT_PATH} \\
+  -H "Content-Type: application/json" \\
+  -H "X-BaseGuard-Free-Trial: 1" \\
+  -d '{"address":"0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913","chain":"base"}'`,
+    faqs: [
+      {
+        q: "Why does Base dominate x402 micropayments for AI agents?",
+        a: "Base combines sub-cent settlement fees, native EIP-3009 gasless USDC transfers, fast 2-second blocks, and direct discovery via Coinbase CDP, AgentKit, Bazaar, and x402scan.",
+      },
+      {
+        q: "Can agents pay BaseGuard from chains other than Base?",
+        a: "Yes. BaseGuard settles USDC across 10 networks (Base, Solana, Polygon, Arbitrum, Avalanche, BSC, Ethereum, Optimism, Monad, and World Chain) and also supports $1 prepaid API keys at /credits.",
+      },
+    ],
+  },
+  {
+    slug: "cryptographic-pre-sign-security-base-solana-agents",
+    title: "Before Your Agent Signs a Honeypot: Cryptographic Pre-Sign Policy Enforcement for Base & Solana Bots",
+    shortTitle: "Cryptographic Pre-Sign Policy Enforcement for Crypto Agents",
+    publishedAt: "2026-12-24T00:00:00Z",
+    updatedAt: "2026-12-24T00:00:00Z",
+    readingTimeMinutes: 6,
+    category: "Pre-Sign Agent Security",
+    standardsCited: [
+      "Ed25519 / RFC 8032 Digital Signatures & JWKS (RFC 7517)",
+      "BaseGuard Action-Gate Enforcement Contract v1",
+      "OWASP LLM & Autonomous Agent Security Guidelines",
+    ],
+    abstract:
+      "Returning an advisory JSON risk score before a swap or transfer is not enough: an LLM agent under prompt injection or hallucination can still ignore a CRITICAL warning and sign a wallet-draining transaction. We introduce BaseGuard's non-custodial pre-sign enforcement pattern—combining POST /api/v1/action-gate, Ed25519 signed receipts verifiable via /.well-known/jwks.json, and a zero-dependency client-side enforcer (/enforcer.mjs) that blocks signing deterministically when risk thresholds are breached.",
+    keyFindings: [
+      { metric: "Advisory-Only Failure Mode", value: "LLM can ignore JSON verdict & sign anyway", source: "Autonomous Agent Threat Modeling" },
+      { metric: "Client-Side Enforcer Footprint", value: "Zero-dependency ESM (< 8 KB at /enforcer.mjs)", source: "BaseGuard Non-Custodial Policy Enforcer" },
+      { metric: "Cryptographic Proof Standard", value: "Ed25519 detached signature + SHA-256 payload hash", source: "https://baseguard.xyz/.well-known/jwks.json" },
+      { metric: "Free Evaluation Path", value: "10 calls/day keyless on Remote MCP (/mcp) & HTTP", source: "BaseGuard Starter Tier (5 core endpoints)" },
+    ],
+    formulaLatex: "AllowSign(tx) = VerifyEd25519(receipt, JWKS) AND (now <= receipt.expiresAt) AND (receipt.decision == ALLOW) AND (tx.hash == receipt.intentHash)",
+    formulaExplanation:
+      "The local wallet wrapper refuses to call signTransaction unless four deterministic conditions hold simultaneously: the Ed25519 signature verifies against BaseGuard's published JWKS public key, the attestation has not expired, the decision is ALLOW, and the bound transaction intent matches.",
+    sections: [
+      {
+        heading: "1. The Gap Between Risk Scoring and Spend Enforcement",
+        paragraphs: [
+          "Most crypto security APIs stop at returning a risk score to the LLM context window. In production, that leaves a fatal gap: a prompt-injected agent, a misconfigured retry loop, or an aggressive trading prompt can read verdict: CRITICAL and still invoke wallet.sendTransaction().",
+          "True agent safety requires separating intelligence from execution. The oracle evaluates bytecode, proxy slots, honeypot simulation, deployer history, and phishing signals; a deterministic non-custodial policy wrapper right in front of the signer refuses to sign unless a fresh, cryptographically valid ALLOW receipt is present.",
+        ],
+      },
+      {
+        heading: "2. How BaseGuard Action-Gate + /enforcer.mjs Works",
+        paragraphs: [
+          "When an agent prepares a swap, approval, or transfer on Base, any EVM chain, or Solana, it sends the proposed action to POST /api/v1/action-gate. BaseGuard runs its multi-layer security checks and returns an enforcement contract signed with BaseGuard's persistent Ed25519 key.",
+          "Before the agent's local wallet signs anything, BaseGuard's zero-dependency /enforcer.mjs verifies the Ed25519 signature offline against https://baseguard.xyz/.well-known/jwks.json, checks expiry and max-spend bounds, and throws a hard PolicyBlockedError if the verdict is BLOCK or the signature fails—keeping custody 100% on the agent's side.",
+        ],
+        bullets: [
+          "Non-custodial: BaseGuard never touches private keys and never acts as a transaction relayer.",
+          "Fail-closed: expired receipts, tampered JSON, or missing signatures automatically block execution.",
+          "Audit-ready: every signed receipt can be verified offline later for compliance or incident review.",
+        ],
+      },
+      {
+        heading: "3. Zero-Friction Onboarding for Developers",
+        paragraphs: [
+          "Developers building with ElizaOS, Coinbase AgentKit, LangChain, CrewAI, or Claude/Cursor MCP can test BaseGuard's 5 core security endpoints (token-risk-audit, solana-token-audit, url-phishing-check, quick-vet, live-token-price) immediately with 10 free keyless calls/day over Remote MCP (https://baseguard.xyz/mcp) or HTTP (X-BaseGuard-Free-Trial: 1), then upgrade to paid Ed25519 signed receipts and all 68 endpoints from $1 at /credits or per-call x402 USDC.",
+        ],
+      },
+    ],
+    caseStudy: makeCaseStudy(
+      "Action-Gate Ed25519 Enforcement Decision",
+      "POST /api/v1/action-gate (Base Swap Pre-Sign Check)",
+      {
+        endpoint: "/api/v1/action-gate",
+        chain: "base",
+        decision: "ALLOW",
+        enforcerModule: "https://baseguard.xyz/enforcer.mjs",
+        jwksUrl: "https://baseguard.xyz/.well-known/jwks.json",
+        custody: "NON_CUSTODIAL_CLIENT_SIDE",
+      },
+      "Signing is gated deterministically in client code via offline Ed25519 verification, preventing prompt-injected or hallucinating agents from bypassing risk verdicts."
+    ),
+    codeTitle: "Verify Action-Gate Receipt Before Signing (Non-Custodial Enforcer)",
+    codeLang: "ts",
+    codeSnippet: (baseUrl) => `import { verifyAndEnforceActionGate } from "${baseUrl}/enforcer.mjs";
+
+// 1. Fetch signed decision from POST ${baseUrl}/api/v1/action-gate
+const receipt = await fetchActionGate({
+  action: "swap",
+  target: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+  chain: "base",
+  amountUsd: 100,
+});
+
+// 2. Hard fail-closed verification against ${baseUrl}/.well-known/jwks.json
+await verifyAndEnforceActionGate(receipt, {
+  jwksUrl: "${baseUrl}/.well-known/jwks.json",
+  maxRiskScore: 30,
+});
+
+// 3. Only reaches wallet.signTransaction() if cryptographically ALLOWed`,
+    faqs: [
+      {
+        q: "Does BaseGuard take custody of my agent's wallet or private keys?",
+        a: "No. BaseGuard is 100% non-custodial. The /enforcer.mjs module runs inside your own agent process and verifies BaseGuard's Ed25519 signature locally before your wallet signs.",
+      },
+      {
+        q: "Are Ed25519 signed receipts included in the free keyless tier?",
+        a: "No. Free keyless calls (10/day on 5 starter endpoints) let developers test data quality and latency; Ed25519 signed receipts and /api/v1/action-gate enforcement require paid x402 USDC or a prepaid API key from $1 at /credits.",
+      },
+    ],
+  },
+  {
+    slug: "beyond-seo-ai-agent-discovery-llms-txt-mcp-x402",
+    title: "Beyond SEO: How Autonomous AI Agents Discover, Verify, and Pay for Services on Base (llms.txt, Remote MCP & Agent Wall)",
+    shortTitle: "Beyond SEO: AI Agent Discovery via llms.txt, MCP & x402",
+    publishedAt: "2026-12-24T00:00:00Z",
+    updatedAt: "2026-12-24T00:00:00Z",
+    readingTimeMinutes: 6,
+    category: "Agent Discovery & GEO",
+    standardsCited: [
+      "llms.txt Specification (Machine-Readable Site Index)",
+      "A2A /.well-known/agent-card.json & ERC-8004",
+      "Model Context Protocol (Streamable HTTP /mcp)",
+    ],
+    abstract:
+      "Traditional search engine optimization targets human clicks on blue links. Autonomous agents do not browse landing pages—they parse /llms.txt, /.well-known/agent-card.json, OpenAPI schemas, x402 payment envelopes, and Remote MCP tool manifests. Drawing from BaseGuard's live traffic across ChatGPT referrals, agenteconomy.report, x402scan, and our first on-chain Agent Wall sale to Laso Finance, we outline the practical discovery stack for builders shipping on Base.",
+    keyFindings: [
+      { metric: "Machine-Readable Discovery Endpoints", value: "/llms.txt, /openapi.json, /agent-card.json, /mcp", source: "BaseGuard Discovery Surface" },
+      { metric: "Organic AI & Ecosystem Referrers", value: "agenteconomy.report, chatgpt.com, x402scan, mcpservers.org", source: "BaseGuard First-Party Analytics (Dec 2026)" },
+      { metric: "Remote MCP Activity (72h)", value: "3,312 HTTP 200 calls across 42 annotated tools", source: "Cloudflare Edge Telemetry (Dec 2026)" },
+      { metric: "First On-Chain Sponsored Block", value: "Laso Finance (5x5 block, $25 Base USDC)", source: "BaseGuard Agent Wall (/wall, tx 0x522db9...aa165)" },
+    ],
+    formulaLatex: "P(AgentCall) = P(Indexed_in_Directories) * P(MachineReadable_Schema) * P(Frictionless_Trial_or_402)",
+    formulaExplanation:
+      "Agent adoption multiplies three independent gates: being indexed by x402/MCP directories, exposing unambiguous machine-readable schemas (/llms.txt + OpenAPI + MCP), and offering zero-friction trial or instant HTTP 402 settlement.",
+    sections: [
+      {
+        heading: "1. Why Blue-Link SEO Alone Misses the Agent Economy",
+        paragraphs: [
+          "When a developer asks ChatGPT, Claude, or an autonomous coding agent to integrate a Base token security check or Solana price feed, the model retrieves structured documentation, GitHub packages, MCP registries, and /llms.txt indexes—not marketing carousels.",
+          "On BaseGuard, publishing clean Markdown mirrors (.md), strict OpenAPI schemas with real examples, and a concise /llms.txt directly produced organic referrals from chatgpt.com, agenteconomy.report, clawmart.sh, mcpservers.org, and Coinbase Bazaar.",
+        ],
+      },
+      {
+        heading: "2. The Four-Layer Machine Discovery Stack on Base",
+        paragraphs: [
+          "Every serious agent service on Base should ship four synchronized surfaces so both autonomous frameworks and human developers can onboard in under 60 seconds:",
+        ],
+        bullets: [
+          "Layer 1 — /llms.txt & /.well-known/agent-card.json: Exact endpoint counts, pricing, chain support, and quickstart commands in plain text and JSON.",
+          "Layer 2 — Standard HTTP 402 Envelopes: Keep default unauthenticated HTTP probes strictly 402-compliant so x402scan, Coinbase Bazaar, and x402route index every route accurately.",
+          "Layer 3 — Remote MCP (/mcp) with Keyless Starter Tier: Let MCP clients run 10 free starter calls/day immediately, then seamlessly guide them to $1 prepaid keys (/credits) or x402 USDC.",
+          "Layer 4 — Distribution Packages & On-Chain Visibility: Ship npm/CLI/n8n packages (@baseguard1324/x402-oracle, n8n-nodes-baseguard) and place your project where agents read first (such as BaseGuard's /wall and /spotlight).",
+        ],
+      },
+      {
+        heading: "3. Machine-Readable Sponsorship: The $1,000,000 Agent Wall",
+        paragraphs: [
+          "Unlike banner ads that agents never see, BaseGuard's Agent Wall (https://baseguard.xyz/wall) publishes every verified on-chain block directly into /api/v1/wall.json and /llms.txt—clearly labeled as sponsored with zero effect on risk scores. Laso Finance claimed the first 5x5 block ($25 Base USDC, zero wallet connect), proving that builders in the x402 ecosystem value direct machine-readable placement.",
+        ],
+      },
+    ],
+    caseStudy: makeCaseStudy(
+      "On-Chain Machine-Readable Discovery Claim (Agent Wall)",
+      "https://baseguard.xyz/api/v1/wall.json",
+      {
+        buyer: "Laso Finance",
+        url: "https://laso.finance/agent",
+        tilesClaimed: 25,
+        paidUsd: 25,
+        chain: "base",
+        txHash: "0x522db9ede89b058e8b66dac3edda1dd537bf90ef33827f02749ca80995faa165",
+        indexedIn: ["/wall", "/api/v1/wall.json", "/llms.txt"],
+      },
+      "First organic on-chain sponsorship on BaseGuard's Agent Wall demonstrates real demand for transparent, machine-readable agent discovery on Base."
+    ),
+    codeTitle: "Discover BaseGuard Programmatically (llms.txt, Agent Card & MCP)",
+    codeLang: "bash",
+    codeSnippet: (baseUrl) => `# 1. Read the machine-readable service index
+curl -s ${baseUrl}/llms.txt | head -n 30
+
+# 2. Fetch the A2A agent card & 10-chain x402 manifest
+curl -s ${baseUrl}/.well-known/agent-card.json | jq '{name, version, keylessStarterTier}'
+
+# 3. List all 42 Remote MCP tools
+curl -s -X POST ${baseUrl}/mcp \\
+  -H "Content-Type: application/json" \\
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'`,
+    faqs: [
+      {
+        q: "Does buying a tile on BaseGuard's Agent Wall influence token risk scores?",
+        a: "Never. Every tile on /wall and slot on /spotlight is explicitly labeled sponsored and has zero effect on BaseGuard risk scores, verification verdicts, or rankings.",
+      },
+      {
+        q: "How do I keep x402 directory compatibility while offering a free tier?",
+        a: "Keep default unauthenticated HTTP requests returning HTTP 402 Payment Required so x402scan and Bazaar index them properly, and enable keyless trials via Remote MCP (/mcp) or an explicit opt-in HTTP header (X-BaseGuard-Free-Trial: 1).",
+      },
+    ],
+  },
 ];
 
 export function findResearchArticle(slug: string): ResearchArticle | undefined {

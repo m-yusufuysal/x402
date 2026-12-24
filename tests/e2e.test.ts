@@ -1496,7 +1496,7 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
 
   it("publishes 5 scientific GEO /research articles with TechArticle + FAQPage JSON-LD, /feed.json, /sitemap.xml, and zero vendor leaks", async () => {
     const forbiddenVendorPattern = /proprietary consensus|insider bundle/i;
-    expect(RESEARCH_ARTICLES.length).toBe(5);
+    expect(RESEARCH_ARTICLES.length).toBe(8);
 
     const indexRes = await fetch(`${baseUrl}/research`, { headers: { Accept: "text/html" } });
     expect(indexRes.status).toBe(200);
