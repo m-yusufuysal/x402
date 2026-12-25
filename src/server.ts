@@ -3,6 +3,8 @@ import { loadConfig } from "./config.js";
 import { createApp } from "./app.js";
 import { PAID_ENDPOINT_PATH } from "./schemas.js";
 import { assertPinnedPayTo } from "./payto-pin.js";
+import { resolvePersistentDataDir } from "./storage.js";
+import { pullRemoteState, startStateSyncLoop } from "./state-sync.js";
 
 const config = loadConfig();
 // Fail-closed payTo integrity: on mainnet the settlement wallets must match
@@ -10,7 +12,11 @@ const config = loadConfig();
 if (config.network === "base") {
   assertPinnedPayTo({ evmPayTo: config.payTo, solanaPayTo: config.solanaPayTo, tronPayTo: config.tronPayTo, env: process.env });
 }
+
+const dataDir = resolvePersistentDataDir();
+const { hashes: initialSyncHashes } = await pullRemoteState(dataDir);
 const { app } = createApp({ config });
+const stateSync = startStateSyncLoop(dataDir, initialSyncHashes);
 
 const server = app.listen(config.port, config.host, () => {
   console.log(`\n🚀 ${config.agentName} v${config.agentVersion} running`);
@@ -31,12 +37,14 @@ const server = app.listen(config.port, config.host, () => {
   console.log(`   POST          ${config.publicBaseUrl}${PAID_ENDPOINT_PATH}\n`);
 });
 
-function shutdown(signal: string) {
+async function shutdown(signal: string) {
   console.log(`\n[${signal}] Shutting down gracefully...`);
+  stateSync.stop();
+  await stateSync.flush().catch(() => undefined);
   server.close(() => {
     process.exit(0);
   });
 }
 
-process.on("SIGINT", () => shutdown("SIGINT"));
-process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => void shutdown("SIGINT"));
+process.on("SIGTERM", () => void shutdown("SIGTERM"));

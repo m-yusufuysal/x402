@@ -924,7 +924,14 @@ export function createApp(options: CreateAppOptions): {
 
   const app = express();
   app.disable("x-powered-by");
-  app.set("trust proxy", 1);
+  const rawTrustProxy = Number(process.env.TRUST_PROXY_HOPS);
+  const trustProxyHops =
+    Number.isInteger(rawTrustProxy) && rawTrustProxy >= 0
+      ? rawTrustProxy
+      : process.env.VITEST === "true"
+        ? 1
+        : 2;
+  app.set("trust proxy", trustProxyHops);
   // Creem webhook signature is HMAC over the RAW body: parse it raw, first.
   app.use("/webhooks/creem", express.raw({ type: "*/*", limit: "256kb" }));
   // Signed reports can exceed the default JSON limit when pasted for verification.
