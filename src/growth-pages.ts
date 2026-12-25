@@ -54,7 +54,7 @@ export function renderAuditMcpHtml(baseUrl: string): string {
     <section class="hero">
       <span class="tag tag-gold">MCP / x402 Audit</span>
       <h1>Payment-flow audit for <em>MCP servers and x402 APIs</em></h1>
-      <p class="lead">A fixed-price, evidence-linked audit of how your MCP server or x402 API charges agents: 402 schema correctness, fail-closed behavior on bad input, double-charge and replay paths, catalog metadata quality, and receipt verifiability. Built by the team that runs 66 paid x402 endpoints and 42 MCP tools in production.</p>
+      <p class="lead">A fixed-price, evidence-linked audit of how your MCP server or x402 API charges agents: 402 schema correctness, fail-closed behavior on bad input, double-charge and replay paths, catalog metadata quality, and receipt verifiability. Built by the team that runs 68 paid x402 endpoints and 42 MCP tools in production.</p>
       <div class="trust-badges">
         <span class="trust-badge"><b>$499-$1,499</b> fixed price</span>
         <span class="trust-badge"><b>Signed</b> report</span>

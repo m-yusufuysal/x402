@@ -16,7 +16,7 @@ Support: support@baseguard.xyz
 [![x402scan](https://img.shields.io/badge/x402scan-62%2F62%20verified-00c853?style=flat-square)](https://www.x402scan.com/server/8293a3eb-60f0-4a81-9045-d9138cc116b1)
 [![x402 Router: Verified Live](https://x402route.com/badge/baseguard.xyz.svg)](https://x402route.com/status/baseguard.xyz)
 [![Glama MCP](https://glama.ai/mcp/connectors/xyz.baseguard/x402-token-risk-oracle/badges/score.svg)](https://glama.ai/mcp/connectors/xyz.baseguard/x402-token-risk-oracle)
-[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-xyz.baseguard%2Fx402--token--risk--oracle%20v2.5.1-6366f1?style=flat-square)](https://registry.modelcontextprotocol.io/v0/servers?search=x402-token-risk-oracle&version=latest)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-xyz.baseguard%2Fx402--token--risk--oracle%20v2.5.2-6366f1?style=flat-square)](https://registry.modelcontextprotocol.io/v0/servers?search=x402-token-risk-oracle&version=latest)
 [![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/m-yusufuysal/x402)
 [![Settlement-verified on PayAPI Market](https://payapi.market/badge/baseguard-crypto-trading-security-ai-apis.svg)](https://payapi.market/api/baseguard-crypto-trading-security-ai-apis)
 [![MCP](https://img.shields.io/badge/MCP-42%20remote%20tools-6366f1?style=flat-square)](https://glama.ai/mcp/connectors/xyz.baseguard/x402-token-risk-oracle)
@@ -33,7 +33,7 @@ Support: support@baseguard.xyz
 
 ---
 
-BaseGuard **v2.5.1** exposes **68 pay-per-request endpoints** (`$0.001–$0.25 USDC`) and **42 Remote MCP tools** (all annotated with `title`, `annotations`, and `outputSchema`). Coverage spans **10 chains** (**9 EVM mainnets**: Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Monad, World Chain + **Solana**), with pay-per-call `HTTP 402` (`x402 v2` direct USDC settlement across **10 networks** via 3 open/institutional facilitators: Coinbase CDP, PayAI & Ultravioleta DAO), **27 multi-chain deposit rails** for prepaid API keys (`USDC, USDT, ETH, BNB, POL, AVAX, MON, SOL` starting at `$1`), with **Paid-on-Proof HTTP 503** (`chargeOnError: false` — `$0` settled on upstream errors) and **RFC 8785 JCS + Ed25519** signed receipts. BaseGuard is listed on x402scan with **72 paid resources** and is **Verified Live** on x402route.
+BaseGuard **v2.5.2** exposes **68 pay-per-request endpoints** (`$0.001–$0.25 USDC`) and **42 Remote MCP tools** (all annotated with `title`, `annotations`, and `outputSchema`). Coverage spans **10 chains** (**9 EVM mainnets**: Base, Ethereum, BSC, Arbitrum, Polygon, Optimism, Avalanche, Monad, World Chain + **Solana**), with pay-per-call `HTTP 402` (`x402 v2` direct USDC settlement across **10 networks** via 3 open/institutional facilitators: Coinbase CDP, PayAI & Ultravioleta DAO), **27 multi-chain deposit rails** for prepaid API keys (`USDC, USDT, ETH, BNB, POL, AVAX, MON, SOL` starting at `$1`), with **Paid-on-Proof HTTP 503** (`chargeOnError: false` — `$0` settled on upstream errors) and **RFC 8785 JCS + Ed25519** signed receipts. BaseGuard is listed on x402scan with **72 paid resources** and is **Verified Live** on x402route.
 
 ```
 Agent / Application / LLM

@@ -7,7 +7,7 @@
  * endpoint prices from this module.
  */
 
-export const CATALOG_VERSION = "2.5.1" as const;
+export const CATALOG_VERSION = "2.5.2" as const;
 export const CATALOG_PAID_ENDPOINT_COUNT = 68 as const;
 export const CATALOG_REMOTE_MCP_TOOL_COUNT = 42 as const;
 export const CATALOG_PRICE_RANGE = "$0.001–$0.25 USDC" as const;

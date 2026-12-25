@@ -54,7 +54,7 @@ describe("Cross-Surface Catalog & Metadata Consistency (Madde 2)", () => {
     rmSync(tempDir, { recursive: true, force: true });
   });
 
-  it("1. reports exact version 2.5.1 across package.json, server.json, GET / (JSON), and GET /openapi.json", async () => {
+  it("1. reports exact version 2.5.2 across package.json, server.json, GET / (JSON), and GET /openapi.json", async () => {
     const pkg = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8")) as {
       version: string;
       description: string;
@@ -77,7 +77,7 @@ describe("Cross-Surface Catalog & Metadata Consistency (Madde 2)", () => {
       info: { version: string; description: string };
     };
 
-    expect(CATALOG_VERSION).toBe("2.5.1");
+    expect(CATALOG_VERSION).toBe("2.5.2");
     expect(pkg.version).toBe(CATALOG_VERSION);
     expect(serverJson.version).toBe(CATALOG_VERSION);
     expect(serverJson.description.length).toBeLessThanOrEqual(100);
@@ -85,7 +85,7 @@ describe("Cross-Surface Catalog & Metadata Consistency (Madde 2)", () => {
     expect(openApi.info.version).toBe(CATALOG_VERSION);
   });
 
-  it("2. consistently reports 59 paid endpoints & 42 Remote MCP tools across all public surfaces with zero stale counts", async () => {
+  it("2. consistently reports 68 paid endpoints & 42 Remote MCP tools across all public surfaces with zero stale counts", async () => {
     const [rootJsonRes, rootHtmlRes, x402Res, openApiRes, llmsRes, skillRes] = await Promise.all([
       fetch(`${baseUrl}/`, { headers: { Accept: "application/json" } }),
       fetch(`${baseUrl}/`, { headers: { Accept: "text/html" } }),
