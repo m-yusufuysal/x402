@@ -3,7 +3,7 @@ name: baseguard-x402
 description: Pay-per-call AI & crypto APIs across 10 chains (9 EVM + Solana): company-intel ($0.15), full-due-diligence ($0.25), OpenAI chat, deep-research, scrape, domain-intel, action-gate, 10-chain RPC & token security. 68 x402 v2 endpoints + 42 MCP tools, Paid-on-Proof.
 ---
 
-# BaseGuard v2.5.1 — Multi-Chain Security & Market-Risk Data for Agents
+# BaseGuard v2.5.2 — Multi-Chain Security & Market-Risk Data for Agents
 
 - **Base URL:** `https://baseguard.xyz`
 - **Remote MCP Endpoint (42 tools):** `https://baseguard.xyz/mcp`

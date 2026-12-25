@@ -14,7 +14,7 @@ const API_KEY = (process.env.BASEGUARD_KEY || process.env.BASEGUARD_API_KEY || "
 
 function printHelp() {
   console.log(`
-BaseGuard CLI (https://baseguard.xyz) — 66 x402 v2 APIs · 42 MCP tools · 10 chains
+BaseGuard CLI (https://baseguard.xyz) — 68 x402 v2 APIs · 42 MCP tools · 10 chains
 
 Commands:
   demo                    Run a live zero-setup demo audit (uses 1/day free MCP trial)
