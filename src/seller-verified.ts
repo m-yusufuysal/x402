@@ -262,7 +262,7 @@ async function rpcCall(
       try {
         const res = await fetchImpl(url, {
           method: "POST",
-          headers: { "content-type": "application/json", "user-agent": "BaseGuard/2.5.1 (+https://baseguard.xyz/verified)" },
+          headers: { "content-type": "application/json", "user-agent": "BaseGuard/2.5.2 (+https://baseguard.xyz/verified)" },
           body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
           signal: AbortSignal.timeout(Math.max(250, Math.min(RPC_CALL_TIMEOUT_MS, remaining))),
         });
