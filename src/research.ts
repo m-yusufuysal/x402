@@ -491,7 +491,7 @@ if (data.promptInjectionSignals.detected) {
       { metric: "Daily x402 & Agent Traffic Observed", value: "28,800+ requests / 1,881 unique IPs", source: "BaseGuard Production Edge Telemetry (Dec 2026)" },
       { metric: "Settlement Cost Floor on Base", value: "$0.001 USDC per API call (zero buyer gas)", source: "BaseGuard x402 v2 / EIP-3009 Settlement" },
       { metric: "Production API Latency (p50 / p95)", value: "3.14 ms p50 / 10.37 ms p95 (0% 5xx)", source: "BaseGuard /api/v1/status Live Telemetry" },
-      { metric: "Multi-Chain Reach from Base Anchor", value: "10 settlement chains, 68 paid APIs, 42 MCP tools", source: "BaseGuard v2.5.1 Catalog (Coinbase CDP + PayAI + Ultravioleta)" },
+      { metric: "Multi-Chain Reach from Base Anchor", value: "10 settlement chains, 68 paid APIs, 42 MCP tools", source: "BaseGuard v2.5.2 Catalog (Coinbase CDP + PayAI + Ultravioleta)" },
     ],
     formulaLatex: "ROI_agent = (E[Loss_avoided] + E[Alpha_captured]) / (Fee_x402 + Gas_buyer),  where Gas_buyer = 0 under EIP-3009 on Base",
     formulaExplanation:
