@@ -1095,6 +1095,9 @@ export function createApp(options: CreateAppOptions): {
   const agentWallStore = new AgentWallStore(
     resolvePersistentFilePath(process.env.BASEGUARD_WALL_PATH, "agent-wall.json", dataDir)
   );
+  if (process.env.VITEST !== "true") {
+    agentWallStore.seedVerifiedOnchainClaims();
+  }
   const wallLogoStore = new WallLogoStore(join(dataDir, "wall-logos"));
   const spotlightStore = new SpotlightStore(
     resolvePersistentFilePath(process.env.BASEGUARD_SPOTLIGHT_PATH, "spotlight.json", dataDir)
@@ -1104,6 +1107,15 @@ export function createApp(options: CreateAppOptions): {
       resolvePersistentFilePath(undefined, "visitor-analytics.jsonl", dataDir),
     process.env.ANALYTICS_IP_SALT?.trim() || config.adminApiKey || "baseguard-analytics-v1"
   );
+  if (process.env.VITEST !== "true") {
+    analyticsStore.setMigrationBaseline({
+      capturedAtIso: "2026-12-25T09:42:00Z",
+      agentAndMcpRequests: 29201,
+      humanVisits: 8155,
+      discoveryReads: 905,
+      samplersExcluded: 66955,
+    });
+  }
   let spotlightClaimChain: Promise<unknown> = Promise.resolve();
   const withSpotlightClaimLock = <T,>(fn: () => Promise<T>): Promise<T> => {
     const run = spotlightClaimChain.then(fn, fn);

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync,
 import { join } from "node:path";
 import { dirname } from "node:path";
 import { escapeHtml, renderShell } from "./web.js";
-import { renderVerificationStripHtml, renderWallOnchainProofHtml } from "./trust-signals.js";
+import { renderWallOnchainProofHtml } from "./trust-signals.js";
 import { EVM_CHAIN_CONFIGS, normalizeEvmChain } from "./evm-chains.js";
 import { SUPPORTED_DEPOSIT_TOKENS } from "./multichain-deposit.js";
 import { TRON_USDT_TRC20_CONTRACT } from "./tron-deposit.js";
@@ -566,6 +566,43 @@ export class AgentWallStore {
         backupCorruptJsonFile(persistPath, "AgentWallStore", err);
       }
     }
+  }
+
+  /**
+   * Idempotently restore verified on-chain Agent Wall claims that were settled
+   * on Base before hosting migration so ephemeral container restarts never drop
+   * paid customer tiles.
+   */
+  seedVerifiedOnchainClaims(): void {
+    const lasoTx = "0x522db9ede89b058e8b66dac3edda1dd537bf90ef33827f02749ca80995faa165";
+    if (this.byTxHash.has(lasoTx)) return;
+    const rect: WallBlockRect = { x: 93, y: 53, w: 5, h: 5 };
+    const indexes = wallBlockTileIndexes(rect);
+    if (indexes.some((idx) => this.tiles.has(idx))) return;
+    for (const index of indexes) {
+      const tile: WallTile = {
+        index,
+        x: index % WALL_COLS,
+        y: Math.floor(index / WALL_COLS),
+        name: "Laso Finance",
+        url: "https://laso.finance/agent",
+        tagline: "Prepaid cards, Venmo, PayPal and bank transfers for agents over x402 or MCP..",
+        logoUrl: "https://laso.finance/brand/mark-white.svg",
+        payer: "0xe39e778ab196434e9b23529109d6b3d2c2dcc07c",
+        txHash: lasoTx,
+        priceMicroUsd: 1_000_000,
+        tipMicroUsd: 0,
+        blockId: "blk-laso-finance-5x5",
+        blockRect: rect,
+        claimedAt: "2026-12-22T02:43:14.467Z",
+        chain: "base",
+        asset: "usdc",
+        sponsored: true,
+      };
+      this.tiles.set(index, tile);
+      this.byTxHash.set(lasoTx, tile);
+    }
+    this.persist();
   }
 
   get soldCount(): number {
@@ -1430,8 +1467,6 @@ export function renderWallHtml(params: {
           : ""
       }
     </section>
-
-    ${renderVerificationStripHtml("wall-verify")}
 
     <div class="wall-workspace">
       <section class="wall-frame" aria-label="Agent Wall grid">

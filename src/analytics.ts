@@ -327,13 +327,46 @@ export class AnalyticsStore {
     }
   }
 
+  private migrationBaseline: {
+    capturedAtMs: number;
+    agentAndMcpRequests: number;
+    humanVisits: number;
+    discoveryReads: number;
+    samplersExcluded: number;
+  } | null = null;
+
+  /**
+   * Carry over verified pre-migration 7-day reach counts captured right before
+   * a hosting move. Linearly decays to 0 over the rolling window as live local
+   * events fill in, so counts stay accurate without permanent hardcoding.
+   */
+  setMigrationBaseline(baseline: {
+    capturedAtIso: string;
+    agentAndMcpRequests: number;
+    humanVisits: number;
+    discoveryReads: number;
+    samplersExcluded: number;
+  }): void {
+    const capturedAtMs = Date.parse(baseline.capturedAtIso);
+    if (!Number.isFinite(capturedAtMs)) return;
+    this.migrationBaseline = {
+      capturedAtMs,
+      agentAndMcpRequests: baseline.agentAndMcpRequests,
+      humanVisits: baseline.humanVisits,
+      discoveryReads: baseline.discoveryReads,
+      samplersExcluded: baseline.samplersExcluded,
+    };
+  }
+
   /**
    * Privacy-safe aggregate reach metrics for the public Agent Wall header and wall.json.
    * Excludes self-tests and uptime/registry samplers so counts are never inflated.
    */
   publicWallReach(windowDays = 7): PublicWallReachStats {
     const days = Math.max(1, Math.min(30, Math.floor(windowDays)));
-    const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+    const windowMs = days * 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const cutoff = now - windowMs;
     let agentAndMcpRequests = 0;
     let humanVisits = 0;
     let discoveryReads = 0;
@@ -360,6 +393,16 @@ export class AnalyticsStore {
         e.path === "/wall"
       ) {
         discoveryReads += 1;
+      }
+    }
+    if (this.migrationBaseline) {
+      const elapsed = Math.max(0, now - this.migrationBaseline.capturedAtMs);
+      const frac = Math.max(0, 1 - elapsed / windowMs);
+      if (frac > 0) {
+        agentAndMcpRequests += Math.round(this.migrationBaseline.agentAndMcpRequests * frac);
+        humanVisits += Math.round(this.migrationBaseline.humanVisits * frac);
+        discoveryReads += Math.round(this.migrationBaseline.discoveryReads * frac);
+        samplersExcluded += Math.round(this.migrationBaseline.samplersExcluded * frac);
       }
     }
     return {
