@@ -1776,6 +1776,10 @@ curl -i -X POST ${config.publicBaseUrl}${PAID_ENDPOINT_PATH} \\
   -H "Content-Type: application/json" \\
   -d '{"address":"${config.networkMeta.usdcAddress}"}'
 \`\`\`
+
+## Ecosystem (Non-Sponsored Cross-Mentions — Not Endorsement)
+Free reciprocal cross-mentions with other agent-ecosystem services, agreed by email. Not paid placement, not a sale, partnership, affiliation or endorsement, and ZERO effect on BaseGuard risk scores, rankings or verification outcomes. Sponsored placements, if any, are labeled separately below.
+- **CLOB Radar** — Polymarket live terminal with LP reward pools, UMA watch, Kalshi arbitrage monitoring and x402 agent APIs: https://clobradar.com/
 `;
 }
 
