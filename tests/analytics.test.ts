@@ -12,6 +12,7 @@ import {
   hashWithSalt,
   parseReferrer,
   parseUtm,
+  trafficSourceOf,
 } from "../src/analytics.js";
 
 const IPHONE_UA =
@@ -54,6 +55,23 @@ describe("visitor classification", () => {
     expect(classifyVisitor("sqlmap/1.8", "/")).toBe("security_scanner");
     expect(classifyVisitor("mcp-client/1.0 (agent)", "/mcp")).toBe("agent_api");
     expect(classifyVisitor("", "/")).toBe("unknown");
+  });
+});
+
+describe("traffic source attribution", () => {
+  const base = { utmSource: null, utmMedium: null, referrerDomain: null, visitorClass: "human_candidate" as const, eventType: "page_view" as const };
+  it("splits mail/x/instagram/tiktok/youtube/reddit/product_hunt/search/direct/agent", () => {
+    expect(trafficSourceOf({ ...base, utmSource: "mail", utmMedium: "wall-spotlight" })).toBe("mail");
+    expect(trafficSourceOf({ ...base, utmSource: "x" })).toBe("x");
+    expect(trafficSourceOf({ ...base, referrerDomain: "l.instagram.com" })).toBe("instagram");
+    expect(trafficSourceOf({ ...base, utmSource: "tiktok" })).toBe("tiktok");
+    expect(trafficSourceOf({ ...base, referrerDomain: "www.youtube.com" })).toBe("youtube");
+    expect(trafficSourceOf({ ...base, referrerDomain: "www.reddit.com" })).toBe("reddit");
+    expect(trafficSourceOf({ ...base, utmSource: "producthunt" })).toBe("product_hunt");
+    expect(trafficSourceOf({ ...base, referrerDomain: "www.google.com" })).toBe("search");
+    expect(trafficSourceOf(base)).toBe("direct");
+    expect(trafficSourceOf({ ...base, visitorClass: "agent_api", eventType: "mcp_call" })).toBe("agent_mcp");
+    expect(trafficSourceOf({ ...base, referrerDomain: "example.com" })).toBe("other");
   });
 });
 

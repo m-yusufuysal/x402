@@ -213,6 +213,7 @@ export interface AnalyticsSummary {
   topPages: Array<{ path: string; count: number }>;
   topEndpoints: Array<{ path: string; count: number }>;
   byReferrer: Array<{ domain: string; count: number }>;
+  byTrafficSource: Array<{ source: TrafficSource; count: number }>;
   byUtmSource: Array<{ source: string; count: number }>;
   byUtmCampaign: Array<{ campaign: string; count: number }>;
   byCountry: Array<{ country: string; count: number }>;
@@ -234,12 +235,42 @@ export interface AnalyticsSummary {
   }>;
 }
 
+export type TrafficSource =
+  | "mail" | "x" | "instagram" | "tiktok" | "youtube" | "reddit"
+  | "product_hunt" | "search" | "direct" | "agent_mcp" | "other";
+
+export const TRAFFIC_SOURCES: TrafficSource[] = [
+  "mail", "x", "instagram", "tiktok", "youtube", "reddit",
+  "product_hunt", "search", "direct", "agent_mcp", "other",
+];
+
+/** Attribute one event to a traffic source. UTM wins over referrer. */
+export function trafficSourceOf(e: Pick<AnalyticsEvent, "utmSource" | "utmMedium" | "referrerDomain" | "visitorClass" | "eventType">): TrafficSource {
+  if (e.visitorClass === "agent_api" || e.eventType === "mcp_call") return "agent_mcp";
+  const utm = `${e.utmSource || ""} ${e.utmMedium || ""}`.toLowerCase();
+  const ref = (e.referrerDomain || "").toLowerCase();
+  const has = (s: string, ...keys: string[]) => keys.some((k) => s.includes(k));
+  if (has(utm, "mail", "email", "newsletter", "resend") || has(ref, "mail.google", "outlook", "mail.yahoo", "proton.me", "icloud.com")) return "mail";
+  if (has(utm, "producthunt", "product_hunt", "product-hunt") || has(ref, "producthunt.com")) return "product_hunt";
+  if (has(utm, "reddit") || has(ref, "reddit.com", "redd.it")) return "reddit";
+  if (has(utm, "instagram") || /(^|\s)ig(\s|$)/.test(utm) || has(ref, "instagram.com", "l.instagram")) return "instagram";
+  if (has(utm, "tiktok") || has(ref, "tiktok.com")) return "tiktok";
+  if (has(utm, "youtube") || /(^|\s)yt(\s|$)/.test(utm) || has(ref, "youtube.com", "youtu.be")) return "youtube";
+  if (/(^|\s)(x|twitter)(\s|$)/.test(utm) || has(ref, "x.com", "twitter.com", "t.co")) return "x";
+  if (has(utm, "google", "bing", "duckduckgo", "search", "organic") || has(ref, "google.", "bing.com", "duckduckgo.com", "search.yahoo", "yandex.", "baidu.com", "ecosia.org", "brave.com")) return "search";
+  if (utm.trim()) return "other";
+  if (!ref || ref.endsWith("baseguard.xyz")) return "direct";
+  return "other";
+}
+
 export interface PublicWallReachStats {
   windowDays: number;
   agentAndMcpRequests: number;
   humanVisits: number;
   discoveryReads: number;
   samplersExcluded: number;
+  /** Human visits by source + agent_mcp requests; sampler/self-test excluded. */
+  sources: Record<TrafficSource, number>;
   note: string;
 }
 
@@ -371,6 +402,7 @@ export class AnalyticsStore {
     let humanVisits = 0;
     let discoveryReads = 0;
     let samplersExcluded = 0;
+    const sources = Object.fromEntries(TRAFFIC_SOURCES.map((s) => [s, 0])) as Record<TrafficSource, number>;
     for (const e of this.events) {
       if (e.selfTest) continue;
       if (Date.parse(e.ts) < cutoff) continue;
@@ -380,12 +412,14 @@ export class AnalyticsStore {
       }
       if (e.visitorClass === "human_candidate") {
         humanVisits += 1;
+        sources[trafficSourceOf(e)] += 1;
       } else if (
         e.visitorClass === "agent_api" ||
         e.eventType === "mcp_call" ||
         e.eventType === "api_paid_call"
       ) {
         agentAndMcpRequests += 1;
+        sources.agent_mcp += 1;
       }
       if (
         e.path === "/api/v1/wall.json" ||
@@ -411,7 +445,8 @@ export class AnalyticsStore {
       humanVisits,
       discoveryReads,
       samplersExcluded,
-      note: "First-party aggregate counts; self-tests and uptime/registry samplers excluded.",
+      sources,
+      note: "First-party aggregate counts; self-tests and uptime/registry samplers excluded. sources: human visits by UTM/referrer (mail/x/instagram/tiktok/youtube/reddit/product_hunt/search/direct/other) plus agent_mcp requests; pre-attribution baseline traffic is not split by source.",
     };
   }
 
@@ -512,6 +547,16 @@ export class AnalyticsStore {
       byReferrer: countBy((e) => e.referrerDomain)
         .slice(0, 20)
         .map(([domain, count]) => ({ domain, count })),
+      byTrafficSource: TRAFFIC_SOURCES.map((source) => ({
+        source,
+        count: evs.filter(
+          (e) =>
+            e.visitorClass !== "sampler_monitor" &&
+            e.visitorClass !== "security_scanner" &&
+            (e.visitorClass === "human_candidate" || e.visitorClass === "agent_api" || e.eventType === "mcp_call") &&
+            trafficSourceOf(e) === source
+        ).length,
+      })),
       byUtmSource: countBy((e) => e.utmSource)
         .slice(0, 20)
         .map(([source, count]) => ({ source, count })),
@@ -594,6 +639,7 @@ JSON: <code>/api/v1/admin/analytics?hours=${s.windowHours}</code></p>
 <section><h2>Visitor classes</h2><table>${rows(Object.entries(s.byClass).sort((a, b) => b[1] - a[1]))}</table></section>
 <section><h2>Funnel events</h2><table>${rows(Object.entries(s.funnel).sort((a, b) => b[1] - a[1]))}</table></section>
 <section><h2>Top pages</h2><table>${rows(s.topPages.map((x) => [x.path, x.count]))}</table></section>
+<section><h2>Traffic sources (human + agent/MCP, sampler excluded)</h2><table>${rows((s.byTrafficSource || []).map((x) => [x.source, x.count]))}</table></section>
 <section><h2>Referrers</h2><table>${rows(s.byReferrer.map((x) => [x.domain, x.count])) || "<tr><td>direct / none</td><td class=n>-</td></tr>"}</table></section>
 <section><h2>UTM source</h2><table>${rows(s.byUtmSource.map((x) => [x.source, x.count])) || "<tr><td>none</td><td class=n>-</td></tr>"}</table></section>
 <section><h2>UTM campaign</h2><table>${rows(s.byUtmCampaign.map((x) => [x.campaign, x.count])) || "<tr><td>none</td><td class=n>-</td></tr>"}</table></section>

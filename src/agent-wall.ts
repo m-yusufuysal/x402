@@ -1087,7 +1087,7 @@ export function buildWallJson(baseUrl: string, store: AgentWallStore, traffic?: 
     foundingLimit: WALL_FOUNDING_LIMIT,
     foundingSold,
     foundingRemaining,
-    ...(traffic ? { traffic7d: traffic } : {}),
+    ...(traffic ? { traffic7d: traffic, trafficSources7d: traffic.sources } : {}),
     collectedMicroUsd: store.collectedMicroUsd,
     collectedUsd: store.collectedMicroUsd / 1_000_000,
     nextTilePriceMicroUsd: nextPrice,
