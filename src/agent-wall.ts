@@ -1178,7 +1178,7 @@ export function buildWallLlmsSection(baseUrl: string, store: AgentWallStore): st
         b.logoUrl ? `logo: ${b.logoUrl.startsWith("/") ? baseUrl + b.logoUrl : b.logoUrl}` : "",
       ].filter(Boolean);
       lines.push(
-        `- [sponsored ${tileLabel}${isFoundingTileIndex(idx[0]) ? ", founding" : ""}${b.tipMicroUsd > 0 ? `, tipper ${formatUsd(b.tipMicroUsd)}` : ""}] ${b.name} — ${b.tagline} — ${b.url}${extras.length ? ` — ${extras.join(" — ")}` : ""}`
+        `- [sponsored ${tileLabel}${isFoundingTileIndex(idx[0]) ? ", founding" : ""}${b.tipMicroUsd > 0 ? `, tipper ${formatUsd(b.tipMicroUsd)}` : ""}] ${b.name} — ${b.tagline} — ${b.url} — clicks: ${b.clicksHuman} human, ${b.clicksAgent} agent (via ${baseUrl}/api/v1/wall/click/${idx[0]}, sampler excluded)${extras.length ? ` — ${extras.join(" — ")}` : ""}`
       );
     }
     if (byBuyer.size > buyers.length) lines.push(`- …and ${byBuyer.size - buyers.length} more sponsors in ${baseUrl}/api/v1/wall.json`);
