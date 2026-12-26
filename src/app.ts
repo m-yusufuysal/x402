@@ -583,6 +583,7 @@ import {
   classifyVisitor,
   deriveEventType,
   deviceKind,
+  hashWithSalt,
   parseReferrer,
   parseUtm,
   renderAnalyticsLoginHtml,
@@ -4033,6 +4034,29 @@ ${entries}
       ...buildWallJson(config.publicBaseUrl, agentWallStore, analyticsStore.publicWallReach(7)),
       paymentRails: buildWallPaymentRails(config.payTo, tronPayTo),
     });
+  });
+
+  app.get("/api/v1/wall/click/:tileIndex", (req: Request, res: Response) => {
+    const raw = String(req.params.tileIndex ?? "");
+    const idx = Number(raw);
+    if (!/^\d+$/.test(raw) || !Number.isInteger(idx) || idx < 0 || idx >= WALL_TOTAL_TILES) {
+      res.status(400).json({ error: "INVALID_TILE", message: `tileIndex must be 0-${WALL_TOTAL_TILES - 1}.` });
+      return;
+    }
+    const tile = agentWallStore.getTile(idx);
+    if (!tile) { res.status(404).json({ error: "TILE_NOT_SOLD" }); return; }
+    let dest: URL;
+    try { dest = new URL(tile.url); } catch { res.status(502).json({ error: "INVALID_TILE_URL" }); return; }
+    if (dest.protocol !== "https:" && dest.protocol !== "http:") { res.status(502).json({ error: "INVALID_TILE_URL" }); return; }
+    const cls = classifyVisitor(req.headers["user-agent"], req.path, { accept: req.headers.accept, acceptLanguage: req.headers["accept-language"] });
+    const kind = cls === "human_candidate" ? "human" : (cls === "agent_api" || cls === "script") ? "agent" : null;
+    if (kind) {
+      const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",")[0].trim();
+      agentWallStore.recordClick(idx, kind, ip ? hashWithSalt(ip, "wall-click") : undefined);
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.redirect(302, dest.toString());
   });
 
   app.get("/api/v1/wall/badge/:tileIndex", (req: Request, res: Response) => {

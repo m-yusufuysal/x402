@@ -912,3 +912,25 @@ describe("Agent Wall tips (mock Base RPC)", () => {
     expect(claimByUrl.status).toBe(201);
   });
 });
+
+describe("Agent Wall click tracking", () => {
+  it("counts human/agent per tile and block, dedupes, persists", () => {
+    const dir = mkdtempSync(join(tmpdir(), "wall-click-"));
+    const path = join(dir, "wall.json");
+    try {
+      const store = new AgentWallStore(path);
+      store.seedVerifiedOnchainClaims();
+      const tile = store.listTiles()[0];
+      expect(store.recordClick(tile.index, "human", "a")).toBe(true);
+      expect(store.recordClick(tile.index, "human", "a")).toBe(false); // 60s dedupe
+      expect(store.recordClick(tile.index, "agent", "b")).toBe(true);
+      expect(store.clicksForTile(tile.index)).toEqual({ human: 1, agent: 1 });
+      expect(store.clicksForBlock(tile)).toEqual({ human: 1, agent: 1 });
+      const json = buildWallJson("https://baseguard.xyz", store) as any;
+      expect(json.clicks).toMatchObject({ human: 1, agent: 1 });
+      expect(json.tiles[0]).toMatchObject({ clicksHuman: 1, clicksAgent: 1, blockClicksHuman: 1 });
+      const reloaded = new AgentWallStore(path);
+      expect(reloaded.clicksForTile(tile.index)).toEqual({ human: 1, agent: 1 });
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
