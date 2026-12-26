@@ -253,12 +253,19 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     });
     expect(res.status).toBe(402);
     const body = (await res.json()) as Record<string, any>;
-    expect(body.x402Version).toBe(1);
+    expect(body.x402Version).toBe(2);
+    expect(body.error).toBe("PAYMENT-SIGNATURE header is required");
+    expect(body.resource.url).toContain(PAID_ENDPOINT_PATH);
     expect(body.accepts[0].scheme).toBe("exact");
-    expect(body.accepts[0].network).toBe("base-sepolia");
-    expect(body.accepts[0].maxAmountRequired).toBe("10000");
-    expect(body.accepts[0].outputSchema.input.bodyType).toBe("json");
-    expect(body.accepts[0].outputSchema.output.properties.risk).toBeDefined();
+    expect(body.accepts[0].network).toBe("eip155:84532");
+    expect(body.accepts[0].amount).toBe("10000");
+    expect(body.accepts[0].maxAmountRequired).toBeUndefined();
+    expect(body.extensions.bazaar.info.input.bodyType).toBe("json");
+    const headerChallenge = JSON.parse(
+      Buffer.from(res.headers.get("payment-required")!, "base64").toString("utf8")
+    ) as Record<string, any>;
+    expect(headerChallenge.x402Version).toBe(body.x402Version);
+    expect(headerChallenge.accepts).toEqual(body.accepts);
   });
 
   it("completes real EIP-3009 402 -> X-PAYMENT -> 200 OK flow for both SAFE and CRITICAL tokens", async () => {

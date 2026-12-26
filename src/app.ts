@@ -7231,7 +7231,7 @@ ${entries}
       const charged = creditStore.charge(prepaidApiKey, costMicroUsd);
       if (!charged.ok) {
         res.status(402).json({
-          x402Version: 1,
+          x402Version: 2,
           error: "INSUFFICIENT_CREDITS",
           message: `API key balance ($${(charged.balanceMicroUsd / 1_000_000).toFixed(6)}) is below ${tierPriceUsd}. Top up via POST ${config.publicBaseUrl}/api/v1/credits/topup.`,
           creditsPlansUrl: `${config.publicBaseUrl}/api/v1/credits/plans`,
@@ -7280,7 +7280,7 @@ ${entries}
       if (!verification.ok) {
         res.locals.forensicFailureReason = verification.code;
         res.status(402).json({
-          x402Version: 1,
+          x402Version: 2,
           error: verification.code,
           message: verification.message,
           alternativePaymentRails: buildAlternativePaymentRails(tierPriceUsd),
@@ -8191,22 +8191,6 @@ ${entries}
           const encodedV2 = Buffer.from(JSON.stringify(v2PaymentRequired)).toString("base64");
           res.setHeader("PAYMENT-REQUIRED", encodedV2);
           res.setHeader("X-PAYMENT-REQUIRED", encodedV2);
-          const bodyAccepts = [
-            ...acceptsArr,
-            ...payAiAccepts.map((opt) => ({
-              scheme: opt.scheme,
-              network: opt.network,
-              maxAmountRequired: opt.amount,
-              amount: opt.amount,
-              resource: opt.resource,
-              description: String(first.description || ""),
-              mimeType: String(first.mimeType || "application/json"),
-              payTo: opt.payTo,
-              maxTimeoutSeconds: opt.maxTimeoutSeconds,
-              asset: opt.asset,
-              extra: opt.extra,
-            })),
-          ];
           const keylessExhausted = res.locals.keylessExhausted as KeylessQuotaResult | undefined;
           const keylessExtra = keylessExhausted
             ? buildKeylessExhaustedPayload(keylessExhausted, config.publicBaseUrl)
@@ -8214,9 +8198,7 @@ ${entries}
               ? { keylessStarterTier: buildPaidOnlyKeylessHint(config.publicBaseUrl) }
               : {};
           return originalJson({
-            ...b,
-            accepts: bodyAccepts,
-            chargeOnError: false,
+            ...v2PaymentRequired,
             ...keylessExtra,
             howToCall: {
               method: "POST",
@@ -8245,6 +8227,11 @@ ${entries}
             : {};
         return originalJson({
           ...b,
+          x402Version: 2,
+          error:
+            typeof b.error === "string" && b.error.trim() === "X-PAYMENT header is required"
+              ? "PAYMENT-SIGNATURE header is required"
+              : b.error,
           chargeOnError: false,
           ...keylessExtraFallback,
           alternativePaymentRails: buildAlternativePaymentRails(tierPriceUsd),
