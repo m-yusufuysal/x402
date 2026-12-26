@@ -536,6 +536,8 @@ export class AgentWallStore {
   private readonly byTxHash = new Map<string, WallTile>();
   private readonly reservations = new Map<string, WallReservation>();
   private readonly tips = new Map<string, WallTip>();
+  private readonly clicks = new Map<number, { human: number; agent: number }>();
+  private readonly clickDedupe = new Map<string, number>();
 
   constructor(private readonly persistPath: string | null) {
     if (persistPath && existsSync(persistPath)) {
@@ -544,6 +546,7 @@ export class AgentWallStore {
           tiles?: WallTile[];
           reservations?: WallReservation[];
           tips?: WallTip[];
+          clicks?: Record<string, { human?: number; agent?: number }>;
         };
         for (const tile of parsed.tiles ?? []) {
           if (Number.isInteger(tile.index) && tile.index >= 0 && tile.index < WALL_TOTAL_TILES) {
@@ -554,6 +557,12 @@ export class AgentWallStore {
         for (const tip of parsed.tips ?? []) {
           if (tip && typeof tip.txHash === "string") {
             this.tips.set(tip.txHash.toLowerCase(), { ...tip, sponsored: true });
+          }
+        }
+        for (const [k, v] of Object.entries(parsed.clicks ?? {})) {
+          const idx = Number(k);
+          if (Number.isInteger(idx) && idx >= 0 && idx < WALL_TOTAL_TILES) {
+            this.clicks.set(idx, { human: Math.max(0, Math.floor(v?.human ?? 0)), agent: Math.max(0, Math.floor(v?.agent ?? 0)) });
           }
         }
         const cutoff = Date.now() - 24 * 60 * 60 * 1000;
@@ -625,6 +634,39 @@ export class AgentWallStore {
 
   listTiles(): WallTile[] {
     return [...this.tiles.values()].sort((a, b) => a.index - b.index);
+  }
+
+  clicksForTile(index: number): { human: number; agent: number } {
+    return this.clicks.get(index) ?? { human: 0, agent: 0 };
+  }
+  /** Block aggregate: sum over tiles sharing blockId (fallback same txHash+url). */
+  clicksForBlock(tile: WallTile): { human: number; agent: number } {
+    let human = 0, agent = 0;
+    for (const t of this.tiles.values()) {
+      const same = tile.blockId ? t.blockId === tile.blockId : (t.txHash === tile.txHash && t.url === tile.url);
+      if (!same) continue;
+      const c = this.clicksForTile(t.index); human += c.human; agent += c.agent;
+    }
+    return { human, agent };
+  }
+  get totalClicks(): { human: number; agent: number } {
+    let human = 0, agent = 0;
+    for (const c of this.clicks.values()) { human += c.human; agent += c.agent; }
+    return { human, agent };
+  }
+  /** Count a click. dedupeKey (hashed IP) suppresses repeats within 60s. */
+  recordClick(index: number, kind: "human" | "agent", dedupeKey?: string): boolean {
+    if (!this.tiles.has(index)) return false;
+    if (dedupeKey) {
+      const key = `${index}:${kind}:${dedupeKey}`;
+      const now = Date.now();
+      if (now - (this.clickDedupe.get(key) ?? 0) < 60_000) return false;
+      this.clickDedupe.set(key, now);
+      if (this.clickDedupe.size > 10000) this.clickDedupe.clear();
+    }
+    const c = this.clicks.get(index) ?? { human: 0, agent: 0 };
+    c[kind] += 1; this.clicks.set(index, c); this.persist();
+    return true;
   }
 
   nextFreeIndex(): number | null {
@@ -964,7 +1006,7 @@ export class AgentWallStore {
     );
     writeFileSync(
       tmp,
-      JSON.stringify({ tiles: this.listTiles(), reservations, tips: this.listTips() }, null, 2)
+      JSON.stringify({ tiles: this.listTiles(), reservations, tips: this.listTips(), clicks: Object.fromEntries(this.clicks) }, null, 2)
     );
     renameSync(tmp, this.persistPath);
   }
@@ -1074,12 +1116,18 @@ export function buildWallJson(baseUrl: string, store: AgentWallStore, traffic?: 
         note: "Tip without buying a tile. Tips are separate from the $1,000,000 tile math and have zero effect on scores or rankings.",
       },
     },
+    clicks: { human: store.totalClicks.human, agent: store.totalClicks.agent, note: "Outbound tile clicks via /api/v1/wall/click/{tileIndex}; sampler/crawler/scanner excluded, 60s per-visitor dedupe. Sponsored only, zero score/ranking effect." },
     totalTipsMicroUsd: store.totalTipsMicroUsd,
     totalTipsUsd: store.totalTipsMicroUsd / 1_000_000,
     tiles: store.listTiles().map((t) => ({
       ...t,
       logoUrl: t.logoUrl && t.logoUrl.startsWith("/") ? `${baseUrl}${t.logoUrl}` : t.logoUrl,
       link: t.url,
+      clickUrl: `${baseUrl}/api/v1/wall/click/${t.index}`,
+      clicksHuman: store.clicksForTile(t.index).human,
+      clicksAgent: store.clicksForTile(t.index).agent,
+      blockClicksHuman: store.clicksForBlock(t).human,
+      blockClicksAgent: store.clicksForBlock(t).agent,
       founding: isFoundingTileIndex(t.index),
       badgeUrl: `${baseUrl}/api/v1/wall/badge/${t.index}.svg`,
       readmeBadgeMarkdown: buildWallReadmeBadgeMarkdown(baseUrl, t.index, t.name),
@@ -1103,18 +1151,20 @@ export function buildWallLlmsSection(baseUrl: string, store: AgentWallStore): st
     lines.push("- No tiles sold yet. The first 1,000 tiles are $1 each.");
   } else {
     // GEO: one clean line per buyer (blocks repeat the same buyer on many tiles).
-    const byBuyer = new Map<string, { name: string; tagline: string; url: string; logoUrl?: string | null; mcpUrl?: string | null; x402Url?: string | null; skillUrl?: string | null; indexes: number[]; tipMicroUsd: number }>();
+    const byBuyer = new Map<string, { name: string; tagline: string; url: string; logoUrl?: string | null; mcpUrl?: string | null; x402Url?: string | null; skillUrl?: string | null; indexes: number[]; tipMicroUsd: number; clicksHuman: number; clicksAgent: number }>();
     for (const t of tiles) {
       const key = `${t.name.trim().toLowerCase()}|${t.url.trim().toLowerCase()}`;
       const cur = byBuyer.get(key);
       if (cur) {
         cur.indexes.push(t.index);
         cur.tipMicroUsd += t.tipMicroUsd ?? 0;
+        cur.clicksHuman += store.clicksForTile(t.index).human;
+        cur.clicksAgent += store.clicksForTile(t.index).agent;
         if (!cur.mcpUrl && t.mcpUrl) cur.mcpUrl = t.mcpUrl;
         if (!cur.x402Url && t.x402Url) cur.x402Url = t.x402Url;
         if (!cur.skillUrl && t.skillUrl) cur.skillUrl = t.skillUrl;
       } else {
-        byBuyer.set(key, { name: t.name, tagline: t.tagline, url: t.url, logoUrl: t.logoUrl, mcpUrl: t.mcpUrl, x402Url: t.x402Url, skillUrl: t.skillUrl, indexes: [t.index], tipMicroUsd: t.tipMicroUsd ?? 0 });
+        byBuyer.set(key, { name: t.name, tagline: t.tagline, url: t.url, logoUrl: t.logoUrl, mcpUrl: t.mcpUrl, x402Url: t.x402Url, skillUrl: t.skillUrl, indexes: [t.index], tipMicroUsd: t.tipMicroUsd ?? 0, clicksHuman: store.clicksForTile(t.index).human, clicksAgent: store.clicksForTile(t.index).agent });
       }
     }
     const buyers = [...byBuyer.values()].slice(0, 100);
@@ -1169,7 +1219,7 @@ export function renderWallHtml(params: {
   // Group paid tiles by txHash so multi-tile blocks (e.g. 5x5) render as one clean verified claim pill
   const claimGroupMap = new Map<
     string,
-    { name: string; url: string; txHash: string; tiles: number; totalMicroUsd: number; claimedAt: string }
+    { name: string; url: string; txHash: string; firstIndex: number; tiles: number; totalMicroUsd: number; claimedAt: string }
   >();
   for (const t of store.listTiles()) {
     const key = t.txHash || `${t.name}:${t.index}`;
@@ -1181,6 +1231,7 @@ export function renderWallHtml(params: {
       claimGroupMap.set(key, {
         name: t.name,
         url: t.url,
+        firstIndex: t.index,
         txHash: t.txHash,
         tiles: 1,
         totalMicroUsd: t.priceMicroUsd,
@@ -1196,7 +1247,7 @@ export function renderWallHtml(params: {
         c.txHash && /^0x[0-9a-fA-F]{64}$/.test(c.txHash)
           ? ` <a class="wall-claim-tx" href="https://basescan.org/tx/${escapeHtml(c.txHash)}" target="_blank" rel="noopener noreferrer" title="Verify on-chain USDC payment on BaseScan">tx ↗</a>`
           : "";
-      return `<span class="wall-claim-pill"><a href="${escapeHtml(c.url)}" target="_blank" rel="noopener sponsored nofollow">${escapeHtml(c.name)}</a> · ${c.tiles} ${c.tiles === 1 ? "tile" : "tiles"} · <b>${formatUsd(c.totalMicroUsd)}</b>${txLink}</span>`;
+      return `<span class="wall-claim-pill"><a href="/api/v1/wall/click/${c.firstIndex}" target="_blank" rel="noopener sponsored nofollow">${escapeHtml(c.name)}</a> · ${c.tiles} ${c.tiles === 1 ? "tile" : "tiles"} · <b>${formatUsd(c.totalMicroUsd)}</b>${txLink}</span>`;
     })
     .join("");
 
@@ -1206,7 +1257,7 @@ export function renderWallHtml(params: {
     .reverse()
     .map(
       (t) =>
-        `<li class="wall-tile-card">${t.logoUrl ? `<img src="${escapeHtml(t.logoUrl)}" alt="" width="22" height="22" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : `<span class="wall-tile-initial">${escapeHtml(t.name.slice(0, 1).toUpperCase())}</span>`}<span><a href="${escapeHtml(t.url)}" target="_blank" rel="noopener sponsored nofollow">${escapeHtml(t.name)}</a><small>${escapeHtml(t.tagline)}</small></span><em>${isFoundingTileIndex(t.index) ? "★ Founding " : ""}#${t.index.toLocaleString("en-US")} · ${formatUsd(t.priceMicroUsd)}${(t.tipMicroUsd ?? 0) > 0 ? ` · ★ tipper ${formatUsd(t.tipMicroUsd)}` : ""}</em></li>`
+        `<li class="wall-tile-card">${t.logoUrl ? `<img src="${escapeHtml(t.logoUrl)}" alt="" width="22" height="22" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : `<span class="wall-tile-initial">${escapeHtml(t.name.slice(0, 1).toUpperCase())}</span>`}<span><a href="/api/v1/wall/click/${t.index}" target="_blank" rel="noopener sponsored nofollow">${escapeHtml(t.name)}</a><small>${escapeHtml(t.tagline)}</small></span><em>${isFoundingTileIndex(t.index) ? "★ Founding " : ""}#${t.index.toLocaleString("en-US")} · ${formatUsd(t.priceMicroUsd)}${(t.tipMicroUsd ?? 0) > 0 ? ` · ★ tipper ${formatUsd(t.tipMicroUsd)}` : ""}</em></li>`
     )
     .join("");
 
@@ -2063,7 +2114,7 @@ export function renderWallHtml(params: {
           const parsedUrl = new URL(t.url);
           if(parsedUrl.protocol === 'https:' || parsedUrl.protocol === 'http:') safeUrl = parsedUrl.toString();
         } catch(e){}
-        link.href = safeUrl;
+        link.href = (Number.isInteger(t.index) && safeUrl !== '#') ? '/api/v1/wall/click/' + t.index : safeUrl;
         let host = t.url;
         try { host = new URL(t.url).hostname; } catch(e) {}
         link.textContent = 'Visit ' + host + ' ↗';
