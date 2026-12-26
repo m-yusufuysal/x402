@@ -3885,7 +3885,6 @@ export function buildWellKnownX402(config: AppConfig) {
   });
 
   return {
-    version: 1,
     protocol: "x402",
     x402Version: 2,
     chargeOnError: false,
