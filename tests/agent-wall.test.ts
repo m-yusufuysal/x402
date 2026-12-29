@@ -940,3 +940,47 @@ describe("Agent Wall click tracking", () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });
+
+describe("Sipiteno barter block", () => {
+  it("places 5x5 beside Craig's reserved centre without inflating sales, expires 2027-01-06", () => {
+    const dir = mkdtempSync(join(tmpdir(), "wall-barter-"));
+    const path = join(dir, "wall.json");
+    try {
+      const store = new AgentWallStore(path);
+      store.seedVerifiedOnchainClaims();
+      store.seedSipitenoBarterBlock(Date.parse("2026-12-29T12:00:00Z"));
+      store.seedSipitenoBarterBlock(Date.parse("2026-12-29T12:00:00Z")); // idempotent
+      const barter = store.listTiles().filter((t) => t.barter);
+      expect(barter).toHaveLength(25);
+      expect(barter[0]).toMatchObject({
+        name: "Sponsored - Sipiteno",
+        url: "https://sipiteno.com",
+        logoUrl: "/wall-logos/sipiteno.png",
+        priceMicroUsd: 0,
+        blockRect: { x: 116, y: 197, w: 5, h: 5 },
+        expiresAt: "2027-01-06T00:00:00.000Z",
+      });
+      // Craig's reserved central block {x:122,y:197,w:5,h:5} untouched.
+      const craig = new Set(wallBlockTileIndexes({ x: 122, y: 197, w: 5, h: 5 }));
+      expect(barter.some((t) => craig.has(t.index))).toBe(false);
+      // Sales counter and collected stay at Laso's 25 tiles / $25.
+      expect(store.soldCount).toBe(25);
+      expect(store.barterCount).toBe(25);
+      expect(store.occupiedCount).toBe(50);
+      expect(store.collectedMicroUsd).toBe(25_000_000);
+      expect(store.committedCount).toBe(25);
+      const json = buildWallJson("https://baseguard.xyz", store) as any;
+      expect(json).toMatchObject({ soldTiles: 25, barterTiles: 25, occupiedTiles: 50, collectedUsd: 25 });
+      expect(json.tiles.find((t: any) => t.barter).logoUrl).toBe("https://baseguard.xyz/wall-logos/sipiteno.png");
+      // Persisted + reloaded, then auto-removed at expiry.
+      const reloaded = new AgentWallStore(path);
+      expect(reloaded.barterCount).toBe(25);
+      expect(reloaded.purgeExpiredBarterTiles(Date.parse("2027-01-06T00:00:00Z"))).toBe(25);
+      expect(reloaded.listTiles()).toHaveLength(25);
+      // Seeding after expiry places nothing.
+      const late = new AgentWallStore(null);
+      late.seedSipitenoBarterBlock(Date.parse("2027-01-07T00:00:00Z"));
+      expect(late.listTiles()).toHaveLength(0);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
