@@ -3,7 +3,7 @@
  *
  * On platforms without a persistent disk (e.g. Render Free), container restarts
  * wipe `/data` (agent-wall.json, spotlight.json, baseguard-payment-ledger.sqlite,
- * canary-watches.json, webhooks.json).
+ * canary-watches.json, webhooks.json, visitor-analytics-rollup.json).
  *
  * When BASEGUARD_STATE_SYNC_URL and BASEGUARD_STATE_SYNC_TOKEN are configured:
  *  - `pullRemoteState(dataDir)` runs BEFORE `createApp()` opens stores so paid
@@ -21,6 +21,9 @@ import { join } from "node:path";
 
 export const SYNCED_STATE_FILES = [
   "agent-wall.json",
+  // Compact analytics rollup (NOT the raw visitor-analytics.jsonl, which is
+  // too large for KV): without this every deploy/restart reset traffic7d.
+  "visitor-analytics-rollup.json",
   "spotlight.json",
   "baseguard-payment-ledger.sqlite",
   "canary-watches.json",

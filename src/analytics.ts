@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { appendFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 
 /**
  * First-party, privacy-conscious visitor analytics.
@@ -277,15 +277,47 @@ export interface PublicWallReachStats {
 const MAX_RAW_EVENTS = 200_000;
 const RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 
+/**
+ * Compact 10-minute rollup buckets for public reach counts. The raw event
+ * JSONL is far too large to sync to Cloudflare KV on ephemeral hosts, so
+ * `visitor-analytics-rollup.json` (a few hundred KB) is the file state-sync
+ * persists across deploys/restarts; without it every restart reset the
+ * public traffic7d counter to the decaying migration baseline only.
+ */
+export const ANALYTICS_ROLLUP_FILE = "visitor-analytics-rollup.json";
+const ROLLUP_BUCKET_MS = 10 * 60 * 1000;
+const ROLLUP_RETENTION_MS = 31 * 24 * 60 * 60 * 1000;
+
+interface RollupBucket {
+  a: number; // agent/MCP requests
+  h: number; // human visits
+  d: number; // discovery reads
+  s: number; // samplers excluded
+  src: Partial<Record<TrafficSource, number>>;
+}
+
+function emptyBucket(): RollupBucket {
+  return { a: 0, h: 0, d: 0, s: 0, src: {} };
+}
+
 export class AnalyticsStore {
   private events: AnalyticsEvent[] = [];
   private buffer: AnalyticsEvent[] = [];
   private flushTimer: NodeJS.Timeout | null = null;
   private readonly filePath: string | null;
+  private readonly rollupPath: string | null;
   private readonly salt: string;
+  private buckets = new Map<number, RollupBucket>();
+  private rollupTimer: NodeJS.Timeout | null = null;
 
-  constructor(filePath: string | null, salt: string) {
+  constructor(filePath: string | null, salt: string, rollupPath?: string | null) {
     this.filePath = filePath;
+    this.rollupPath =
+      rollupPath !== undefined
+        ? rollupPath
+        : filePath
+          ? join(dirname(filePath), ANALYTICS_ROLLUP_FILE)
+          : null;
     this.salt = salt;
     this.load();
   }
@@ -299,7 +331,11 @@ export class AnalyticsStore {
   }
 
   private load(): void {
-    if (!this.filePath || !existsSync(this.filePath)) return;
+    if (!this.filePath || !existsSync(this.filePath)) {
+      // Raw JSONL wiped (ephemeral restart): rollup may still be restored.
+      this.loadRollup();
+      return;
+    }
     try {
       const cutoff = Date.now() - RETENTION_MS;
       const lines = readFileSync(this.filePath, "utf8").split("\n");
@@ -320,9 +356,103 @@ export class AnalyticsStore {
     } catch {
       // analytics must never break boot
     }
+    this.loadRollup();
+  }
+
+  private loadRollup(): void {
+    if (this.rollupPath && existsSync(this.rollupPath)) {
+      try {
+        const parsed = JSON.parse(readFileSync(this.rollupPath, "utf8")) as {
+          buckets?: Record<string, RollupBucket>;
+        };
+        const cutoff = Date.now() - ROLLUP_RETENTION_MS;
+        for (const [k, v] of Object.entries(parsed.buckets || {})) {
+          const ts = Number(k);
+          if (!Number.isFinite(ts) || ts < cutoff || !v) continue;
+          this.buckets.set(ts, {
+            a: v.a || 0,
+            h: v.h || 0,
+            d: v.d || 0,
+            s: v.s || 0,
+            src: v.src || {},
+          });
+        }
+        if (this.buckets.size > 0) return;
+      } catch {
+        // fall through to rebuild from raw events
+      }
+    }
+    // No usable rollup (first upgrade / local dev): rebuild from raw events
+    // still on disk so counts are not lost where the JSONL survived.
+    if (this.events.length > 0) {
+      for (const ev of this.events) this.addToBucket(ev);
+      this.scheduleRollupPersist(0);
+    }
+  }
+
+  private addToBucket(e: AnalyticsEvent): void {
+    if (e.selfTest) return;
+    const ts = Date.parse(e.ts);
+    if (!Number.isFinite(ts)) return;
+    const key = Math.floor(ts / ROLLUP_BUCKET_MS) * ROLLUP_BUCKET_MS;
+    let b = this.buckets.get(key);
+    if (!b) {
+      b = emptyBucket();
+      this.buckets.set(key, b);
+    }
+    if (e.visitorClass === "sampler_monitor" || e.visitorClass === "security_scanner") {
+      b.s += 1;
+      return;
+    }
+    if (e.visitorClass === "human_candidate") {
+      b.h += 1;
+      const src = trafficSourceOf(e);
+      b.src[src] = (b.src[src] || 0) + 1;
+    } else if (
+      e.visitorClass === "agent_api" ||
+      e.eventType === "mcp_call" ||
+      e.eventType === "api_paid_call"
+    ) {
+      b.a += 1;
+      b.src.agent_mcp = (b.src.agent_mcp || 0) + 1;
+    }
+    if (e.path === "/api/v1/wall.json" || e.path === "/llms.txt" || e.path === "/wall") {
+      b.d += 1;
+    }
+  }
+
+  private scheduleRollupPersist(delayMs = 2000): void {
+    if (!this.rollupPath || this.rollupTimer) return;
+    this.rollupTimer = setTimeout(() => {
+      this.rollupTimer = null;
+      void this.persistRollup();
+    }, delayMs);
+    this.rollupTimer.unref?.();
+  }
+
+  async persistRollup(): Promise<void> {
+    if (!this.rollupPath) return;
+    try {
+      const cutoff = Date.now() - ROLLUP_RETENTION_MS;
+      for (const k of [...this.buckets.keys()]) {
+        if (k < cutoff) this.buckets.delete(k);
+      }
+      await mkdir(dirname(this.rollupPath), { recursive: true });
+      const tmp = `${this.rollupPath}.tmp`;
+      await writeFile(
+        tmp,
+        JSON.stringify({ v: 1, buckets: Object.fromEntries(this.buckets) }),
+        "utf8"
+      );
+      await rename(tmp, this.rollupPath);
+    } catch {
+      // best-effort, never fail requests
+    }
   }
 
   record(ev: AnalyticsEvent): void {
+    this.addToBucket(ev);
+    this.scheduleRollupPersist();
     this.events.push(ev);
     if (this.events.length > MAX_RAW_EVENTS) {
       this.events.splice(0, this.events.length - MAX_RAW_EVENTS);
@@ -403,31 +533,13 @@ export class AnalyticsStore {
     let discoveryReads = 0;
     let samplersExcluded = 0;
     const sources = Object.fromEntries(TRAFFIC_SOURCES.map((s) => [s, 0])) as Record<TrafficSource, number>;
-    for (const e of this.events) {
-      if (e.selfTest) continue;
-      if (Date.parse(e.ts) < cutoff) continue;
-      if (e.visitorClass === "sampler_monitor" || e.visitorClass === "security_scanner") {
-        samplersExcluded += 1;
-        continue;
-      }
-      if (e.visitorClass === "human_candidate") {
-        humanVisits += 1;
-        sources[trafficSourceOf(e)] += 1;
-      } else if (
-        e.visitorClass === "agent_api" ||
-        e.eventType === "mcp_call" ||
-        e.eventType === "api_paid_call"
-      ) {
-        agentAndMcpRequests += 1;
-        sources.agent_mcp += 1;
-      }
-      if (
-        e.path === "/api/v1/wall.json" ||
-        e.path === "/llms.txt" ||
-        e.path === "/wall"
-      ) {
-        discoveryReads += 1;
-      }
+    for (const [key, b] of this.buckets) {
+      if (key + ROLLUP_BUCKET_MS <= cutoff || key > now) continue;
+      agentAndMcpRequests += b.a;
+      humanVisits += b.h;
+      discoveryReads += b.d;
+      samplersExcluded += b.s;
+      for (const src of TRAFFIC_SOURCES) sources[src] += b.src[src] || 0;
     }
     if (this.migrationBaseline) {
       const elapsed = Math.max(0, now - this.migrationBaseline.capturedAtMs);
@@ -446,7 +558,7 @@ export class AnalyticsStore {
       discoveryReads,
       samplersExcluded,
       sources,
-      note: "First-party aggregate counts; self-tests and uptime/registry samplers excluded. sources: human visits by UTM/referrer (mail/x/instagram/tiktok/youtube/reddit/product_hunt/search/direct/other) plus agent_mcp requests; pre-attribution baseline traffic is not split by source.",
+      note: "First-party aggregate counts from persisted 10-minute rollup buckets (survive deploys/restarts); self-tests and uptime/registry samplers excluded. sources: human visits by UTM/referrer (mail/x/instagram/tiktok/youtube/reddit/product_hunt/search/direct/other) plus agent_mcp requests; pre-attribution baseline traffic is not split by source.",
     };
   }
 
