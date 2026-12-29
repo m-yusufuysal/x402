@@ -68,6 +68,7 @@ import {
   normalizeEvmChain,
 } from "./evm-chains.js";
 import { RAVEN_LOGO_PNG } from "./logo-data.js";
+import { SIPITENO_LOGO_PNG } from "./sipiteno-logo-data.js";
 import { assertPinnedPayTo, resolveSolanaPayTo, resolveTronPayTo } from "./payto-pin.js";
 import { bazaarMetaForPath } from "./bazaar-metadata.js";
 import { renderAuditMcpHtml, renderBrandWatchHtml, renderTelegramHtml, renderXHtml } from "./growth-pages.js";
@@ -1105,6 +1106,7 @@ export function createApp(options: CreateAppOptions): {
   );
   if (process.env.VITEST !== "true") {
     agentWallStore.seedVerifiedOnchainClaims();
+    agentWallStore.seedSipitenoBarterBlock();
   }
   const wallLogoStore = new WallLogoStore(join(dataDir, "wall-logos"));
   const spotlightStore = new SpotlightStore(
@@ -4032,6 +4034,15 @@ ${entries}
         traffic: analyticsStore.publicWallReach(7),
       })
     );
+  });
+
+  // Sipiteno barter logo (embedded; the block itself expires 2027-01-06).
+  app.get("/wall-logos/sipiteno.png", (_req: Request, res: Response) => {
+    res.setHeader("Content-Type", "image/png");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    res.send(SIPITENO_LOGO_PNG);
   });
 
   app.get("/wall-logos/:file", (req: Request, res: Response) => {

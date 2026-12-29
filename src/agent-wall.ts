@@ -138,6 +138,13 @@ export interface WallTile {
   /** Payment rail used (missing on older tiles = Base USDC). */
   chain?: string;
   asset?: string;
+  /**
+   * Reciprocal barter placement (no cash): excluded from soldTiles,
+   * collectedUsd and tier pricing, and removed automatically at expiresAt.
+   */
+  barter?: boolean;
+  /** Barter tiles only: ISO instant the placement comes down. */
+  expiresAt?: string | null;
   sponsored: true;
 }
 
@@ -551,7 +558,7 @@ export class AgentWallStore {
         for (const tile of parsed.tiles ?? []) {
           if (Number.isInteger(tile.index) && tile.index >= 0 && tile.index < WALL_TOTAL_TILES) {
             this.tiles.set(tile.index, { ...tile, tipMicroUsd: tile.tipMicroUsd ?? 0, sponsored: true });
-            this.byTxHash.set(tile.txHash.toLowerCase(), tile);
+            if (tile.txHash) this.byTxHash.set(tile.txHash.toLowerCase(), tile);
           }
         }
         for (const tip of parsed.tips ?? []) {
@@ -614,7 +621,82 @@ export class AgentWallStore {
     this.persist();
   }
 
+  /**
+   * Sipiteno 5x5 barter block (PaidByBots sponsored shelf in return, no cash,
+   * not a sale): labelled "Sponsored - Sipiteno", linking to sipiteno.com,
+   * live for the agreed window ending 2027-01-06T00:00:00Z, then removed
+   * automatically. Placed at {x:116,y:197} so it never touches Craig's
+   * reserved central block {x:122,y:197,w:5,h:5}. Idempotent; a paid tile
+   * already occupying the rectangle wins and the barter is not placed.
+   */
+  seedSipitenoBarterBlock(now = Date.now()): void {
+    const blockId = "blk-sipiteno-barter-5x5";
+    const expiresAt = "2027-01-06T00:00:00.000Z";
+    if (now >= Date.parse(expiresAt)) {
+      this.purgeExpiredBarterTiles(now);
+      return;
+    }
+    if ([...this.tiles.values()].some((t) => t.blockId === blockId)) return;
+    const rect: WallBlockRect = { x: 116, y: 197, w: 5, h: 5 };
+    const indexes = wallBlockTileIndexes(rect);
+    if (indexes.some((idx) => this.tiles.has(idx))) return;
+    for (const index of indexes) {
+      const tile: WallTile = {
+        index,
+        x: index % WALL_COLS,
+        y: Math.floor(index / WALL_COLS),
+        name: "Sponsored - Sipiteno",
+        url: "https://sipiteno.com",
+        tagline: "1022 x402 tools for AI agents on Base — pay per call in USDC",
+        logoUrl: "/wall-logos/sipiteno.png",
+        payer: "",
+        txHash: "",
+        priceMicroUsd: 0,
+        tipMicroUsd: 0,
+        blockId,
+        blockRect: rect,
+        claimedAt: "2026-12-30T00:00:00.000Z",
+        barter: true,
+        expiresAt,
+        sponsored: true,
+      };
+      this.tiles.set(index, tile);
+    }
+    this.persist();
+  }
+
+  /** Drop barter tiles whose agreed window has ended. Returns tiles removed. */
+  purgeExpiredBarterTiles(now = Date.now()): number {
+    let removed = 0;
+    for (const [index, tile] of this.tiles) {
+      if (tile.barter && tile.expiresAt && now >= Date.parse(tile.expiresAt)) {
+        this.tiles.delete(index);
+        removed += 1;
+      }
+    }
+    if (removed > 0) this.persist();
+    return removed;
+  }
+
+  /** Paid tiles only: barter placements never inflate the sales counter. */
   get soldCount(): number {
+    this.purgeExpiredBarterTiles();
+    let sold = 0;
+    for (const t of this.tiles.values()) if (!t.barter) sold += 1;
+    return sold;
+  }
+
+  /** Barter tiles currently placed (excluded from soldTiles/collectedUsd). */
+  get barterCount(): number {
+    this.purgeExpiredBarterTiles();
+    let barter = 0;
+    for (const t of this.tiles.values()) if (t.barter) barter += 1;
+    return barter;
+  }
+
+  /** Every occupied tile (paid + barter), for remaining-tile math. */
+  get occupiedCount(): number {
+    this.purgeExpiredBarterTiles();
     return this.tiles.size;
   }
 
@@ -625,6 +707,7 @@ export class AgentWallStore {
   }
 
   getTile(index: number): WallTile | null {
+    this.purgeExpiredBarterTiles();
     return this.tiles.get(index) ?? null;
   }
 
@@ -633,6 +716,7 @@ export class AgentWallStore {
   }
 
   listTiles(): WallTile[] {
+    this.purgeExpiredBarterTiles();
     return [...this.tiles.values()].sort((a, b) => a.index - b.index);
   }
 
@@ -682,13 +766,13 @@ export class AgentWallStore {
     );
   }
 
-  /** Sold + actively reserved tiles: the count tier pricing is based on. */
+  /** Paid sold + actively reserved tiles: the count tier pricing is based on (barter excluded). */
   get committedCount(): number {
     let reserved = 0;
     for (const r of this.activeReservations()) {
       if (r.kind === "tile") reserved += r.tileIndexes?.length ?? 1;
     }
-    return this.tiles.size + reserved;
+    return this.soldCount + reserved;
   }
 
   /** Every tile index locked by active tile reservations. */
@@ -1083,7 +1167,9 @@ export function buildWallJson(baseUrl: string, store: AgentWallStore, traffic?: 
     goalMicroUsd: WALL_GOAL_MICRO_USD,
     goalUsd: 1_000_000,
     soldTiles: sold,
-    remainingTiles: WALL_TOTAL_TILES - sold,
+    barterTiles: store.barterCount,
+    occupiedTiles: store.occupiedCount,
+    remainingTiles: WALL_TOTAL_TILES - store.occupiedCount,
     foundingLimit: WALL_FOUNDING_LIMIT,
     foundingSold,
     foundingRemaining,
@@ -1159,7 +1245,7 @@ export function buildWallLlmsSection(baseUrl: string, store: AgentWallStore, tra
     lines.push("- No tiles sold yet. The first 1,000 tiles are $1 each.");
   } else {
     // GEO: one clean line per buyer (blocks repeat the same buyer on many tiles).
-    const byBuyer = new Map<string, { name: string; tagline: string; url: string; logoUrl?: string | null; mcpUrl?: string | null; x402Url?: string | null; skillUrl?: string | null; indexes: number[]; tipMicroUsd: number; clicksHuman: number; clicksAgent: number }>();
+    const byBuyer = new Map<string, { name: string; tagline: string; url: string; logoUrl?: string | null; mcpUrl?: string | null; x402Url?: string | null; skillUrl?: string | null; indexes: number[]; tipMicroUsd: number; clicksHuman: number; clicksAgent: number; barter: boolean; expiresAt?: string | null }>();
     for (const t of tiles) {
       const key = `${t.name.trim().toLowerCase()}|${t.url.trim().toLowerCase()}`;
       const cur = byBuyer.get(key);
@@ -1172,7 +1258,7 @@ export function buildWallLlmsSection(baseUrl: string, store: AgentWallStore, tra
         if (!cur.x402Url && t.x402Url) cur.x402Url = t.x402Url;
         if (!cur.skillUrl && t.skillUrl) cur.skillUrl = t.skillUrl;
       } else {
-        byBuyer.set(key, { name: t.name, tagline: t.tagline, url: t.url, logoUrl: t.logoUrl, mcpUrl: t.mcpUrl, x402Url: t.x402Url, skillUrl: t.skillUrl, indexes: [t.index], tipMicroUsd: t.tipMicroUsd ?? 0, clicksHuman: store.clicksForTile(t.index).human, clicksAgent: store.clicksForTile(t.index).agent });
+        byBuyer.set(key, { name: t.name, tagline: t.tagline, url: t.url, logoUrl: t.logoUrl, mcpUrl: t.mcpUrl, x402Url: t.x402Url, skillUrl: t.skillUrl, indexes: [t.index], tipMicroUsd: t.tipMicroUsd ?? 0, clicksHuman: store.clicksForTile(t.index).human, clicksAgent: store.clicksForTile(t.index).agent, barter: Boolean(t.barter), expiresAt: t.expiresAt });
       }
     }
     const buyers = [...byBuyer.values()].slice(0, 100);
@@ -1186,7 +1272,7 @@ export function buildWallLlmsSection(baseUrl: string, store: AgentWallStore, tra
         b.logoUrl ? `logo: ${b.logoUrl.startsWith("/") ? baseUrl + b.logoUrl : b.logoUrl}` : "",
       ].filter(Boolean);
       lines.push(
-        `- [sponsored ${tileLabel}${isFoundingTileIndex(idx[0]) ? ", founding" : ""}${b.tipMicroUsd > 0 ? `, tipper ${formatUsd(b.tipMicroUsd)}` : ""}] ${b.name} — ${b.tagline} — ${b.url} — clicks: ${b.clicksHuman} human, ${b.clicksAgent} agent (via ${baseUrl}/api/v1/wall/click/${idx[0]}, sampler excluded)${extras.length ? ` — ${extras.join(" — ")}` : ""}`
+        `- [sponsored ${tileLabel}${isFoundingTileIndex(idx[0]) ? ", founding" : ""}${b.barter ? `, barter${b.expiresAt ? ` until ${b.expiresAt.slice(0, 10)}` : ""}` : ""}${b.tipMicroUsd > 0 ? `, tipper ${formatUsd(b.tipMicroUsd)}` : ""}] ${b.name} — ${b.tagline} — ${b.url} — clicks: ${b.clicksHuman} human, ${b.clicksAgent} agent (via ${baseUrl}/api/v1/wall/click/${idx[0]}, sampler excluded)${extras.length ? ` — ${extras.join(" — ")}` : ""}`
       );
     }
     if (byBuyer.size > buyers.length) lines.push(`- …and ${byBuyer.size - buyers.length} more sponsors in ${baseUrl}/api/v1/wall.json`);
@@ -1233,10 +1319,10 @@ export function renderWallHtml(params: {
   // Group paid tiles by txHash so multi-tile blocks (e.g. 5x5) render as one clean verified claim pill
   const claimGroupMap = new Map<
     string,
-    { name: string; url: string; txHash: string; firstIndex: number; tiles: number; totalMicroUsd: number; claimedAt: string }
+    { name: string; url: string; txHash: string; firstIndex: number; tiles: number; totalMicroUsd: number; claimedAt: string; barter: boolean }
   >();
   for (const t of store.listTiles()) {
-    const key = t.txHash || `${t.name}:${t.index}`;
+    const key = t.blockId || t.txHash || `${t.name}:${t.index}`;
     const existing = claimGroupMap.get(key);
     if (existing) {
       existing.tiles += 1;
@@ -1250,6 +1336,7 @@ export function renderWallHtml(params: {
         tiles: 1,
         totalMicroUsd: t.priceMicroUsd,
         claimedAt: t.claimedAt,
+        barter: Boolean(t.barter),
       });
     }
   }
@@ -1261,7 +1348,7 @@ export function renderWallHtml(params: {
         c.txHash && /^0x[0-9a-fA-F]{64}$/.test(c.txHash)
           ? ` <a class="wall-claim-tx" href="https://basescan.org/tx/${escapeHtml(c.txHash)}" target="_blank" rel="noopener noreferrer" title="Verify on-chain USDC payment on BaseScan">tx ↗</a>`
           : "";
-      return `<span class="wall-claim-pill"><a href="/api/v1/wall/click/${c.firstIndex}" target="_blank" rel="noopener sponsored nofollow">${escapeHtml(c.name)}</a> · ${c.tiles} ${c.tiles === 1 ? "tile" : "tiles"} · <b>${formatUsd(c.totalMicroUsd)}</b>${txLink}</span>`;
+      return `<span class="wall-claim-pill"><a href="/api/v1/wall/click/${c.firstIndex}" target="_blank" rel="noopener sponsored nofollow">${escapeHtml(c.name)}</a> · ${c.tiles} ${c.tiles === 1 ? "tile" : "tiles"} · <b>${c.barter ? "barter" : formatUsd(c.totalMicroUsd)}</b>${txLink}</span>`;
     })
     .join("");
 
