@@ -14,6 +14,7 @@ import {
   WallLogoStore,
   buildWallJson,
   parseWallLogoUpload,
+  renderWallHtml,
   validateWallClaimInput,
   wallBlockPricesMicroUsd,
   wallBlockTileIndexes,
@@ -931,6 +932,11 @@ describe("Agent Wall click tracking", () => {
       expect(json.tiles[0]).toMatchObject({ clicksHuman: 1, clicksAgent: 1, blockClicksHuman: 1 });
       const reloaded = new AgentWallStore(path);
       expect(reloaded.clicksForTile(tile.index)).toEqual({ human: 1, agent: 1 });
+      const html = renderWallHtml({ baseUrl: "https://baseguard.xyz", network: "base", payTo: "0xaE4B6B1CbDAe767D27d2C5D906FF578f60b584D5", usdcAddress: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", store });
+      expect(html).toContain("human clicks");
+      expect(html).toContain("agent clicks since Dec 27");
+      expect(html).toContain('"blockClicksHuman":1');
+      expect(html).toContain(".wall-preview-actions{display:grid;grid-template-columns:1fr 1fr");
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

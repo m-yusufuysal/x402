@@ -1199,7 +1199,13 @@ export function renderWallHtml(params: {
   const sold = store.soldCount;
   const collected = store.collectedMicroUsd;
   const nextPrice = wallPriceMicroUsdForSoldCount(store.committedCount);
-  const tilesJson = JSON.stringify(store.listTiles()).replace(/</g, "\\u003c");
+  const tilesJson = JSON.stringify(store.listTiles().map((t) => ({
+    ...t,
+    clicksHuman: store.clicksForTile(t.index).human,
+    clicksAgent: store.clicksForTile(t.index).agent,
+    blockClicksHuman: store.clicksForBlock(t).human,
+    blockClicksAgent: store.clicksForBlock(t).agent,
+  }))).replace(/</g, "\\u003c");
   const wallRailsJson = JSON.stringify(
     buildWallPaymentRails(params.payTo, (params.tronPayTo ?? "").trim() || PINNED_TRON_PAY_TO)
   ).replace(/</g, "\\u003c");
@@ -1335,6 +1341,7 @@ export function renderWallHtml(params: {
       .wall-rail-hint{display:block;margin-top:4px;font-size:.71rem;color:var(--muted-sage);font-weight:400;line-height:1.35}
       .wall-preview-tx{display:block;margin-top:10px;font-family:var(--font-mono);font-size:.74rem;color:var(--caramel-gold);text-decoration:underline;text-underline-offset:2px}
       .wall-hovertip .wt-tx{display:block;color:var(--caramel-gold);font-size:.7rem;margin-top:3px}
+      .wall-hovertip .wt-clicks{display:block;color:var(--matrix-glow);font-size:.72rem;font-family:ui-monospace,monospace;margin-top:3px}
       .wall-rail-label{display:flex;flex-direction:column;gap:5px;margin:0;font-size:.7rem;color:var(--muted-sage);font-family:var(--font-mono);letter-spacing:.1em;text-transform:uppercase}
       .wall-rail{-webkit-appearance:none;appearance:none;display:block;width:100%;box-sizing:border-box;margin:0;background-color:#051911;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%2300ff9d' d='M2.5 4.5 6 8l3.5-3.5z'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 11px center;background-size:12px 12px;color:#eafff5;border:1px solid rgba(0,255,157,.34);border-radius:10px;padding:9px 32px 9px 11px;font-family:system-ui,-apple-system,sans-serif;font-size:.84rem;font-weight:600;line-height:1.3;cursor:pointer;outline:none;transition:border-color .15s,box-shadow .15s}
       .wall-rail:focus{border-color:var(--matrix-glow);box-shadow:0 0 0 3px rgba(0,255,157,.14)}
@@ -1400,8 +1407,8 @@ export function renderWallHtml(params: {
       .wall-preview p{margin:4px 0 0;color:var(--mint-cream);font-size:.9rem}
       .wall-preview .wall-preview-meta{font-family:var(--font-mono);font-size:.68rem;letter-spacing:.1em;text-transform:uppercase;color:var(--caramel-gold);margin-top:6px}
       .wall-preview-actions{display:flex;gap:8px;margin-top:12px}
-      .wall-preview-actions a{flex:1;text-align:center;background:linear-gradient(135deg,#00ff9d,#00a862);color:#03110b;font-weight:800;border-radius:10px;padding:11px 12px;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-      .wall-preview-actions button{appearance:none;border:1px solid var(--border);background:transparent;color:var(--mint-cream);border-radius:10px;padding:11px 14px;cursor:pointer;font-weight:700}
+      .wall-preview-actions a{flex:1;min-width:0;box-sizing:border-box;text-align:center;background:linear-gradient(135deg,#00ff9d,#00a862);color:#03110b;font-weight:800;border-radius:10px;padding:11px 12px;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .wall-preview-actions button{appearance:none;min-width:0;box-sizing:border-box;border:1px solid var(--border);background:transparent;color:var(--mint-cream);border-radius:10px;padding:11px 14px;cursor:pointer;font-weight:700}
       .wall-filepick{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
       .wall-filebtn{display:inline-flex;align-items:center;gap:8px;appearance:none;border:1px solid var(--border-strong);background:rgba(0,255,157,.1);color:var(--matrix-glow);border-radius:10px;padding:11px 16px;font-weight:700;cursor:pointer;font-size:.92rem}
       .wall-filebtn:hover{background:rgba(0,255,157,.18)}
@@ -1481,6 +1488,19 @@ export function renderWallHtml(params: {
         .wall-workspace{grid-template-columns:1fr}
         .wall-claim{position:static}
         .wall-scroll{max-height:420px!important}
+      }
+      @media(max-width:640px){
+        .wall-preview{left:8px;right:8px;bottom:8px;max-width:none;max-height:58vh;overflow-y:auto;padding:12px;border-radius:12px;box-sizing:border-box}
+        .wall-preview-head{gap:10px;align-items:flex-start}
+        .wall-preview img{width:40px;height:40px;border-radius:8px}
+        .wall-preview h3{font-size:.95rem}
+        .wall-preview p{font-size:.82rem;line-height:1.35;overflow-wrap:anywhere}
+        .wall-preview .wall-preview-meta{font-size:.62rem;line-height:1.5;overflow-wrap:anywhere}
+        .wall-preview-tx{font-size:.7rem;margin-top:8px;overflow-wrap:anywhere}
+        .wall-preview-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+        .wall-preview-actions #previewLink{grid-column:1/-1}
+        .wall-preview-actions a,.wall-preview-actions button{width:100%;min-width:0;padding:10px 8px;font-size:.8rem;line-height:1.2;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+        .wall-hovertip{max-width:min(250px,calc(100vw - 24px))}
       }
     </style>
 
@@ -2094,6 +2114,12 @@ export function renderWallHtml(params: {
         return {x, y, w: size, h: size};
       }
 
+      function clicksLabel(t){
+        if(!t || t.isShowcase) return '';
+        const human = Number.isFinite(t.blockClicksHuman) ? t.blockClicksHuman : (t.clicksHuman || 0);
+        const agent = Number.isFinite(t.blockClicksAgent) ? t.blockClicksAgent : (t.clicksAgent || 0);
+        return human.toLocaleString() + ' human clicks · ' + agent.toLocaleString() + ' agent clicks since Dec 27';
+      }
       // Brand preview card: see where a tile leads before visiting.
       const preview = document.getElementById('tilePreview');
       function showPreview(t){
@@ -2104,7 +2130,7 @@ export function renderWallHtml(params: {
           ? 'Founder showcase · 20×20 preview (not counted in $1M sales)'
           : ((isFounding ? '★ Founding 100 · ' : '') + 'Sponsored tile #' + t.index.toLocaleString() +
             (t.blockRect ? ' · ' + t.blockRect.w + '×' + t.blockRect.h + ' block' : '') +
-            ((t.tipMicroUsd||0) > 0 ? ' · ★ tipper' : ''));
+            ((t.tipMicroUsd||0) > 0 ? ' · ★ tipper' : '') + ' · ' + clicksLabel(t));
         const img = document.getElementById('previewLogo');
         if(t.logoUrl){ img.src = t.logoUrl; img.style.display = 'block'; }
         else img.style.display = 'none';
@@ -2224,6 +2250,12 @@ export function renderWallHtml(params: {
         const urlEl = document.createElement('span'); urlEl.className = 'wt-url'; urlEl.textContent = tile.url;
         const tagEl = document.createElement('span'); tagEl.className = 'wt-tag'; tagEl.textContent = tile.tagline;
         box.appendChild(nameEl); box.appendChild(urlEl); box.appendChild(tagEl);
+        const clicksText = clicksLabel(tile);
+        if(clicksText){
+          const clicksEl = document.createElement('span'); clicksEl.className = 'wt-clicks';
+          clicksEl.textContent = clicksText;
+          box.appendChild(clicksEl);
+        }
         const proof = tileTxProof(tile);
         if(proof){
           const txEl = document.createElement('span'); txEl.className = 'wt-tx';
