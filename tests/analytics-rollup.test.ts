@@ -68,4 +68,30 @@ describe("analytics rollup persistence", () => {
     expect(reach.sources.agent_mcp).toBe(1);
     expect(reach.discoveryReads).toBe(2); // two human /wall views
   });
+
+  it("historical baseline is labeled, decaying, and sources stay separate", () => {
+    const dir = mkdtempSync(join(tmpdir(), "bg-hist-"));
+    dirs.push(dir);
+    const store = new AnalyticsStore(join(dir, "visitor-analytics.jsonl"), "salt");
+    store.setMigrationBaseline({
+      capturedAtIso: new Date().toISOString(),
+      label: "Recorded before counter reset on Dec 29, 2026",
+      agentAndMcpRequests: 27384,
+      humanVisits: 8192,
+      discoveryReads: 668,
+      samplersExcluded: 61946,
+      sources: { mail: 38, direct: 4414, agent_mcp: 14581 },
+    });
+    store.record(ev(store, { utmSource: "mail" }));
+    const reach = store.publicWallReach(7);
+    expect(reach.historicalBaseline?.agentAndMcpRequests).toBe(27384);
+    expect(reach.historicalBaseline?.sources.mail).toBe(38);
+    expect(reach.historicalBaseline?.includedInTotalsAsDecayingBaseline).toBe(true);
+    // Post-reset sources are separate: only the one new mail visit.
+    expect(reach.sourcesSinceReset.mail).toBe(1);
+    expect(reach.sources.mail).toBe(1);
+    // Totals include the (barely decayed) baseline plus the new visit.
+    expect(reach.humanVisits).toBeGreaterThan(8192);
+    expect(reach.note).toContain("not live-measured");
+  });
 });

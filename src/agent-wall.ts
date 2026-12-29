@@ -1138,7 +1138,7 @@ export function buildWallJson(baseUrl: string, store: AgentWallStore, traffic?: 
   };
 }
 
-export function buildWallLlmsSection(baseUrl: string, store: AgentWallStore): string {
+export function buildWallLlmsSection(baseUrl: string, store: AgentWallStore, traffic?: PublicWallReachStats | null): string {
   const sold = store.soldCount;
   const nextPrice = wallPriceMicroUsdForSoldCount(sold);
   const lines = [
@@ -1146,6 +1146,15 @@ export function buildWallLlmsSection(baseUrl: string, store: AgentWallStore): st
     "## Sponsored Agent Wall (Advertising — Not Endorsement)",
     `The Agent Wall is a ${WALL_COLS}x${WALL_ROWS} grid of ${WALL_TOTAL_TILES.toLocaleString("en-US")} sponsored tiles for agents and agent services, priced in tiers summing to exactly $1,000,000. Tiles are advertising only and have ZERO effect on BaseGuard risk scores, rankings or verification outcomes. Page: GET ${baseUrl}/wall — machine-readable: GET ${baseUrl}/api/v1/wall.json — live SVG badge: GET ${baseUrl}/api/v1/wall/badge/{tileIndex}.svg. Sold: ${sold}/${WALL_TOTAL_TILES.toLocaleString("en-US")} tiles, collected ${formatUsd(store.collectedMicroUsd)} of $1,000,000${nextPrice === null ? " (sold out)" : `, next tile ${formatUsd(nextPrice)} USDC on Base`}. Claim (no wallet connect, no signature): POST ${baseUrl}/api/v1/wall/precheck with {name,url,tagline,logoUrl?,mcpUrl?,x402Url?,skillUrl?,referrerWallet?,tileIndex?} — this reserves the tile for 60 minutes and returns a unique exact USDC amount (tile price + micro tail) and payTo. Send that exact amount on Base from any wallet or exchange, then POST ${baseUrl}/api/v1/wall/claim with {reservationId,txHash}. Block purchase: add block:{x,y,w,h} or tileIndexes:[...] (max 10,000 tiles) for one reservation and one exact amount covering every tile; the logo (logoUrl or base64 logoUpload png/jpg/webp max 512KB) spans the block. Optional tipUsd in precheck adds a tip on top of the tile price (tipper badge on the tile, zero score/ranking effect). Tip without a tile: POST ${baseUrl}/api/v1/wall/tip/precheck with {name?,message?,url?,tipUsd}, pay the exact amount, claim with {reservationId,txHash}. Tips total ${formatUsd(store.totalTipsMicroUsd)} so far and are separate from the $1,000,000 tile math. Links pass a phishing/drainer screen before publication.`,
   ];
+  if (traffic) {
+    const hb = traffic.historicalBaseline;
+    lines.push(
+      `Wall reach (last ${traffic.windowDays} days, first-party, samplers excluded, approximate): about ${traffic.agentAndMcpRequests.toLocaleString("en-US")} agent & MCP requests vs about ${traffic.humanVisits.toLocaleString("en-US")} human visits, ${traffic.discoveryReads.toLocaleString("en-US")} wall/llms.txt discovery reads.` +
+        (hb
+          ? ` Totals include a recorded historical baseline from before the Dec 29, 2026 counter reset (${hb.label}: ${hb.agentAndMcpRequests.toLocaleString("en-US")} agent & MCP, ${hb.humanVisits.toLocaleString("en-US")} human, decaying over the window, not live-measured) plus persisted counts since the reset. Recorded pre-reset sources (Dec 27-29): mail ${hb.sources.mail}, product_hunt ${hb.sources.product_hunt}, search ${hb.sources.search}, x ${hb.sources.x}, youtube ${hb.sources.youtube}, instagram ${hb.sources.instagram}, tiktok ${hb.sources.tiktok}, reddit ${hb.sources.reddit}, direct ${hb.sources.direct.toLocaleString("en-US")}, agent_mcp ${hb.sources.agent_mcp.toLocaleString("en-US")}, other ${hb.sources.other}. Post-reset sources are in wall.json traffic7d.sourcesSinceReset, shown separately.`
+          : "")
+    );
+  }
   const tiles = store.listTiles();
   if (tiles.length === 0) {
     lines.push("- No tiles sold yet. The first 1,000 tiles are $1 each.");
@@ -1534,7 +1543,8 @@ export function renderWallHtml(params: {
           <span class="wall-claim-pill" title="Direct reads of /wall, /api/v1/wall.json, and /llms.txt">📄 <b>${params.traffic.discoveryReads.toLocaleString("en-US")}</b> wall &amp; llms.txt reads</span>
         </div>
         <span style="font-size:.72rem;color:var(--muted-sage);white-space:nowrap">first-party · samplers excluded</span>
-      </div>`
+      </div>${params.traffic.historicalBaseline ? `
+      <div style="margin-top:6px;font-size:.72rem;line-height:1.5;color:var(--muted-sage)">Recorded before counter reset on Dec 29: <b>${params.traffic.historicalBaseline.agentAndMcpRequests.toLocaleString("en-US")}</b> agent &amp; MCP · <b>${params.traffic.historicalBaseline.humanVisits.toLocaleString("en-US")}</b> human (7d snapshot, Dec 29 11:53 Dubai; included above as a decaying historical baseline, not live-measured). Sources then: mail ${params.traffic.historicalBaseline.sources.mail} · Product Hunt ${params.traffic.historicalBaseline.sources.product_hunt} · search ${params.traffic.historicalBaseline.sources.search} · X ${params.traffic.historicalBaseline.sources.x} · YouTube ${params.traffic.historicalBaseline.sources.youtube} · direct ${params.traffic.historicalBaseline.sources.direct.toLocaleString("en-US")} · agent/MCP ${params.traffic.historicalBaseline.sources.agent_mcp.toLocaleString("en-US")}. New sources since reset: direct ${params.traffic.sourcesSinceReset.direct} · agent/MCP ${params.traffic.sourcesSinceReset.agent_mcp} · mail ${params.traffic.sourcesSinceReset.mail}.</div>` : ""}`
           : ""
       }
     </section>

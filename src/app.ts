@@ -1116,12 +1116,31 @@ export function createApp(options: CreateAppOptions): {
     process.env.ANALYTICS_IP_SALT?.trim() || config.adminApiKey || "baseguard-analytics-v1"
   );
   if (process.env.VITEST !== "true") {
+    // Recorded 7-day snapshot from 2026-12-29 11:53 Dubai (07:53 UTC), taken
+    // before that day's counter reset wiped local analytics events. Shown
+    // publicly as a labeled historical baseline (decaying over 7 days, fully
+    // gone by 2027-01-05 11:53 Dubai), never as live-measured traffic.
+    // Source split was recorded Dec 27-29, so it does not sum to the totals.
     analyticsStore.setMigrationBaseline({
-      capturedAtIso: "2026-12-25T09:42:00Z",
-      agentAndMcpRequests: 29201,
-      humanVisits: 8155,
-      discoveryReads: 905,
-      samplersExcluded: 66955,
+      capturedAtIso: "2026-12-29T07:53:00Z",
+      label: "Recorded before counter reset on Dec 29, 2026 (7-day snapshot, Dec 29 11:53 Dubai)",
+      agentAndMcpRequests: 27384,
+      humanVisits: 8192,
+      discoveryReads: 668,
+      samplersExcluded: 61946,
+      sources: {
+        mail: 38,
+        x: 4,
+        instagram: 0,
+        tiktok: 0,
+        youtube: 2,
+        reddit: 0,
+        product_hunt: 15,
+        search: 8,
+        direct: 4414,
+        agent_mcp: 14581,
+        other: 102,
+      },
     });
   }
   let spotlightClaimChain: Promise<unknown> = Promise.resolve();
@@ -1557,7 +1576,7 @@ export function createApp(options: CreateAppOptions): {
     // GEO: sponsored sections go AFTER the core technical reference so AI crawlers read
     // the BaseGuard (baseguard.xyz) definition, install and pricing first.
     const spotlight = buildSpotlightLlmsSection(config.publicBaseUrl, spotlightStore);
-    return base.trimEnd() + "\n" + spotlight + buildWallLlmsSection(config.publicBaseUrl, agentWallStore);
+    return base.trimEnd() + "\n" + spotlight + buildWallLlmsSection(config.publicBaseUrl, agentWallStore, analyticsStore.publicWallReach(7));
   };
 
   app.get("/llms.txt", (_req: Request, res: Response) => {

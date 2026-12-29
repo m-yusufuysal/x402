@@ -269,8 +269,26 @@ export interface PublicWallReachStats {
   humanVisits: number;
   discoveryReads: number;
   samplersExcluded: number;
-  /** Human visits by source + agent_mcp requests; sampler/self-test excluded. */
+  /** Post-reset persisted-rollup sources only; sampler/self-test excluded. */
   sources: Record<TrafficSource, number>;
+  /** Alias of sources, named for the Dec 29 2026 counter reset. */
+  sourcesSinceReset: Record<TrafficSource, number>;
+  /**
+   * Recorded snapshot from before the Dec 29 2026 counter reset. Its totals
+   * are included in the fields above as a linearly decaying historical
+   * baseline (not live-measured); its source split is shown separately and
+   * is NOT merged into `sources`.
+   */
+  historicalBaseline?: {
+    label: string;
+    capturedAtIso: string;
+    agentAndMcpRequests: number;
+    humanVisits: number;
+    discoveryReads: number;
+    samplersExcluded: number;
+    sources: Record<TrafficSource, number>;
+    includedInTotalsAsDecayingBaseline: true;
+  };
   note: string;
 }
 
@@ -490,10 +508,13 @@ export class AnalyticsStore {
 
   private migrationBaseline: {
     capturedAtMs: number;
+    capturedAtIso: string;
+    label: string;
     agentAndMcpRequests: number;
     humanVisits: number;
     discoveryReads: number;
     samplersExcluded: number;
+    sources: Record<TrafficSource, number>;
   } | null = null;
 
   /**
@@ -503,19 +524,25 @@ export class AnalyticsStore {
    */
   setMigrationBaseline(baseline: {
     capturedAtIso: string;
+    label?: string;
     agentAndMcpRequests: number;
     humanVisits: number;
     discoveryReads: number;
     samplersExcluded: number;
+    sources?: Partial<Record<TrafficSource, number>>;
   }): void {
     const capturedAtMs = Date.parse(baseline.capturedAtIso);
     if (!Number.isFinite(capturedAtMs)) return;
+    const sources = Object.fromEntries(TRAFFIC_SOURCES.map((s) => [s, baseline.sources?.[s] || 0])) as Record<TrafficSource, number>;
     this.migrationBaseline = {
       capturedAtMs,
+      capturedAtIso: baseline.capturedAtIso,
+      label: baseline.label || "Recorded historical baseline",
       agentAndMcpRequests: baseline.agentAndMcpRequests,
       humanVisits: baseline.humanVisits,
       discoveryReads: baseline.discoveryReads,
       samplersExcluded: baseline.samplersExcluded,
+      sources,
     };
   }
 
@@ -558,7 +585,22 @@ export class AnalyticsStore {
       discoveryReads,
       samplersExcluded,
       sources,
-      note: "First-party aggregate counts from persisted 10-minute rollup buckets (survive deploys/restarts); self-tests and uptime/registry samplers excluded. sources: human visits by UTM/referrer (mail/x/instagram/tiktok/youtube/reddit/product_hunt/search/direct/other) plus agent_mcp requests; pre-attribution baseline traffic is not split by source.",
+      sourcesSinceReset: sources,
+      ...(this.migrationBaseline
+        ? {
+            historicalBaseline: {
+              label: this.migrationBaseline.label,
+              capturedAtIso: this.migrationBaseline.capturedAtIso,
+              agentAndMcpRequests: this.migrationBaseline.agentAndMcpRequests,
+              humanVisits: this.migrationBaseline.humanVisits,
+              discoveryReads: this.migrationBaseline.discoveryReads,
+              samplersExcluded: this.migrationBaseline.samplersExcluded,
+              sources: this.migrationBaseline.sources,
+              includedInTotalsAsDecayingBaseline: true as const,
+            },
+          }
+        : {}),
+      note: "Totals = recorded historical baseline (see historicalBaseline, captured before the Dec 29 2026 counter reset, linearly decaying over the window, not live-measured) + first-party persisted 10-minute rollup buckets since the reset (survive deploys/restarts). Self-tests and uptime/registry samplers excluded. sources/sourcesSinceReset are post-reset only; historicalBaseline.sources is the recorded pre-reset source split, shown separately and not merged into sources. Treat totals as approximate (about X) until the baseline fully decays.",
     };
   }
 
