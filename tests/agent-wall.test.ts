@@ -936,6 +936,7 @@ describe("Agent Wall click tracking", () => {
       expect(html).toContain("human clicks");
       expect(html).toContain("agent clicks since Dec 27");
       expect(html).toContain('"blockClicksHuman":1');
+      expect(html).toContain(".wall-preview-actions{display:grid;grid-template-columns:1fr 1fr");
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

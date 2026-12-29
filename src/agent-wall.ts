@@ -1407,8 +1407,8 @@ export function renderWallHtml(params: {
       .wall-preview p{margin:4px 0 0;color:var(--mint-cream);font-size:.9rem}
       .wall-preview .wall-preview-meta{font-family:var(--font-mono);font-size:.68rem;letter-spacing:.1em;text-transform:uppercase;color:var(--caramel-gold);margin-top:6px}
       .wall-preview-actions{display:flex;gap:8px;margin-top:12px}
-      .wall-preview-actions a{flex:1;text-align:center;background:linear-gradient(135deg,#00ff9d,#00a862);color:#03110b;font-weight:800;border-radius:10px;padding:11px 12px;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-      .wall-preview-actions button{appearance:none;border:1px solid var(--border);background:transparent;color:var(--mint-cream);border-radius:10px;padding:11px 14px;cursor:pointer;font-weight:700}
+      .wall-preview-actions a{flex:1;min-width:0;box-sizing:border-box;text-align:center;background:linear-gradient(135deg,#00ff9d,#00a862);color:#03110b;font-weight:800;border-radius:10px;padding:11px 12px;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .wall-preview-actions button{appearance:none;min-width:0;box-sizing:border-box;border:1px solid var(--border);background:transparent;color:var(--mint-cream);border-radius:10px;padding:11px 14px;cursor:pointer;font-weight:700}
       .wall-filepick{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
       .wall-filebtn{display:inline-flex;align-items:center;gap:8px;appearance:none;border:1px solid var(--border-strong);background:rgba(0,255,157,.1);color:var(--matrix-glow);border-radius:10px;padding:11px 16px;font-weight:700;cursor:pointer;font-size:.92rem}
       .wall-filebtn:hover{background:rgba(0,255,157,.18)}
@@ -1488,6 +1488,19 @@ export function renderWallHtml(params: {
         .wall-workspace{grid-template-columns:1fr}
         .wall-claim{position:static}
         .wall-scroll{max-height:420px!important}
+      }
+      @media(max-width:640px){
+        .wall-preview{left:8px;right:8px;bottom:8px;max-width:none;max-height:58vh;overflow-y:auto;padding:12px;border-radius:12px;box-sizing:border-box}
+        .wall-preview-head{gap:10px;align-items:flex-start}
+        .wall-preview img{width:40px;height:40px;border-radius:8px}
+        .wall-preview h3{font-size:.95rem}
+        .wall-preview p{font-size:.82rem;line-height:1.35;overflow-wrap:anywhere}
+        .wall-preview .wall-preview-meta{font-size:.62rem;line-height:1.5;overflow-wrap:anywhere}
+        .wall-preview-tx{font-size:.7rem;margin-top:8px;overflow-wrap:anywhere}
+        .wall-preview-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+        .wall-preview-actions #previewLink{grid-column:1/-1}
+        .wall-preview-actions a,.wall-preview-actions button{width:100%;min-width:0;padding:10px 8px;font-size:.8rem;line-height:1.2;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+        .wall-hovertip{max-width:min(250px,calc(100vw - 24px))}
       }
     </style>
 
