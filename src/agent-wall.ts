@@ -1543,7 +1543,8 @@ export function renderWallHtml(params: {
         </div>
         <span style="font-size:.72rem;color:var(--muted-sage);white-space:nowrap">first-party · samplers excluded</span>
       </div>${params.traffic.historicalBaseline ? `
-      <div style="margin-top:6px;font-size:.72rem;line-height:1.5;color:var(--muted-sage)">About — includes a recorded pre-reset baseline (Dec 29); detail in wall.json.</div>` : ""}
+      <div style="margin-top:6px;font-size:.72rem;line-height:1.5;color:var(--muted-sage)">About — includes a recorded pre-reset baseline (Dec 29); detail in wall.json.</div>` : ""}`
+          : ""
       }
     </section>
 
