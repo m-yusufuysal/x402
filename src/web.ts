@@ -2187,7 +2187,7 @@ export function renderMethodologyHtml(config: AppConfig): string {
       <div class="card">
           <span class="tag">05 // CALIBRATION &amp; TIMESTAMPED HISTORY</span>
           <h3>Honest Calibration Counter</h3>
-          <p class="muted">Risk scores are deterministic heuristics, not calibrated probabilities yet. Outcomes are labeled mechanically and recorded in an append-only, hash-chained ledger anchored by daily SHA-256 Merkle roots; records are never backdated. Calibration progress is reported against a target sample of n=457 — until that sample exists, no calibration claim is made. See the <a href="/alert-history">timestamped alert history</a> and <a href="/ledger">public ledger</a>.</p>
+          <p class="muted">Risk scores are deterministic heuristics, not calibrated probabilities yet. Outcomes are labeled mechanically and recorded in a hash-chained ledger whose daily SHA-256 Merkle roots are published for independent snapshotting (no external immutable anchor yet). Calibration progress is reported against a target sample of n=457 — until that sample exists, no calibration claim is made. See the <a href="/alert-history">timestamped alert history</a> and <a href="/ledger">public ledger</a>.</p>
           <p class="muted">Alerts are informational risk warnings only: no custody, no order routing, no trading bot, no profit guarantee, no personalized investment advice. Support: <a href="mailto:support@baseguard.xyz">support@baseguard.xyz</a></p>
         </div>
       </div>

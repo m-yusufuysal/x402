@@ -21,6 +21,9 @@ import { join } from "node:path";
 
 export const SYNCED_STATE_FILES = [
   "agent-wall.json",
+  // Public score ledger: without this every deploy/restart wiped the
+  // hash-chained record back to 0 entries (found 2026-12-30).
+  "baseguard-score-ledger.json",
   // Compact analytics rollup (NOT the raw visitor-analytics.jsonl, which is
   // too large for KV): without this every deploy/restart reset traffic7d.
   "visitor-analytics-rollup.json",
