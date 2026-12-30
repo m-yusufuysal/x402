@@ -632,11 +632,25 @@ export class AgentWallStore {
   seedSipitenoBarterBlock(now = Date.now()): void {
     const blockId = "blk-sipiteno-barter-5x5";
     const expiresAt = "2027-01-06T00:00:00.000Z";
+    const tagline = "x402 tools for AI agents on Base, pay per call in USDC";
     if (now >= Date.parse(expiresAt)) {
       this.purgeExpiredBarterTiles(now);
       return;
     }
-    if ([...this.tiles.values()].some((t) => t.blockId === blockId)) return;
+    const existing = [...this.tiles.values()].filter((t) => t.blockId === blockId);
+    if (existing.length > 0) {
+      // Maryan asked for the stale tool count to be dropped (2026-12-30);
+      // already-persisted tiles carry the old tagline, so rewrite in place.
+      let changed = false;
+      for (const tile of existing) {
+        if (tile.tagline !== tagline) {
+          tile.tagline = tagline;
+          changed = true;
+        }
+      }
+      if (changed) this.persist();
+      return;
+    }
     const rect: WallBlockRect = { x: 116, y: 197, w: 5, h: 5 };
     const indexes = wallBlockTileIndexes(rect);
     if (indexes.some((idx) => this.tiles.has(idx))) return;
@@ -647,7 +661,7 @@ export class AgentWallStore {
         y: Math.floor(index / WALL_COLS),
         name: "Sponsored - Sipiteno",
         url: "https://sipiteno.com",
-        tagline: "1022 x402 tools for AI agents on Base — pay per call in USDC",
+        tagline,
         logoUrl: "/wall-logos/sipiteno.png",
         payer: "",
         txHash: "",

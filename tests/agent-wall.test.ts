@@ -955,6 +955,7 @@ describe("Sipiteno barter block", () => {
       expect(barter[0]).toMatchObject({
         name: "Sponsored - Sipiteno",
         url: "https://sipiteno.com",
+        tagline: "x402 tools for AI agents on Base, pay per call in USDC",
         logoUrl: "/wall-logos/sipiteno.png",
         priceMicroUsd: 0,
         blockRect: { x: 116, y: 197, w: 5, h: 5 },
@@ -972,6 +973,12 @@ describe("Sipiteno barter block", () => {
       const json = buildWallJson("https://baseguard.xyz", store) as any;
       expect(json).toMatchObject({ soldTiles: 25, barterTiles: 25, occupiedTiles: 50, collectedUsd: 25 });
       expect(json.tiles.find((t: any) => t.barter).logoUrl).toBe("https://baseguard.xyz/wall-logos/sipiteno.png");
+      // Already-persisted tiles with the stale counted tagline get rewritten.
+      for (const t of barter) t.tagline = "stale counted tagline";
+      store.seedSipitenoBarterBlock(Date.parse("2026-12-30T12:00:00Z"));
+      expect(store.listTiles().filter((t) => t.barter).every(
+        (t) => t.tagline === "x402 tools for AI agents on Base, pay per call in USDC",
+      )).toBe(true);
       // Persisted + reloaded, then auto-removed at expiry.
       const reloaded = new AgentWallStore(path);
       expect(reloaded.barterCount).toBe(25);
