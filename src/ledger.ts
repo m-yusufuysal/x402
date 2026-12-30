@@ -43,7 +43,7 @@ export const LEDGER_METHODOLOGY_SPEC = [
 ].join("\n");
 
 export const LEDGER_DISCLAIMER =
-  "Pre-committed append-only score log; retrospective outcome labels are added only when verifiable on-chain events occur.";
+  "What the chain proves: each entry's hash commits to its payload and to the previous entry, so editing or deleting an entry breaks verification against any head hash or daily Merkle root observed earlier. What it does not prove on its own: without an externally anchored root, the operator could recompute and republish a whole different chain — compare the head hash / daily roots against a copy you or a third party recorded earlier. No external anchor is published yet; daily roots below are published for independent snapshotting. Entries recorded before the 2026-12-30 persistence fix were lost on deploy/restart and are not backfilled; the durable record starts from the first entry after that fix. Retrospective outcome labels are added only when verifiable on-chain events occur.";
 
 export const SCORE_LEDGER_SERVICES = [
   "token-risk-audit",
@@ -182,6 +182,19 @@ export interface ScoreLedgerSummary {
   storedCount: number;
   genesisHash: string;
   chainValid: boolean;
+  /**
+   * Honest integrity status. "empty" means no entries yet — an empty chain
+   * is trivially consistent and must never be presented as verified proof.
+   * externalAnchor stays "none-yet" until daily roots are anchored outside
+   * BaseGuard-operated infrastructure; until then tamper-evidence holds
+   * only against head hashes / roots a reader recorded earlier.
+   */
+  integrity: {
+    status: "empty" | "valid" | "invalid";
+    entriesChecked: number;
+    externalAnchor: "none-yet";
+    anchorNote: string;
+  };
   headHash: string;
   byService: Record<ScoreLedgerService, number>;
   byVerdict: Record<ScoreLedgerVerdict, number>;
@@ -985,6 +998,14 @@ export class ScoreLedger {
       storedCount: this.entries.length,
       genesisHash: this.genesisHash,
       chainValid: verification.valid,
+      integrity: {
+        status:
+          this.totalRecorded === 0 ? "empty" : verification.valid ? "valid" : "invalid",
+        entriesChecked: verification.checkedCount,
+        externalAnchor: "none-yet",
+        anchorNote:
+          "Daily Merkle roots and the head hash are published here for independent snapshotting; no external immutable anchor yet. Tamper-evidence holds against previously observed head hashes/roots, not against a full chain republish.",
+      },
       headHash: this.headHash,
       byService: { ...this.byService },
       byVerdict: { ...this.byVerdict },
@@ -1083,9 +1104,12 @@ function safeInlineJson(value: unknown): string {
  * Escapes all dynamic content and includes an interactive hash-chain verifier.
  */
 export function renderLedgerPageHtml(summary: ScoreLedgerSummary): string {
-  const statusPill = summary.chainValid
-    ? `<span class="pill pill-green"><span class="dot-live"></span>CHAIN VERIFIED</span>`
-    : `<span class="pill pill-red">INTEGRITY ALERT</span>`;
+  const statusPill =
+    summary.totalRecorded === 0
+      ? `<span class="pill pill-gold">EMPTY — NO ENTRIES RECORDED YET</span>`
+      : summary.chainValid
+        ? `<span class="pill pill-green"><span class="dot-live"></span>CHAIN CONSISTENT (${esc(String(summary.storedCount))} ENTRIES)</span>`
+        : `<span class="pill pill-red">INTEGRITY ALERT</span>`;
 
   const serviceRows = SCORE_LEDGER_SERVICES.map((svc) => {
     const count = summary.byService[svc] ?? 0;
@@ -1130,7 +1154,7 @@ export function renderLedgerPageHtml(summary: ScoreLedgerSummary): string {
 
   const tableRows =
     summary.recentEntries.length === 0
-      ? `<tr><td colspan="10" class="empty-cell">No scores recorded in the ledger yet. Entries appear automatically as audits complete.</td></tr>`
+      ? `<tr><td colspan="10" class="empty-cell">No scores recorded yet. Entries from the four recorded audit services (token-risk-audit, deep-honeypot-audit, solana-token-audit, mcp-security-eval) appear here as those paid audits complete. Scores recorded before the 2026-12-30 persistence fix were lost on deploy/restart and are not backfilled — this record honestly starts from zero.</td></tr>`
       : summary.recentEntries
           .map((entry) => {
             const attachedOutcome = outcomeBySeq[String(entry.seq)];
@@ -1497,7 +1521,7 @@ export function renderLedgerPageHtml(summary: ScoreLedgerSummary): string {
     <section class="hero">
       <div>
         <h1>Public Pre-Committed Score Ledger</h1>
-        <p>Every recorded BaseGuard risk score is cryptographically linked to the previous entry via SHA-256 over RFC 8785 canonical JSON, preventing silent retroactive edits.</p>
+        <p>Every recorded BaseGuard risk score is cryptographically linked to the previous entry via SHA-256 over RFC 8785 canonical JSON. Editing or deleting an entry breaks verification against any head hash or daily Merkle root observed earlier; the chain alone does not stop the operator from republishing a recomputed chain, which is why the daily roots are published for independent snapshotting (no external immutable anchor yet).</p>
       </div>
       <div class="hero-actions">
         ${statusPill}
@@ -1689,8 +1713,10 @@ export function renderLedgerPageHtml(summary: ScoreLedgerSummary): string {
           var res = await fetch("/api/v1/ledger/verify", { headers: { Accept: "application/json" } });
           if (res.ok) {
             var data = await res.json();
-            if (data && data.valid) {
-              showResult(true, "SERVER + CHAIN VERIFIED: " + data.checkedCount + " entries verified. Head hash: " + data.headHash);
+            if (data && data.valid && data.checkedCount === 0) {
+              showResult(true, "EMPTY CHAIN: 0 entries recorded yet — nothing to verify. An empty chain is not proof of anything.");
+            } else if (data && data.valid) {
+              showResult(true, "CHAIN CONSISTENT: " + data.checkedCount + " entries verified against the published head hash: " + data.headHash);
             } else {
               showResult(false, "INTEGRITY CHECK FAILED at seq #" + (data && data.firstBrokenSeq != null ? data.firstBrokenSeq : "unknown"));
             }

@@ -410,7 +410,10 @@ export function buildReliabilityProofReport(inputs: ReliabilityProofInputs): Rel
     unit: "records",
     measured: true,
     status: "MEASURED",
-    note: `Hash chain integrity: ${scoreLedger.chainValid ? "VALID" : "INVALID"} (${scoreLedger.storedCount} entries retained in active window).`,
+    note:
+      scoreLedger.totalRecorded === 0
+        ? "Hash chain integrity: EMPTY (0 entries recorded yet — nothing verified; pre-2026-12-30 entries were lost on deploy/restart and not backfilled)."
+        : `Hash chain integrity: ${scoreLedger.chainValid ? "CONSISTENT" : "INVALID"} (${scoreLedger.storedCount} entries retained in active window; no external anchor yet).`,
   };
 
   const calibrationLabeledCount: ProofMetricEntry<number> = {
