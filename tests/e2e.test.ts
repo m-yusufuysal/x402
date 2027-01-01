@@ -268,6 +268,28 @@ describe("x402 Token Risk Oracle — Full E2E & Edge Case Suite", () => {
     expect(headerChallenge.accepts).toEqual(body.accepts);
   });
 
+  it("advertises a domainOrUrl example and required schema for company-intel 402", async () => {
+    const res = await fetch(`${baseUrl}/api/v1/company-intel`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ domainOrUrl: "baseguard.xyz" }),
+    });
+    expect(res.status).toBe(402);
+    const body = (await res.json()) as Record<string, any>;
+    expect(body.extensions.bazaar.info.input.body).toEqual({
+      domainOrUrl: "baseguard.xyz",
+      companyName: "BaseGuard",
+    });
+    expect(body.howToCall.exampleBody).toEqual({
+      domainOrUrl: "baseguard.xyz",
+      companyName: "BaseGuard",
+    });
+    const bodySchema =
+      body.extensions.bazaar.schema.properties.input.properties.body;
+    expect(bodySchema.required).toEqual(["domainOrUrl"]);
+    expect(bodySchema.properties.domainOrUrl.type).toBe("string");
+  });
+
   it("completes real EIP-3009 402 -> X-PAYMENT -> 200 OK flow for both SAFE and CRITICAL tokens", async () => {
     const signer = await createSigner("base-sepolia", buyerKey);
     const fetchWithPay = wrapFetchWithPayment(fetch, signer);
