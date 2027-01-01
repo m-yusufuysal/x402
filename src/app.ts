@@ -8112,6 +8112,24 @@ ${entries}
                 grade: "A+",
               },
             },
+            [COMPANY_INTEL_PATH]: {
+              body: { domainOrUrl: "baseguard.xyz", companyName: "BaseGuard" },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                service: "company-intel",
+                company: "BaseGuard",
+                domain: "baseguard.xyz",
+              },
+            },
+            [FULL_DUE_DILIGENCE_PATH]: {
+              body: { address: config.networkMeta.usdcAddress, chain: config.network },
+              outputExample: {
+                schemaVersion: "1.0.0",
+                service: "full-due-diligence",
+                verdict: "ALLOW",
+                riskScore: 15,
+              },
+            },
             ...Object.fromEntries(
               UTILITY_AI_SPECS.map((s) => [
                 s.path,
@@ -8156,6 +8174,18 @@ ${entries}
             : normalizedPath.includes("search") || normalizedPath.includes("extract") || normalizedPath.includes("pdf") || normalizedPath.includes("ai-")
               ? "ai/utility"
               : "crypto/security";
+          const bazaarBodySchema: Record<string, unknown> =
+            normalizedPath === COMPANY_INTEL_PATH
+              ? {
+                  type: "object",
+                  properties: {
+                    domainOrUrl: { type: "string", description: "Company or project domain / URL" },
+                    companyName: { type: "string" },
+                    maxSources: { type: "integer", minimum: 1, maximum: 4 },
+                  },
+                  required: ["domainOrUrl"],
+                }
+              : { type: "object" };
           const v2PaymentRequired = {
             x402Version: 2,
             error: canonicalV2Error,
@@ -8215,7 +8245,7 @@ ${entries}
                         ...(isGetPaidRoute
                           ? {}
                           : { bodyType: { type: "string", enum: ["json", "form-data", "text"] } }),
-                        body: { type: "object" },
+                        body: bazaarBodySchema,
                         queryParams: {
                           type: "object",
                           additionalProperties: { type: "string" },
