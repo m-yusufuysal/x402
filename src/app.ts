@@ -270,6 +270,7 @@ import {
   isFoundingTileIndex,
   renderWallBadgeSvg,
   validateWallTipInput,
+  wallAmountAccepted,
   wallPriceMicroUsdForSoldCount,
 } from "./agent-wall.js";
 import {
@@ -4423,10 +4424,10 @@ ${entries}
             });
             return;
           }
-          if (verification.depositedMicroUsd !== reservation.amountMicroUsd) {
+          if (!wallAmountAccepted(verification.depositedMicroUsd, reservation.amountMicroUsd)) {
             res.status(402).json({
               error: "AMOUNT_MISMATCH",
-              message: `This reservation requires exactly ${formatExactUsd(reservation.amountMicroUsd)} USDC (${reservation.kind === "tip" ? "tip" : "tile price" + (reservation.tipMicroUsd > 0 ? " + tip" : "")} + unique tail); the tx paid ${formatExactUsd(verification.depositedMicroUsd)} USDC. The exact amount is how we bind the payment to you without a wallet signature. Email support@baseguard.xyz with the tx hash if you paid the wrong amount.`,
+              message: `This reservation requires exactly ${formatExactUsd(reservation.amountMicroUsd)} USDC (${reservation.kind === "tip" ? "tip" : "tile price" + (reservation.tipMicroUsd > 0 ? " + tip" : "")} + unique tail; rounding up by less than one cent is accepted); the tx paid ${formatExactUsd(verification.depositedMicroUsd)} USDC. The exact amount is how we bind the payment to you without a wallet signature. Email support@baseguard.xyz with the tx hash if you paid the wrong amount.`,
             });
             return;
           }
@@ -4728,10 +4729,10 @@ ${entries}
             res.status(402).json({ error: verification.code, message: verification.message, payTo: config.payTo });
             return;
           }
-          if (verification.depositedMicroUsd !== reservation.amountMicroUsd) {
+          if (!wallAmountAccepted(verification.depositedMicroUsd, reservation.amountMicroUsd)) {
             res.status(402).json({
               error: "AMOUNT_MISMATCH",
-              message: `This reservation requires exactly ${formatExactUsd(reservation.amountMicroUsd)} USDC (slot price + unique tail); the tx paid ${formatExactUsd(verification.depositedMicroUsd)} USDC. The exact amount is how we bind the payment to you without a wallet signature. Email support@baseguard.xyz with the tx hash if you paid the wrong amount.`,
+              message: `This reservation requires exactly ${formatExactUsd(reservation.amountMicroUsd)} USDC (slot price + unique tail; rounding up by less than one cent is accepted); the tx paid ${formatExactUsd(verification.depositedMicroUsd)} USDC. The exact amount is how we bind the payment to you without a wallet signature. Email support@baseguard.xyz with the tx hash if you paid the wrong amount.`,
             });
             return;
           }
