@@ -236,6 +236,21 @@ export function formatExactUsd(microUsd: number): string {
   return (microUsd / 1_000_000).toFixed(6);
 }
 
+/**
+ * Claim amount acceptance: the exact reservation amount, or a small
+ * overpayment of less than one cent. Buyers routinely round the unique
+ * micro-tail up to the next cent (e.g. 25.009172 -> 25.010000); rejecting
+ * that stranded a paid block. Underpayment and overpayment of a cent or
+ * more still mismatch, so the unique tail keeps binding the payment to
+ * the reservation (together with the reservationId, window and tx
+ * single-use checks).
+ */
+export const WALL_OVERPAY_TOLERANCE_MICRO_USD = 10_000; // < $0.01
+export function wallAmountAccepted(depositedMicroUsd: number, reservationAmountMicroUsd: number): boolean {
+  const diff = depositedMicroUsd - reservationAmountMicroUsd;
+  return diff >= 0 && diff < WALL_OVERPAY_TOLERANCE_MICRO_USD;
+}
+
 function cleanText(value: unknown, maxLen: number): string {
   if (typeof value !== "string") return "";
   return value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, maxLen);

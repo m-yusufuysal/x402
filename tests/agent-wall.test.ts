@@ -16,6 +16,7 @@ import {
   parseWallLogoUpload,
   renderWallHtml,
   validateWallClaimInput,
+  wallAmountAccepted,
   wallBlockPricesMicroUsd,
   wallBlockTileIndexes,
   wallPriceMicroUsdForSoldCount,
@@ -621,6 +622,44 @@ describe("Agent Wall hash-only claim (mock Base RPC)", () => {
     expect(goodBody.collectedUsd).toBe(1);
     const replay = await claim("0x" + "cc".repeat(32));
     expect(replay.status).toBe(200);
+  });
+
+  it("overpayment under one cent (rounded up) publishes; a cent or more still mismatches", async () => {
+    // Craig/BlindOracle regression: reservation 25.009172, paid 25.010000.
+    expect(wallAmountAccepted(25_010_000, 25_009_172)).toBe(true);
+    expect(wallAmountAccepted(25_009_172, 25_009_172)).toBe(true);
+    expect(wallAmountAccepted(25_009_171, 25_009_172)).toBe(false);
+    expect(wallAmountAccepted(25_019_172, 25_009_172)).toBe(false);
+
+    const pre = await fetch(`${baseUrl}/api/v1/wall/precheck`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Overpay Agent", url: "https://example.com", tagline: "rounded up" }),
+    });
+    if (pre.status !== 200) {
+      expect([400, 409, 422]).toContain(pre.status);
+      return;
+    }
+    const reservation = (await pre.json()) as { reservationId: string; amountMicroUsd: number };
+    const claim = (txHash: string) =>
+      fetch(`${baseUrl}/api/v1/wall/claim`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ reservationId: reservation.reservationId, txHash }),
+      });
+    mockBlockTimestamp = Math.floor(Date.now() / 1000);
+    // A full cent over: still a mismatch.
+    mockAmountMicroUsd = reservation.amountMicroUsd + 10_000;
+    const tooMuch = await claim("0x" + "dd".repeat(32));
+    expect(tooMuch.status).toBe(402);
+    expect(((await tooMuch.json()) as { error: string }).error).toBe("AMOUNT_MISMATCH");
+    // Rounded up to the next cent (< $0.01 over): publishes.
+    mockAmountMicroUsd = Math.ceil(reservation.amountMicroUsd / 10_000) * 10_000;
+    if (mockAmountMicroUsd === reservation.amountMicroUsd) mockAmountMicroUsd += 1;
+    const good = await claim("0x" + "ee".repeat(32));
+    expect(good.status).toBe(201);
+    const goodBody = (await good.json()) as { tile: { name: string } };
+    expect(goodBody.tile.name).toBe("Overpay Agent");
   });
 });
 
